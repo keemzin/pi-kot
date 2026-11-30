@@ -15,6 +15,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   ExtensionUIContext,
+  ExtensionUIDialogOptions,
   TerminalInputHandler,
   WorkingIndicatorOptions,
   ExtensionWidgetOptions,
@@ -28,6 +29,7 @@ interface PendingRequest<T> {
   resolve: (value: T) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  onDismiss?: () => void;
 }
 
 const pendingSelects = new Map<string, PendingRequest<string | undefined>>();
@@ -48,6 +50,7 @@ export function resolveExtensionUIRequest(
   const sel = pendingSelects.get(requestId);
   if (sel !== undefined) {
     clearTimeout(sel.timer);
+    sel.onDismiss?.();
     sel.resolve(typeof value === "string" ? value : undefined);
     pendingSelects.delete(requestId);
     return true;
@@ -56,6 +59,7 @@ export function resolveExtensionUIRequest(
   const con = pendingConfirms.get(requestId);
   if (con !== undefined) {
     clearTimeout(con.timer);
+    con.onDismiss?.();
     con.resolve(value === true || value === "true" || value === "yes");
     pendingConfirms.delete(requestId);
     return true;
@@ -64,6 +68,7 @@ export function resolveExtensionUIRequest(
   const inp = pendingInputs.get(requestId);
   if (inp !== undefined) {
     clearTimeout(inp.timer);
+    inp.onDismiss?.();
     inp.resolve(typeof value === "string" ? value : undefined);
     pendingInputs.delete(requestId);
     return true;
@@ -164,43 +169,111 @@ export function createBridgeUIContext(
   return {
     // ── Interactive methods (bridge to GUI) ──
 
-    select: async (title, options, _opts) => {
+    select: async (title, options, opts) => {
       return new Promise<string | undefined>((resolve, reject) => {
         const requestId = randomUUID();
-        send("extension_ui_select", { requestId, title, options });
+        const blockedKind = opts?.blockedKind ?? "question";
+        const timeoutMs =
+          typeof opts?.timeout === "number" && opts.timeout > 0 ? opts.timeout : REQUEST_TIMEOUT_MS;
+        send("extension_ui_select", { requestId, title, options, blockedKind, timeout: opts?.timeout });
+        const onDismiss = () => send("extension_ui_dismiss", { requestId });
+        if (opts?.signal?.aborted) {
+          onDismiss();
+          reject(new Error(`Extension UI select aborted: ${title}`));
+          return;
+        }
         const timer = setTimeout(() => {
           pendingSelects.delete(requestId);
-          reject(new Error(`Extension UI select timed out: ${title}`));
-        }, REQUEST_TIMEOUT_MS);
-        pendingSelects.set(requestId, { requestId, resolve, reject, timer });
+          onDismiss();
+          resolve(undefined);
+        }, timeoutMs);
+        if (opts?.signal) {
+          opts.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              pendingSelects.delete(requestId);
+              onDismiss();
+              reject(new Error(`Extension UI select aborted: ${title}`));
+            },
+            { once: true },
+          );
+        }
+        pendingSelects.set(requestId, { requestId, resolve, reject, timer, onDismiss });
       });
     },
 
-    confirm: async (title, message, _opts) => {
+    confirm: async (title, message, opts) => {
       return new Promise<boolean>((resolve, reject) => {
         const requestId = randomUUID();
-        send("extension_ui_confirm", { requestId, title, message });
+        const blockedKind = opts?.blockedKind ?? "permission";
+        const timeoutMs =
+          typeof opts?.timeout === "number" && opts.timeout > 0 ? opts.timeout : REQUEST_TIMEOUT_MS;
+        send("extension_ui_confirm", { requestId, title, message, blockedKind, timeout: opts?.timeout });
+        const onDismiss = () => send("extension_ui_dismiss", { requestId });
+        if (opts?.signal?.aborted) {
+          onDismiss();
+          reject(new Error(`Extension UI confirm aborted: ${title}`));
+          return;
+        }
         const timer = setTimeout(() => {
           pendingConfirms.delete(requestId);
-          reject(new Error(`Extension UI confirm timed out: ${title}`));
-        }, REQUEST_TIMEOUT_MS);
-        pendingConfirms.set(requestId, { requestId, resolve, reject, timer });
+          onDismiss();
+          resolve(false);
+        }, timeoutMs);
+        if (opts?.signal) {
+          opts.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              pendingConfirms.delete(requestId);
+              onDismiss();
+              reject(new Error(`Extension UI confirm aborted: ${title}`));
+            },
+            { once: true },
+          );
+        }
+        pendingConfirms.set(requestId, { requestId, resolve, reject, timer, onDismiss });
       });
     },
 
-    input: async (title, placeholder, _opts) => {
+    input: async (title, placeholder, opts) => {
       return new Promise<string | undefined>((resolve, reject) => {
         const requestId = randomUUID();
+        const blockedKind = opts?.blockedKind ?? "question";
+        const timeoutMs =
+          typeof opts?.timeout === "number" && opts.timeout > 0 ? opts.timeout : REQUEST_TIMEOUT_MS;
         send("extension_ui_input", {
           requestId,
           title,
           placeholder: placeholder ?? "",
+          blockedKind,
+          timeout: opts?.timeout,
         });
+        const onDismiss = () => send("extension_ui_dismiss", { requestId });
+        if (opts?.signal?.aborted) {
+          onDismiss();
+          reject(new Error(`Extension UI input aborted: ${title}`));
+          return;
+        }
         const timer = setTimeout(() => {
           pendingInputs.delete(requestId);
-          reject(new Error(`Extension UI input timed out: ${title}`));
-        }, REQUEST_TIMEOUT_MS);
-        pendingInputs.set(requestId, { requestId, resolve, reject, timer });
+          onDismiss();
+          resolve(undefined);
+        }, timeoutMs);
+        if (opts?.signal) {
+          opts.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              pendingInputs.delete(requestId);
+              onDismiss();
+              reject(new Error(`Extension UI input aborted: ${title}`));
+            },
+            { once: true },
+          );
+        }
+        pendingInputs.set(requestId, { requestId, resolve, reject, timer, onDismiss });
       });
     },
 

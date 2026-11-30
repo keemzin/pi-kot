@@ -50,6 +50,11 @@ nul
 *.seed
 *.pid.lock
 
+# Screenshots / image previews
+preview.png
+rendered.png
+windows-preview.png
+
 # Git worktrees (created by 'Try this commit' UI)
 .git-worktrees/
 

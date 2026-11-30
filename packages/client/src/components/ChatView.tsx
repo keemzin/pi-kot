@@ -43,6 +43,7 @@ import { useI18n } from "../hooks/useI18n";
 import { formatModelDisplayName } from "../lib/model-name";
 
 import { PlanSubmittedCard } from "./PlanSubmittedCard";
+import { ChatInlineInteraction } from "./ChatInlineInteraction";
 import { CustomMessageCard } from "./OrchestrationNotifyCard";
 
 // Register custom tool renderers
@@ -2539,6 +2540,8 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 						>
 							<div className="chat-message-list">
 								{renderedRows}
+
+								<ChatInlineInteraction sessionId={sessionId} />
 
 								{isStreaming &&
 									streamingMessage !== undefined &&

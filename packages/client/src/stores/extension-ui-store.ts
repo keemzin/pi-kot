@@ -16,6 +16,8 @@ export interface ExtensionUISelect {
   requestId: string;
   title: string;
   options: string[];
+  blockedKind?: "permission" | "question" | "auth" | string;
+  timeout?: number;
 }
 
 export interface ExtensionUIConfirm {
@@ -23,6 +25,8 @@ export interface ExtensionUIConfirm {
   requestId: string;
   title: string;
   message: string;
+  blockedKind?: "permission" | "question" | "auth" | string;
+  timeout?: number;
 }
 
 export interface ExtensionUIInput {
@@ -30,6 +34,8 @@ export interface ExtensionUIInput {
   requestId: string;
   title: string;
   placeholder: string;
+  blockedKind?: "permission" | "question" | "auth" | string;
+  timeout?: number;
 }
 
 export interface ExtensionUINotify {
@@ -45,12 +51,21 @@ export interface ExtensionUIDone {
   message?: string;
 }
 
-export type ExtensionUIEvent =
+export interface ExtensionUIDismiss {
+  type: "dismiss";
+  requestId: string;
+}
+
+export type ExtensionUIInteraction =
   | ExtensionUISelect
   | ExtensionUIConfirm
-  | ExtensionUIInput
+  | ExtensionUIInput;
+
+export type ExtensionUIEvent =
+  | ExtensionUIInteraction
   | ExtensionUINotify
-  | ExtensionUIDone;
+  | ExtensionUIDone
+  | ExtensionUIDismiss;
 
 /**
  * A visible notification toast. Auto-dismissed after a timeout.
@@ -68,7 +83,7 @@ export interface ExtensionUINotification {
 
 interface ExtensionUIState {
   /** The currently active interaction (if any). Only one at a time. */
-  activeInteraction: ExtensionUIEvent | undefined;
+  activeInteraction: ExtensionUIInteraction | undefined;
   /** Whether a command is currently running. */
   commandRunning: boolean;
   /** The name of the running command. */
@@ -108,8 +123,26 @@ export const useExtensionUIStore = create<ExtensionUIStore>((set) => ({
       case "select":
       case "confirm":
       case "input":
-        set({ activeInteraction: event as ExtensionUIEvent, commandRunning: true });
+        set({
+          activeInteraction: {
+            ...event,
+            type: eventType,
+          } as ExtensionUIInteraction,
+          commandRunning: true,
+        });
         break;
+      case "dismiss": {
+        const d = event as unknown as { requestId?: string };
+        set((state) => {
+          if (!state.activeInteraction) return state;
+          const currentId = "requestId" in state.activeInteraction ? state.activeInteraction.requestId : undefined;
+          if (!d.requestId || currentId === d.requestId) {
+            return { activeInteraction: undefined, commandRunning: false, activeCommand: undefined };
+          }
+          return state;
+        });
+        break;
+      }
       case "status": {
         const s = event as unknown as { key?: string; status?: string };
         if (s.key === "plan-mode") {

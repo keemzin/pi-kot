@@ -782,6 +782,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 					case "extension_ui_confirm":
 					case "extension_ui_input":
 					case "extension_ui_notify":
+					case "extension_ui_dismiss":
 					case "extension_ui_done": {
 						useExtensionUIStore
 							.getState()

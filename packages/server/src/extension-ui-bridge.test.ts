@@ -49,4 +49,88 @@ describe("extension-ui-bridge", () => {
     clearSessionStatuses(sessionId);
     expect(getSessionStatuses(sessionId)).toEqual([]);
   });
+
+  it("propagates blockedKind and timeout in confirm, select, and input SSE events", async () => {
+    const { createBridgeUIContext, resolveExtensionUIRequest } = await import("./extension-ui-bridge.js");
+
+    const sentEvents: any[] = [];
+    const mockClient = {
+      send: (payload: any) => sentEvents.push(payload),
+    };
+    const clients = new Set<any>([mockClient]);
+    const ui = createBridgeUIContext(clients, "permission-session");
+
+    // 1. Confirm defaults to blockedKind="permission"
+    const confirmPromise = ui.confirm("Run bash command?", "rm -rf /tmp/test", { timeout: 15000 });
+    expect(sentEvents.length).toBe(1);
+    expect(sentEvents[0]).toMatchObject({
+      type: "extension_ui_confirm",
+      sessionId: "permission-session",
+      title: "Run bash command?",
+      message: "rm -rf /tmp/test",
+      blockedKind: "permission",
+      timeout: 15000,
+    });
+    resolveExtensionUIRequest(sentEvents[0].requestId, true);
+    await expect(confirmPromise).resolves.toBe(true);
+    expect(sentEvents.length).toBe(2);
+    expect(sentEvents[1]).toMatchObject({
+      type: "extension_ui_dismiss",
+      sessionId: "permission-session",
+      requestId: sentEvents[0].requestId,
+    });
+
+    // 2. Select defaults to blockedKind="question", but accepts "permission"
+    const selectPromise = ui.select("Choose branch", ["main", "dev"], { blockedKind: "permission" });
+    expect(sentEvents.length).toBe(3);
+    expect(sentEvents[2]).toMatchObject({
+      type: "extension_ui_select",
+      sessionId: "permission-session",
+      title: "Choose branch",
+      options: ["main", "dev"],
+      blockedKind: "permission",
+    });
+    resolveExtensionUIRequest(sentEvents[2].requestId, "main");
+    await expect(selectPromise).resolves.toBe("main");
+    expect(sentEvents.length).toBe(4);
+    expect(sentEvents[3]).toMatchObject({
+      type: "extension_ui_dismiss",
+      sessionId: "permission-session",
+      requestId: sentEvents[2].requestId,
+    });
+
+    // 3. Input defaults to blockedKind="question", accepts "auth"
+    const inputPromise = ui.input("Enter API key", "sk-...", { blockedKind: "auth" });
+    expect(sentEvents.length).toBe(5);
+    expect(sentEvents[4]).toMatchObject({
+      type: "extension_ui_input",
+      sessionId: "permission-session",
+      title: "Enter API key",
+      blockedKind: "auth",
+    });
+    resolveExtensionUIRequest(sentEvents[4].requestId, "test-key");
+    await expect(inputPromise).resolves.toBe("test-key");
+    expect(sentEvents.length).toBe(6);
+    expect(sentEvents[5]).toMatchObject({
+      type: "extension_ui_dismiss",
+      sessionId: "permission-session",
+      requestId: sentEvents[4].requestId,
+    });
+  });
+
+  it("aborts dialog request when AbortSignal fires", async () => {
+    const { createBridgeUIContext } = await import("./extension-ui-bridge.js");
+
+    const sentEvents: any[] = [];
+    const mockClient = { send: (payload: any) => sentEvents.push(payload) };
+    const clients = new Set<any>([mockClient]);
+    const ui = createBridgeUIContext(clients, "abort-session");
+
+    const controller = new AbortController();
+    const confirmPromise = ui.confirm("Allow operation?", "details", { signal: controller.signal });
+    expect(sentEvents.length).toBe(1);
+
+    controller.abort();
+    await expect(confirmPromise).rejects.toThrow("aborted");
+  });
 });

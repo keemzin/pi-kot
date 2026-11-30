@@ -10,11 +10,67 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { ShieldAlert, Key, HelpCircle, Clock } from "lucide-react";
 import { useExtensionUIStore, type ExtensionUIEvent } from "../stores/extension-ui-store";
 import { respondExtensionUI } from "../lib/api-client";
 
 interface Props {
   sessionId: string;
+}
+
+function getBlockedKindMeta(blockedKind?: string) {
+  if (blockedKind === "permission") {
+    return {
+      label: "Permission Request",
+      color: "var(--warning, #e5c07b)",
+      bgColor: "rgba(229, 192, 123, 0.12)",
+      borderColor: "rgba(229, 192, 123, 0.4)",
+      isPermission: true,
+      Icon: ShieldAlert,
+    };
+  }
+  if (blockedKind === "auth") {
+    return {
+      label: "Authentication Required",
+      color: "#61afef",
+      bgColor: "rgba(97, 175, 239, 0.12)",
+      borderColor: "rgba(97, 175, 239, 0.4)",
+      isPermission: false,
+      Icon: Key,
+    };
+  }
+  return {
+    label: "Question",
+    color: "var(--text-secondary)",
+    bgColor: "rgba(255, 255, 255, 0.05)",
+    borderColor: "var(--border-color)",
+    isPermission: false,
+    Icon: HelpCircle,
+  };
+}
+
+function TimeoutCountdown({ timeoutMs, onExpire }: { timeoutMs: number; onExpire: () => void }) {
+  const [remaining, setRemaining] = useState(Math.ceil(timeoutMs / 1000));
+
+  useEffect(() => {
+    const start = Date.now();
+    const interval = setInterval(() => {
+      const left = Math.max(0, Math.ceil((timeoutMs - (Date.now() - start)) / 1000));
+      setRemaining(left);
+      if (left <= 0) {
+        clearInterval(interval);
+        onExpire();
+      }
+    }, 500);
+    return () => clearInterval(interval);
+  }, [timeoutMs, onExpire]);
+
+  return (
+    <span style={{ fontSize: 11, color: "var(--text-dim)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+      <Clock size={12} />
+      <span>Auto-dismiss in {remaining}s</span>
+    </span>
+  );
 }
 
 export function ExtensionUIInteractionModal({ sessionId }: Props) {
@@ -34,8 +90,9 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
       const reqId = (inter as { requestId: string }).requestId;
       respondExtensionUI(sessionId, reqId, "").catch(() => {});
     }
+    clearInteraction();
     cancelCommand();
-  }, [sessionId, cancelCommand]);
+  }, [sessionId, cancelCommand, clearInteraction]);
 
   // Reset local state when interaction changes
   useEffect(() => {
@@ -53,16 +110,36 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [activeInteraction, commandRunning, handleCancel]);
 
-  if (activeInteraction === undefined && !commandRunning) return null;
+  if (activeInteraction === undefined) return null;
 
-  // ── Not running + no interaction = stale state, don't show ──
-  if (!commandRunning && activeInteraction === undefined) return null;
+  // ── Confirmations, permissions, and small inline selects are rendered inline in ChatView ──
+  const rawType = (activeInteraction as { type?: string }).type ?? "";
+  const normalizedType = rawType.replace(/^extension_ui_/, "");
+  const isPermission = activeInteraction.blockedKind === "permission";
+  const isConfirm = normalizedType === "confirm";
+  const isSmallSelect =
+    normalizedType === "select" &&
+    Array.isArray((activeInteraction as unknown as { options?: string[] }).options) &&
+    (activeInteraction as unknown as { options: string[] }).options.length <= 4;
+
+  if (isConfirm || isPermission || isSmallSelect) {
+    return null;
+  }
 
   // ── Handle select — server sends prefixed type "extension_ui_select"
   //    (store stores original prefixed type; TS type has short name — cast at runtime)
   const evType = (activeInteraction as { type: string } | undefined)?.type ?? "";
   if (evType === "extension_ui_select") { 
-    const ev = activeInteraction as ExtensionUIEvent & { type: string; requestId: string; title: string; options: string[] };
+    const ev = activeInteraction as ExtensionUIEvent & {
+      type: string;
+      requestId: string;
+      title: string;
+      options: string[];
+      blockedKind?: string;
+      timeout?: number;
+    };
+    const meta = getBlockedKindMeta(ev.blockedKind);
+
     return (
       <div className="settings-overlay">
         <div
@@ -75,13 +152,43 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
             maxHeight: "80vh",
             display: "flex",
             flexDirection: "column",
+            boxShadow: meta.isPermission
+              ? "0 12px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(229, 192, 123, 0.35)"
+              : "0 12px 40px rgba(0, 0, 0, 0.4)",
           }}
         >
-          <header className="settings-header">
-            <span style={{ fontSize: 14, fontWeight: 600 }}>{ev.title}</span>
-            <button onClick={handleCancel} className="settings-close" title="Cancel">
-              ✕
-            </button>
+          <header className="settings-header" style={{ borderBottom: "1px solid var(--border-color)", padding: "12px 16px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+              <meta.Icon size={16} style={{ color: meta.color, flexShrink: 0 }} />
+              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {ev.title}
+              </span>
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 600,
+                  color: meta.color,
+                  background: meta.bgColor,
+                  border: `1px solid ${meta.borderColor}`,
+                  borderRadius: 4,
+                  padding: "1px 6px",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  marginLeft: 4,
+                  flexShrink: 0,
+                }}
+              >
+                {meta.label}
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {typeof ev.timeout === "number" && ev.timeout > 0 && (
+                <TimeoutCountdown timeoutMs={ev.timeout} onExpire={handleCancel} />
+              )}
+              <button onClick={handleCancel} className="settings-close" title="Cancel">
+                ✕
+              </button>
+            </div>
           </header>
           <div className="settings-body" style={{ padding: "12px 16px", overflowY: "auto", flex: 1 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -96,6 +203,7 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
                     key={i}
                     onClick={async (e) => {
                       e.stopPropagation();
+                      clearInteraction();
                       try {
                         // Send the FULL option string — pi-rewind uses
                         // items.indexOf(selected) to find the checkpoint.
@@ -103,9 +211,6 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
                       } catch (err) {
                         console.error("Extension UI respond failed:", err);
                       }
-                      // Don't clearInteraction here — the next interaction's
-                      // SSE event would be cleared by the finally block.
-                      // The overlay's onClick handles stale-state cleanup.
                     }}
                     onMouseEnter={() => setSelectedIndex(i)}
                     style={{
@@ -182,26 +287,83 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
   }
 
   // ── Handle confirm ──
-  // ── Handle confirm
   if (evType === "extension_ui_confirm") {
-    const ev = activeInteraction as ExtensionUIEvent & { type: string; requestId: string; title: string; message: string };
+    const ev = activeInteraction as ExtensionUIEvent & {
+      type: string;
+      requestId: string;
+      title: string;
+      message: string;
+      blockedKind?: string;
+      timeout?: number;
+    };
+    const meta = getBlockedKindMeta(ev.blockedKind);
+
     return (
       <div className="settings-overlay">
         <div
           className="settings-panel rewind-panel"
           onClick={(e) => e.stopPropagation()}
-          style={{ width: 420, maxWidth: "92vw", height: "auto", minHeight: 0 }}
+          style={{
+            width: 440,
+            maxWidth: "92vw",
+            height: "auto",
+            minHeight: 0,
+            boxShadow: meta.isPermission
+              ? "0 12px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(229, 192, 123, 0.35)"
+              : "0 12px 40px rgba(0, 0, 0, 0.4)",
+          }}
         >
-          <header className="settings-header">
-            <span style={{ fontSize: 14, fontWeight: 600 }}>{ev.title}</span>
-            <button onClick={handleCancel} className="settings-close" title="Cancel">
-              ✕
-            </button>
+          <header className="settings-header" style={{ borderBottom: "1px solid var(--border-color)", padding: "12px 16px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+              <meta.Icon size={16} style={{ color: meta.color, flexShrink: 0 }} />
+              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {ev.title}
+              </span>
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 600,
+                  color: meta.color,
+                  background: meta.bgColor,
+                  border: `1px solid ${meta.borderColor}`,
+                  borderRadius: 4,
+                  padding: "1px 6px",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  marginLeft: 4,
+                  flexShrink: 0,
+                }}
+              >
+                {meta.label}
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {typeof ev.timeout === "number" && ev.timeout > 0 && (
+                <TimeoutCountdown timeoutMs={ev.timeout} onExpire={handleCancel} />
+              )}
+              <button onClick={handleCancel} className="settings-close" title="Cancel">
+                ✕
+              </button>
+            </div>
           </header>
           <div className="settings-body" style={{ padding: "16px" }}>
-            <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 20, lineHeight: 1.5 }}>
+            <div
+              style={{
+                fontSize: 13,
+                color: "var(--text-secondary)",
+                marginBottom: 20,
+                lineHeight: 1.5,
+                background: meta.isPermission ? "rgba(0, 0, 0, 0.25)" : "transparent",
+                padding: meta.isPermission ? "12px 14px" : 0,
+                borderRadius: 6,
+                border: meta.isPermission ? "1px solid rgba(255, 255, 255, 0.08)" : "none",
+                fontFamily: meta.isPermission && ev.message.includes("\n") ? "monospace" : "inherit",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
               {ev.message}
-            </p>
+            </div>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button
                 onClick={async (e) => {
@@ -209,9 +371,9 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
                   try { await respondExtensionUI(sessionId, ev.requestId, false); } catch (err) { console.error(err); }
                 }}
                 className="settings-tab"
-                style={{ padding: "6px 14px", fontSize: 12 }}
+                style={{ padding: "6px 16px", fontSize: 12, fontWeight: 500 }}
               >
-                No
+                {meta.isPermission ? "Deny" : "No"}
               </button>
               <button
                 onClick={async (e) => {
@@ -219,9 +381,16 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
                   try { await respondExtensionUI(sessionId, ev.requestId, true); } catch (err) { console.error(err); }
                 }}
                 className="settings-tab settings-tab-active"
-                style={{ padding: "6px 14px", fontSize: 12 }}
+                style={{
+                  padding: "6px 16px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: meta.isPermission ? "var(--warning, #e5c07b)" : "var(--accent)",
+                  color: meta.isPermission ? "#1e1e1e" : "var(--accent-text)",
+                  border: "none",
+                }}
               >
-                Yes
+                {meta.isPermission ? "Allow / Approve" : "Yes"}
               </button>
             </div>
           </div>
@@ -231,21 +400,56 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
   }
 
   // ── Handle input ──
-  // ── Handle input
   if (evType === "extension_ui_input") {
-    const ev = activeInteraction as ExtensionUIEvent & { type: string; requestId: string; title: string; placeholder: string };
+    const ev = activeInteraction as ExtensionUIEvent & {
+      type: string;
+      requestId: string;
+      title: string;
+      placeholder: string;
+      blockedKind?: string;
+      timeout?: number;
+    };
+    const meta = getBlockedKindMeta(ev.blockedKind);
+
     return (
       <div className="settings-overlay">
         <div
           className="settings-panel rewind-panel"
           onClick={(e) => e.stopPropagation()}
-          style={{ width: 420, maxWidth: "92vw", height: "auto", minHeight: 0 }}
+          style={{ width: 440, maxWidth: "92vw", height: "auto", minHeight: 0 }}
         >
-          <header className="settings-header">
-            <span style={{ fontSize: 14, fontWeight: 600 }}>{ev.title}</span>
-            <button onClick={handleCancel} className="settings-close" title="Cancel">
-              ✕
-            </button>
+          <header className="settings-header" style={{ borderBottom: "1px solid var(--border-color)", padding: "12px 16px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+              <meta.Icon size={16} style={{ color: meta.color, flexShrink: 0 }} />
+              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {ev.title}
+              </span>
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 600,
+                  color: meta.color,
+                  background: meta.bgColor,
+                  border: `1px solid ${meta.borderColor}`,
+                  borderRadius: 4,
+                  padding: "1px 6px",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  marginLeft: 4,
+                  flexShrink: 0,
+                }}
+              >
+                {meta.label}
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {typeof ev.timeout === "number" && ev.timeout > 0 && (
+                <TimeoutCountdown timeoutMs={ev.timeout} onExpire={handleCancel} />
+              )}
+              <button onClick={handleCancel} className="settings-close" title="Cancel">
+                ✕
+              </button>
+            </div>
           </header>
           <div className="settings-body" style={{ padding: "16px" }}>
             <input
@@ -270,6 +474,7 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
               onKeyDown={async (e) => {
                 if (e.key === "Enter") {
                   e.stopPropagation();
+                  clearInteraction();
                   try { await respondExtensionUI(sessionId, ev.requestId, inputValue); } catch (err) { console.error(err); }
                 }
                 if (e.key === "Escape") {
@@ -288,6 +493,7 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
               <button
                 onClick={async (e) => {
                   e.stopPropagation();
+                  clearInteraction();
                   try { await respondExtensionUI(sessionId, ev.requestId, inputValue); } catch (err) { console.error(err); }
                 }}
                 className="settings-tab settings-tab-active"
@@ -295,25 +501,6 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
               >
                 OK
               </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Unknown interaction type, or command running without interaction ──
-  if (commandRunning && activeInteraction === undefined) {
-    return (
-      <div className="settings-overlay">
-        <div
-          className="settings-panel rewind-panel"
-          onClick={(e) => e.stopPropagation()}
-          style={{ width: 300, maxWidth: "92vw", height: "auto", minHeight: 0, textAlign: "center" }}
-        >
-          <div className="settings-body" style={{ padding: "20px" }}>
-            <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-              Extension command running…
             </div>
           </div>
         </div>

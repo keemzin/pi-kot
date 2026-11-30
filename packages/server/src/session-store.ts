@@ -104,6 +104,7 @@ import {
 } from "./mcp/manager.js";
 import { filterEnabledTools, readToolOverrides, isToolEffective } from "./tool-policy.js";
 import { readSkillOverrides, isSkillEffective } from "./skill-policy.js";
+import { createBridgeUIContext } from "./extension-ui-bridge.js";
 
 /**
  * Build the ExtensionBindings for a session with real command context
@@ -113,13 +114,17 @@ import { readSkillOverrides, isSkillEffective } from "./skill-policy.js";
  * Without this, `ctx.navigateTree()` is a no-op that returns
  * `{ cancelled: false }` without actually navigating.
  */
-export function buildBindings(session: {
-  navigateTree: (
-    targetId: string,
-    options?: { summarize?: boolean; customInstructions?: string; label?: string },
-  ) => Promise<{ cancelled: boolean }>;
-}): Record<string, unknown> {
+export function buildBindings(
+  session: {
+    navigateTree: (
+      targetId: string,
+      options?: { summarize?: boolean; customInstructions?: string; label?: string },
+    ) => Promise<{ cancelled: boolean }>;
+  },
+  uiContext?: import("@earendil-works/pi-coding-agent").ExtensionUIContext,
+): Record<string, unknown> {
   return {
+    uiContext,
     commandContextActions: {
       waitForIdle: async () => {},
       newSession: async () => ({ cancelled: false }),
@@ -326,9 +331,11 @@ export async function createSession(
   });
 
   // Trigger session_start event and wire real command context actions
-  // (navigateTree, etc.) so extension commands like /rewind can
-  // navigate the conversation tree.
-  await session.bindExtensions(buildBindings(session)).catch(() => {
+  // (navigateTree, etc.) and uiContext so extension dialogs (ctx.ui.confirm/select)
+  // bridge to the web GUI.
+  const clients = new Set<SSEClient>();
+  const uiContext = createBridgeUIContext(clients, session.sessionId);
+  await session.bindExtensions(buildBindings(session, uiContext)).catch(() => {
     // best-effort
   });
 
@@ -339,7 +346,7 @@ export async function createSession(
     projectId,
     workspacePath,
     sessionManager,
-    clients: new Set(),
+    clients,
     createdAt: now,
     lastActivityAt: now,
     lastAgentStartIndex: undefined,
@@ -773,9 +780,10 @@ export async function rebuildSessionTools(
     tools: toolsAllowlist,
   });
 
-  // Wire real command context actions (navigateTree, etc.) so
+  // Wire real command context actions (navigateTree, etc.) and uiContext so
   // extension commands like /rewind can navigate the conversation.
-  await session.bindExtensions(buildBindings(session)).catch(() => {
+  const uiContext = createBridgeUIContext(live.clients, session.sessionId);
+  await session.bindExtensions(buildBindings(session, uiContext)).catch(() => {
     // best-effort
   });
 
@@ -946,9 +954,11 @@ export async function resumeSessionById(
     tools: toolsAllowlist,
   });
 
-  // Wire real command context actions (navigateTree, etc.) so
+  // Wire real command context actions (navigateTree, etc.) and uiContext so
   // extension commands like /rewind can navigate the conversation.
-  await session.bindExtensions(buildBindings(session)).catch(() => {
+  const clients = new Set<SSEClient>();
+  const uiContext = createBridgeUIContext(clients, sessionId);
+  await session.bindExtensions(buildBindings(session, uiContext)).catch(() => {
     // best-effort
   });
 
@@ -959,7 +969,7 @@ export async function resumeSessionById(
     projectId: loc.projectId,
     workspacePath: loc.workspacePath,
     sessionManager,
-    clients: new Set(),
+    clients,
     createdAt: now,
     lastActivityAt: now,
     lastAgentStartIndex: undefined,
@@ -1070,9 +1080,11 @@ export async function forkSession(
     tools: toolsAllowlist,
   });
 
-  // Wire real command context actions (navigateTree, etc.) so
+  // Wire real command context actions (navigateTree, etc.) and uiContext so
   // extension commands like /rewind can navigate the conversation.
-  await session.bindExtensions(buildBindings(session)).catch(() => {
+  const clients = new Set<SSEClient>();
+  const uiContext = createBridgeUIContext(clients, session.sessionId);
+  await session.bindExtensions(buildBindings(session, uiContext)).catch(() => {
     // best-effort
   });
 
@@ -1083,7 +1095,7 @@ export async function forkSession(
     projectId: sourceLive.projectId,
     workspacePath: sourceLive.workspacePath,
     sessionManager: forkedSM,
-    clients: new Set(),
+    clients,
     createdAt: now,
     lastActivityAt: now,
     lastAgentStartIndex: undefined,

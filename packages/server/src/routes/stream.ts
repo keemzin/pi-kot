@@ -8,8 +8,10 @@ import {
   getSession,
   registerSession,
   type LiveSession,
+  type SSEClient,
 } from "../session-store.js";
 import { createSSEClient } from "../event-stream.js";
+import { createBridgeUIContext } from "../extension-ui-bridge.js";
 import { config } from "../config.js";
 
 async function warmUpSession(
@@ -42,9 +44,11 @@ async function warmUpSession(
         });
 
         // Trigger session_start and wire real command context actions
-        // (navigateTree, etc.) so extension commands like /rewind can
-        // navigate the conversation tree.
-        await session.bindExtensions(buildBindings(session)).catch(() => {
+        // (navigateTree, etc.) and uiContext so extension dialogs (ctx.ui.confirm/select)
+        // bridge to the web GUI.
+        const clients = new Set<SSEClient>();
+        const uiContext = createBridgeUIContext(clients, session.sessionId);
+        await session.bindExtensions(buildBindings(session, uiContext)).catch(() => {
           // best-effort
         });
 
@@ -55,7 +59,7 @@ async function warmUpSession(
           projectId: dir.name,
           workspacePath: cwd,
           sessionManager: sm,
-          clients: new Set(),
+          clients,
           createdAt: now,
           lastActivityAt: now,
           lastAgentStartIndex: undefined,
