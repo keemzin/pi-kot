@@ -3,6 +3,8 @@ import {
 	buildGroupedTurn,
 	getToolDisplayName,
 	getToolDescription,
+	getSyntheticChunkTitle,
+	groupChunks,
 	formatToolOutputPreview,
 	nextOpenChunks,
 	type PairableMessage,
@@ -345,6 +347,91 @@ Voice Note From Siti Nurhaliza Helps Malaysian Man Wake From 5-Day Coma`;
 		expect(
 			formatToolOutputPreview("Successfully compiled 14 files in 220ms"),
 		).toBe("Successfully compiled 14 files in 220ms");
+	});
+});
+
+/* ── getSyntheticChunkTitle ── */
+
+describe("getSyntheticChunkTitle", () => {
+	it("derives title for single tool with description", () => {
+		const tools = [
+			{
+				kind: "tool" as const,
+				block: { name: "hound", arguments: { query: "test query" } },
+			},
+		];
+		expect(getSyntheticChunkTitle(tools, false)).toBe("Hound — test query");
+	});
+
+	it("shows running state when streaming and tool is not finished", () => {
+		const tools = [
+			{
+				kind: "tool" as const,
+				block: { name: "hound", arguments: { query: "test query" } },
+			},
+		];
+		expect(getSyntheticChunkTitle(tools, true)).toBe("Running Hound — test query…");
+	});
+
+	it("derives title for multiple identical tools", () => {
+		const tools = [
+			{
+				kind: "tool" as const,
+				block: { name: "read", arguments: { path: "a.ts" } },
+			},
+			{
+				kind: "tool" as const,
+				block: { name: "read", arguments: { path: "b.ts" } },
+			},
+		];
+		expect(getSyntheticChunkTitle(tools, false)).toBe("2 × Read — a.ts, b.ts");
+	});
+
+	it("derives title for multiple different tools", () => {
+		const tools = [
+			{
+				kind: "tool" as const,
+				block: { name: "read", arguments: { path: "a.ts" } },
+			},
+			{
+				kind: "tool" as const,
+				block: { name: "bash", arguments: { command: "npm test" } },
+			},
+		];
+		expect(getSyntheticChunkTitle(tools, false)).toBe("2 tools (Read, Shell Command)");
+	});
+
+	it("handles empty tools safely", () => {
+		expect(getSyntheticChunkTitle([], false)).toBe("Completed");
+		expect(getSyntheticChunkTitle([], true)).toBe("Working...");
+	});
+});
+
+/* ── groupChunks ── */
+
+describe("groupChunks", () => {
+	it("keeps real justifications intact", () => {
+		const entries = [
+			{ kind: "justification" as const, text: "Searching docs" },
+			{ kind: "tool" as const, block: { name: "hound", arguments: {} } },
+		];
+		const { chunks } = groupChunks(entries, false);
+		expect(chunks).toHaveLength(1);
+		expect(chunks[0]!.just.text).toBe("Searching docs");
+		expect(chunks[0]!.just.isSynthetic).toBeFalsy();
+	});
+
+	it("derives synthetic title for leading tools without justification", () => {
+		const entries = [
+			{
+				kind: "tool" as const,
+				block: { name: "hound", arguments: { query: "test hound" } },
+			},
+		];
+		const { chunks } = groupChunks(entries, false);
+		expect(chunks).toHaveLength(1);
+		expect(chunks[0]!.just.text).toBe("Hound — test hound");
+		expect(chunks[0]!.just.isSynthetic).toBe(true);
 	});
 });
 

@@ -8160,6 +8160,15 @@ strong {
 	margin: 4px 0;
 	animation: toolNodeIn 0.2s ease-out;
 }
+.trail-single-tool {
+	display: flex;
+	flex-direction: column;
+	margin: 3px 0;
+	animation: toolNodeIn 0.2s ease-out;
+}
+.trail-single-tool .tool-timeline-node {
+	padding: 4px 0;
+}
 .trail-header {
 	display: flex;
 	align-items: center;
@@ -8509,9 +8518,15 @@ strong {
 	bottom: auto;
 	height: 14px;
 }
-/* Single chunk (closed): no line needed */
-.trail-chunk:first-child:last-child:not(.open)::before {
+/* Single chunk (closed): if not connected to header, no line needed.
+   If connected to header, draw line from header icon to this chunk's circle */
+.trail-chunk:first-child:last-child:not(.open):not(.connects-to-header)::before {
 	display: none;
+}
+.trail-chunk:first-child:last-child:not(.open).connects-to-header::before {
+	top: -11px;
+	bottom: auto;
+	height: 25px;
 }
 /* Content glides in when a chunk opens — also covers tool rows appended
    while the agent keeps working inside the currently-open step. */

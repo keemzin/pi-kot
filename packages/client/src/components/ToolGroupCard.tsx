@@ -27,7 +27,7 @@ export type ToolGroupEntry =
 			result?: PairableMessage | undefined;
 	  }
 	| { kind: "thinking"; text: string }
-	| { kind: "justification"; text: string };
+	| { kind: "justification"; text: string; isSynthetic?: boolean };
 
 export type TrailSegment = {
 	entries: ToolGroupEntry[];
@@ -812,11 +812,13 @@ function JustificationRow({
 	open,
 	onToggle,
 	toolCount = 0,
+	isSynthetic = false,
 }: {
 	text: string;
 	open: boolean;
 	onToggle: () => void;
 	toolCount?: number;
+	isSynthetic?: boolean;
 }) {
 	const { t } = useI18n();
 	const stripped = text
@@ -866,7 +868,7 @@ function JustificationRow({
 							<circle cx="12" cy="12" r="10" />
 						</svg>
 					</span>
-					{open ? (
+					{open && !isSynthetic ? (
 						<div className="trail-justification-prose">
 							<ChatMarkdown text={text.trim()} />
 						</div>
@@ -926,37 +928,124 @@ export function nextOpenChunks(
 	return current;
 }
 
+export type ToolGroupChunk = {
+	just: ToolGroupEntry & { kind: "justification" };
+	tools: ToolGroupEntry[];
+};
+
+/**
+ * Synthesizes a descriptive title for tool runs that lack an assistant justification
+ * (e.g. "Ran Hound — test hound" or "2 × Read — file.ts").
+ */
+export function getSyntheticChunkTitle(
+	tools: ToolGroupEntry[],
+	isStreaming = false,
+): string {
+	const toolEntries = tools.filter(
+		(t): t is ToolGroupEntry & { kind: "tool" } => t.kind === "tool",
+	);
+	if (toolEntries.length === 0) {
+		return isStreaming ? "Working..." : "Completed";
+	}
+
+	if (toolEntries.length === 1) {
+		const first = toolEntries[0]!;
+		const name = String(first.block.name ?? "tool");
+		const displayName = getToolDisplayName(name);
+		const args = (first.block.arguments ?? {}) as Record<string, unknown>;
+		const desc = getToolDescription(name, args);
+		const isRunning = isStreaming && first.result === undefined;
+		if (isRunning) {
+			return desc ? `Running ${displayName} — ${desc}…` : `Running ${displayName}…`;
+		}
+		return desc ? `${displayName} — ${desc}` : displayName;
+	}
+
+	// Multiple tools
+	const firstToolName = String(toolEntries[0]!.block.name ?? "tool");
+	const allSame = toolEntries.every(
+		(t) => String(t.block.name ?? "tool") === firstToolName,
+	);
+	const displayName = getToolDisplayName(firstToolName);
+
+	if (allSame) {
+		const previews: string[] = [];
+		for (const t of toolEntries) {
+			const desc = getToolDescription(
+				firstToolName,
+				(t.block.arguments ?? {}) as Record<string, unknown>,
+			);
+			if (desc && !previews.includes(desc)) previews.push(desc);
+		}
+		const previewStr =
+			previews.length > 0
+				? ` — ${previews.slice(0, 2).join(", ")}${previews.length > 2 ? "…" : ""}`
+				: "";
+		return `${toolEntries.length} × ${displayName}${previewStr}`;
+	}
+
+	const names = [
+		...new Set(
+			toolEntries.map((t) => getToolDisplayName(String(t.block.name ?? "tool"))),
+		),
+	];
+	return `${toolEntries.length} tools (${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""})`;
+}
+
 /** Groups entries into chunks: each justification + the tools/thinking that follow it. */
-function groupChunks(entries: ToolGroupEntry[]): {
+export function groupChunks(
+	entries: ToolGroupEntry[],
+	isStreaming = false,
+): {
 	leading: ToolGroupEntry[];
-	chunks: { just: ToolGroupEntry; tools: ToolGroupEntry[] }[];
+	chunks: ToolGroupChunk[];
 } {
-	const chunks: { just: ToolGroupEntry; tools: ToolGroupEntry[] }[] = [];
-	let current: { just: ToolGroupEntry; tools: ToolGroupEntry[] } | null = null;
+	const chunks: ToolGroupChunk[] = [];
+	let current: ToolGroupChunk | null = null;
 	for (const e of entries) {
 		if (e.kind === "justification") {
 			if (
 				current &&
 				current.just.kind === "justification" &&
-				current.just.text === "Working..." &&
+				current.just.isSynthetic &&
 				!current.tools.some((t) => t.kind === "tool")
 			) {
 				current.just = e;
 			} else {
-				if (current) chunks.push(current);
+				if (current) {
+					if (current.just.isSynthetic) {
+						current.just.text = getSyntheticChunkTitle(
+							current.tools,
+							isStreaming,
+						);
+					}
+					chunks.push(current);
+				}
 				current = { just: e, tools: [] };
 			}
 		} else {
 			if (!current) {
 				current = {
-					just: { kind: "justification", text: "Working..." },
+					just: {
+						kind: "justification",
+						text: isStreaming ? "Working..." : "",
+						isSynthetic: true,
+					},
 					tools: [],
 				};
 			}
 			current.tools.push(e);
 		}
 	}
-	if (current) chunks.push(current);
+	if (current) {
+		if (current.just.isSynthetic) {
+			current.just.text = getSyntheticChunkTitle(
+				current.tools,
+				isStreaming,
+			);
+		}
+		chunks.push(current);
+	}
 	return { leading: [], chunks };
 }
 
@@ -1108,6 +1197,32 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 }) {
 	const { t } = useI18n();
 	const hasJustifications = entries.some((e) => e.kind === "justification");
+	const toolEntries = entries.filter((e) => e.kind === "tool");
+	const isSingleStandaloneTool =
+		!hasJustifications && toolEntries.length === 1 && entries.length === 1;
+
+	// When a turn contains only 1 tool call without preceding assistant justification,
+	// render it cleanly as a standalone tool card instead of an awkward empty Trail.
+	if (isSingleStandaloneTool) {
+		const entry = toolEntries[0]!;
+		const name = String(entry.block.name ?? "tool");
+		const args = (entry.block.arguments ?? {}) as Record<string, unknown>;
+		return (
+			<div className="trail-single-tool">
+				<ToolCallEntry
+					block={entry.block}
+					result={entry.result}
+					displayName={getToolDisplayName(name)}
+					previewOverride={getToolDescription(name, args) || undefined}
+					icon={<TrailIcon toolName={name} />}
+					suppressRunning={!isStreaming}
+					isActive={isStreaming && entry.result === undefined}
+					isLastInTurn={true}
+				/>
+			</div>
+		);
+	}
+
 	// Default resting view for a trail comes from the user preference.
 	const trailDefaultView = usePreferencesStore((s) => s.trailDefaultView);
 	// Two-state view: "justify" (collapsed) ↔ "full" (everything expanded).
@@ -1156,7 +1271,10 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 	// Memoize chunk grouping so it doesn't recompute on every SSE delta.
 	// entries is only a new reference when the outer useMemo in ChatView
 	// rebuilds — which is already gated on message/toolResult changes.
-	const { chunks, leading } = useMemo(() => groupChunks(entries), [entries]);
+	const { chunks, leading } = useMemo(
+		() => groupChunks(entries, isStreaming),
+		[entries, isStreaming],
+	);
 
 	// Live-turn "only the step being worked on" focus: while the turn is
 	// streaming in Justify view, the newest chunk expands automatically
@@ -1234,7 +1352,7 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 
 	/** Render a chunk in Justify view: header preview + expandable content. */
 	const renderChunk = (
-		chunk: { just: ToolGroupEntry; tools: ToolGroupEntry[] },
+		chunk: ToolGroupChunk,
 		chunkIdx: number,
 		keyPrefix: string,
 		visibleIdx: number
@@ -1245,10 +1363,11 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 		return (
 			<div key={keyPrefix} className={`trail-chunk${isOpen ? " open" : ""}${visibleIdx === 0 && !collapseActive ? " connects-to-header" : ""}`}>
 				<JustificationRow
-					text={(chunk.just as { text: string }).text}
+					text={chunk.just.text}
 					open={isOpen}
 					onToggle={() => toggleChunk(chunkIdx)}
 					toolCount={toolCount}
+					isSynthetic={chunk.just.isSynthetic}
 				/>
 				{/* Always mounted: the 0fr↔1fr grid animation (see themes.css)
 				    animates the body in and out, so a closed step's collapse
