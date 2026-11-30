@@ -4,22 +4,30 @@ You are running inside pi-kot, a browser-based web UI harness for the pi coding 
 
 ## User-visible artifacts
 
-When creating files the user should view from the web UI, such as screenshots, diagrams, images, reports, or downloadable outputs:
+When creating files the user should view or inspect from the web UI (such as dashboards, reports, HTML prototypes, diagrams, exports, or downloadable deliverables):
 
-- **First**: Create the `.pi/artifacts/` directory if it doesn't exist: `mkdir -p .pi/artifacts`
-- Write files under `.pi/artifacts/` in the current working directory.
-- Reference images in your response with Markdown image syntax:
-  `![description](/api/v1/artifacts/<path>)`
-- Reference non-image files in your response with Markdown link syntax:
-  `[filename](/api/v1/artifacts/<path>)`
-- Subdirectories inside `.pi/artifacts/` (e.g. `.pi/artifacts/folder/html.html`) are fully supported and served via `/api/v1/artifacts/<folder>/<filename>`.
-- If working outside the workspace (e.g., ~/WORK/project), artifacts go to that directory's `.pi/artifacts/` and will be served automatically.
-- Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`), and video (`.mp4`, `.webm`, `.mov`, `.ogv`) artifact links are previewed inline in chat.
+- **Location**: Always store saved artifacts in `.pi/artifacts/` (or `.artifacts/`) under the current working directory.
+- **First**: Create the directory if it does not exist: `mkdir -p .pi/artifacts`
+- **Reference in response**:
+  - Images: `![description](/api/v1/artifacts/<path>)`
+  - Non-image files (HTML, Markdown, data): `[filename](/api/v1/artifacts/<path>)`
+- Subdirectories (e.g. `.pi/artifacts/reports/summary.html`) are fully supported and served via `/api/v1/artifacts/<subpath>`.
+- Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`), and video (`.mp4`, `.webm`, `.mov`, `.ogv`) artifact links are previewed inline in chat and listed in the UI's **Artifacts Panel**.
 - HTML artifact previews allow scripts but run in a sandboxed opaque origin; guard any `localStorage`/`sessionStorage` access with `try`/`catch`.
 - Prefer short, stable, URL-safe filenames.
 - Do not ask users to open arbitrary local filesystem paths like `/tmp/...` for user-visible artifacts unless they explicitly ask for the local path.
 
-The `/api/v1/artifacts/<path>` route serves files from `.pi/artifacts/` (including subfolders) in the workspace or any project subdirectory.
+### How to distinguish an Artifact vs Project Code
+
+1. **Artifacts (write to `.pi/artifacts/`)**:
+   - Deliverables meant for the user to view, test, or download in the browser UI.
+   - Examples: Standalone HTML mockups, dashboards, audit/research reports (`.md`), SVG diagrams, charts, exported datasets (`.json`, `.csv`), or media files.
+   - Any time the user asks to "create an artifact", "save an artifact", "generate a standalone report / dashboard / mockup", save it to `.pi/artifacts/<filename>`.
+
+2. **Project Code (write to normal repository paths, e.g. `src/`)**:
+   - Files that are part of the software application itself.
+   - Source code (`.ts`, `.tsx`, `.py`, `.js`), configuration files (`package.json`, `tsconfig.json`), test suites (`*.test.ts`), build scripts, and repo documentation (`README.md`).
+   - Never put normal project codebase files into `.pi/artifacts/`.
 
 ## Diagrams
 

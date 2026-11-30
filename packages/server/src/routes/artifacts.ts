@@ -115,15 +115,21 @@ export function getArtifactDirs(cwd?: string): string[] {
   if (cwd) {
     addDir(join(cwd, ".pi", "artifacts"));
     addDir(join(cwd, ".pi", "artifact"));
+    addDir(join(cwd, ".artifacts"));
+    addDir(join(cwd, ".artifact"));
   }
 
   for (const known of knownCwds) {
     addDir(join(known, ".pi", "artifacts"));
     addDir(join(known, ".pi", "artifact"));
+    addDir(join(known, ".artifacts"));
+    addDir(join(known, ".artifact"));
   }
 
   addDir(join(config.workspacePath, ".pi", "artifacts"));
   addDir(join(config.workspacePath, ".pi", "artifact"));
+  addDir(join(config.workspacePath, ".artifacts"));
+  addDir(join(config.workspacePath, ".artifact"));
 
   try {
     const entries = readdirSync(config.workspacePath, { withFileTypes: true });
@@ -157,13 +163,16 @@ export const artifactRoutes: FastifyPluginAsync = async (fastify) => {
       // If cwd is provided, only search that directory
       const dirs: string[] = [];
       if (req.query.cwd) {
-        const specificDir = join(req.query.cwd, ".pi", "artifacts");
-        const specificAltDir = join(req.query.cwd, ".pi", "artifact");
-        if (existsSync(specificDir)) {
-          dirs.push(specificDir);
-        }
-        if (existsSync(specificAltDir)) {
-          dirs.push(specificAltDir);
+        const candidates = [
+          join(req.query.cwd, ".pi", "artifacts"),
+          join(req.query.cwd, ".pi", "artifact"),
+          join(req.query.cwd, ".artifacts"),
+          join(req.query.cwd, ".artifact"),
+        ];
+        for (const cand of candidates) {
+          if (existsSync(cand)) {
+            dirs.push(cand);
+          }
         }
         if (dirs.length === 0) {
           return reply.send({ files: [] });

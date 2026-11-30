@@ -15,6 +15,7 @@ import { createAskUserQuestionTool } from "./ask-user-question/tool.js";
 import { createPlanModeQuestionTool } from "./ask-user-question/plan-mode-question-tool.js";
 import { createSubmitPlanTool } from "./ask-user-question/submit-plan-tool.js";
 import { join, basename } from "node:path";
+import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
 import { isOrchestrationEnabled } from "./orchestration/config.js";
 import { getProjectSystemPromptAddendum } from "./system-prompt-overrides.js";
@@ -32,15 +33,11 @@ import { processManager } from "./processes/manager.js";
  * when a pre-built resourceLoader is provided).
  */
 // Web UI context file — tells the agent it's running in a browser
-const webUiContextFile = join(
-  new URL("./", import.meta.url).pathname,
-  "contexts",
-  "web-ui.md",
+const webUiContextFile = fileURLToPath(
+  new URL("./contexts/web-ui.md", import.meta.url),
 );
-const containerContextFile = join(
-  new URL("./", import.meta.url).pathname,
-  "contexts",
-  "container.md",
+const containerContextFile = fileURLToPath(
+  new URL("./contexts/container.md", import.meta.url),
 );
 
 export async function buildResourceLoader(
