@@ -683,6 +683,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 						}, 5000);
 						break;
 					}
+					case "queue_update":
 					case "queued": {
 						const ev = event as { steering?: unknown; followUp?: unknown };
 						const steering = Array.isArray(ev.steering)

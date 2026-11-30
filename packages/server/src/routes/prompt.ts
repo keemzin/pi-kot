@@ -341,13 +341,20 @@ export const promptRoutes: FastifyPluginAsync = async (fastify) => {
       images = transformed.images;
 
       try {
-        if (mode === "followUp") {
+        if (!live.session.isStreaming) {
+          // If agent finished streaming before steer arrived, dispatch as normal prompt
+          const opts: Parameters<typeof live.session.prompt>[1] = {};
+          if (images !== undefined && images.length > 0) opts.images = images;
+          live.session.prompt(text, opts).catch((err) => {
+            req.log.error({ err, sessionId: req.params.id }, "Prompt fallback for idle steer failed");
+          });
+        } else if (mode === "followUp") {
           await live.session.followUp(text, images);
         } else {
           await live.session.steer(text, images);
         }
-      } catch {
-        // best-effort; the session handles invalid-state calls gracefully
+      } catch (err) {
+        req.log.error({ err, sessionId: req.params.id }, "Failed to deliver steer/followUp");
       }
 
       return reply.code(202).send({ accepted: true });
