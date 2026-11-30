@@ -3266,9 +3266,9 @@ strong {
 	position: absolute;
 	top: calc(100% + 8px);
 	right: 0;
-	width: 360px;
+	width: 340px;
 	max-width: calc(100vw - 24px);
-	max-height: min(540px, calc(100vh - 70px));
+	max-height: calc(100vh - 70px);
 	overflow-y: auto;
 	box-sizing: border-box;
 	background: var(--bg-solid);
@@ -3278,7 +3278,7 @@ strong {
 	backdrop-filter: blur(20px);
 	-webkit-backdrop-filter: blur(20px);
 	z-index: 500;
-	padding: 14px 16px;
+	padding: 12px 14px;
 	font-size: 12px;
 	color: var(--text-secondary);
 	animation: ctx-popover-appear 0.16s cubic-bezier(0.16, 1, 0.3, 1);
@@ -3299,9 +3299,9 @@ strong {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding-bottom: 8px;
+	padding-bottom: 6px;
 	border-bottom: 1px solid var(--border);
-	margin-bottom: 12px;
+	margin-bottom: 8px;
 }
 
 .ctx-popover-title-row {
@@ -3352,6 +3352,31 @@ strong {
 	gap: 8px;
 }
 
+.ctx-gauge-section {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.ctx-stats-card {
+	display: flex;
+	gap: 10px;
+	background: var(--bg-glass);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md, 8px);
+	padding: 8px 10px;
+}
+
+.ctx-stats-col {
+	flex: 1;
+	min-width: 0;
+}
+
+.ctx-stats-divider {
+	width: 1px;
+	background: var(--border);
+}
+
 .ctx-popover-card-item {
 	background: var(--bg-glass);
 	border: 1px solid var(--border);
@@ -3370,7 +3395,7 @@ strong {
 
 .ctx-compact-btn {
 	width: 100%;
-	padding: 8px 12px;
+	padding: 7px 10px;
 	background: var(--bg-glass-strong);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-sm);

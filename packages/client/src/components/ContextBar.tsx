@@ -166,8 +166,8 @@ export function ContextInspectPopover({
 
       <div className="ctx-popover-body">
         {pct !== null && (
-          <div className="ctx-popover-card-item">
-            <div className="ctx-modal-track" style={{ marginBottom: "6px" }}>
+          <div className="ctx-gauge-section">
+            <div className="ctx-modal-track">
               <div
                 className="ctx-modal-fill"
                 style={{
@@ -177,61 +177,58 @@ export function ContextInspectPopover({
               />
             </div>
             <div className="ctx-modal-labels">
-              <span>{usage!.tokens?.toLocaleString() ?? "?"} used</span>
-              <span>{usage!.contextWindow.toLocaleString()} limit</span>
+              <span>
+                {usage!.tokens?.toLocaleString() ?? "?"} / {usage!.contextWindow.toLocaleString()} tokens
+              </span>
+              <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>
+                {formatCost(s.cost)}
+              </span>
             </div>
           </div>
         )}
 
-        <div className="ctx-popover-card-item">
-          <div className="ctx-section-header">Tokens</div>
-          <Row label="Input" value={s.tokens.input.toLocaleString()} />
-          <Row label="Output" value={s.tokens.output.toLocaleString()} />
-          <Row label="Cache Read" value={s.tokens.cacheRead.toLocaleString()} />
-          <Row label="Cache Write" value={s.tokens.cacheWrite.toLocaleString()} />
-          <Row label="Total" value={s.tokens.total.toLocaleString()} accent />
+        <div className="ctx-stats-card">
+          <div className="ctx-stats-col">
+            <div className="ctx-section-header">Tokens</div>
+            <Row label="Input" value={s.tokens.input.toLocaleString()} />
+            <Row label="Output" value={s.tokens.output.toLocaleString()} />
+            <Row label="Cache" value={s.tokens.cacheRead.toLocaleString()} />
+            <Row label="Total" value={s.tokens.total.toLocaleString()} accent />
+          </div>
+          <div className="ctx-stats-divider" />
+          <div className="ctx-stats-col">
+            <div className="ctx-section-header">Activity</div>
+            <Row label="User msgs" value={String(s.userMessages)} />
+            <Row label="Asst msgs" value={String(s.assistantMessages)} />
+            <Row label="Tool calls" value={String(s.toolCalls)} />
+            <Row label="Tool results" value={String(s.toolResults)} />
+          </div>
         </div>
 
-        <div className="ctx-popover-card-item">
-          <div className="ctx-section-header">Cost</div>
-          <Row label="Total spent" value={formatCost(s.cost)} />
-        </div>
+        <button
+          type="button"
+          className="ctx-compact-btn"
+          onClick={handleCompact}
+          disabled={compacting}
+        >
+          {compacting ? "⏳ Compacting…" : "🗜️ Compact session"}
+        </button>
 
-        <div className="ctx-popover-card-item">
-          <div className="ctx-section-header">Conversation</div>
-          <Row label="User messages" value={String(s.userMessages)} />
-          <Row label="Assistant messages" value={String(s.assistantMessages)} />
-          <Row label="Tool calls" value={String(s.toolCalls)} />
-          <Row label="Tool results" value={String(s.toolResults)} />
-        </div>
-
-        <div className="ctx-popover-card-item">
-          <button
-            type="button"
-            className="ctx-compact-btn"
-            onClick={handleCompact}
-            disabled={compacting}
-          >
-            {compacting ? "⏳ Compacting…" : "🗜️ Compact session"}
-          </button>
-
-          {compactResult !== null && (
-            <div className="ctx-compact-result">
-              <div style={{ fontWeight: 600, marginBottom: "2px" }}>
-                ✅ Compacted — context was{" "}
-                {compactResult.tokensBefore.toLocaleString()} tokens
-              </div>
-              <div style={{ color: "var(--text-dim)" }}>
-                {compactResult.summary.slice(0, 300)}
-                {compactResult.summary.length > 300 ? "…" : ""}
-              </div>
+        {compactResult !== null && (
+          <div className="ctx-compact-result">
+            <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+              ✅ Compacted — context was {compactResult.tokensBefore.toLocaleString()} tokens
             </div>
-          )}
+            <div style={{ color: "var(--text-dim)" }}>
+              {compactResult.summary.slice(0, 300)}
+              {compactResult.summary.length > 300 ? "…" : ""}
+            </div>
+          </div>
+        )}
 
-          {compactError !== null && (
-            <div className="ctx-compact-error">{compactError}</div>
-          )}
-        </div>
+        {compactError !== null && (
+          <div className="ctx-compact-error">{compactError}</div>
+        )}
       </div>
     </div>
   );
@@ -245,8 +242,8 @@ function Row({ label, value, accent }: { label: string; value: string; accent?: 
       display: "flex",
       justifyContent: "space-between",
       alignItems: "center",
-      padding: "3px 0",
-      fontSize: "12px",
+      padding: "2px 0",
+      fontSize: "11px",
       color: "var(--text-secondary)",
     }}>
       <span>{label}</span>
