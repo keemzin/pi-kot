@@ -49,15 +49,15 @@ export const permissionGuardExtension: ExtensionFactory = (pi) => {
       if (!approved) {
         return {
           block: true,
-          terminate: true,
-          reason: "User denied permission to execute this command.",
+          reason:
+            "User denied permission to execute this command. Do not attempt to retry or use alternative commands to run this action. Inform the user that permission was denied.",
         };
       }
     } catch {
       return {
         block: true,
-        terminate: true,
-        reason: "Permission request was cancelled or timed out.",
+        reason:
+          "Permission request was cancelled or timed out. Do not attempt to retry. Inform the user that the action was cancelled.",
       };
     }
 

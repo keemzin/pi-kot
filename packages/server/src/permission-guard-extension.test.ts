@@ -47,8 +47,8 @@ describe("permissionGuardExtension", () => {
 
     expect(res).toEqual({
       block: true,
-      terminate: true,
-      reason: "User denied permission to execute this command.",
+      reason:
+        "User denied permission to execute this command. Do not attempt to retry or use alternative commands to run this action. Inform the user that permission was denied.",
     });
   });
 

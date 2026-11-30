@@ -2,6 +2,12 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.2.2] — 2026-11-30
+
+### Bug Fixes
+
+- **Agent Continuation on Permission Denial**: Removed hard turn termination (`terminate: true`) so that when a user denies permission, the agent receives the denial explanation and naturally communicates back to the user instead of abruptly cutting off the conversation turn.
+
 ## [1.2.1] — 2026-11-30
 
 ### Highlights & Features
