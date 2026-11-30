@@ -2,6 +2,15 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.2.0] — 2026-11-30
+
+### Highlights & Features
+
+- **pi Coding Agent SDK 1.7.0 Upgrade**: Upgraded `@earendil-works/pi-coding-agent`, `@earendil-works/pi-ai`, and `@earendil-works/pi-agent-core` to `^1.7.0`, bringing full compatibility with the latest upstream agent loop, enhanced tool streaming, and session events.
+- **Inline Chat Permissions & Confirmations**: Replaced intrusive fullscreen modal overlays for extension tool permissions with a native, inline chat interaction card (`ChatInlineInteraction`). Features direct Allow (`Enter` / `Y`) and Deny (`Esc` / `N`) keyboard actions, auto-dismiss countdown timer, and instant UI responsiveness.
+- **Multi-Arch Docker CI & Deployment**: Added automated GitHub Actions build and push workflow for `linux/amd64` and `linux/arm64` container images on release tags. Split base container image and added dynamic PUID/PGID support for seamless container workspace permissions.
+- **Subdirectory Artifact Path Resolution**: Fixed artifact viewing and preview path resolution for files located inside nested workspace subdirectories.
+
 ## [1.1.0] — 2026-10-14
 
 ### Highlights & Features
