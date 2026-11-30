@@ -5,7 +5,7 @@ import { ChatView } from "./components/ChatView";
 import { ChatInput } from "./components/ChatInput";
 import { AskUserQuestionPanel } from "./components/AskUserQuestionPanel";
 
-import { ContextInspectModal, useContextData, ContextPill } from "./components/ContextBar";
+import { ContextInspectPopover, useContextData, ContextPill } from "./components/ContextBar";
 import { MCPPanel } from "./components/MCPPanel";
 import { SessionTreePanel } from "./components/SessionTreePanel";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -1159,10 +1159,20 @@ export function App() {
             )}
           </div>
           <div className="header-right">
-            <ContextPill
-              data={contextData}
-              onInspect={(d) => setInspectData(d)}
-            />
+            <div className="ctx-popover-anchor">
+              <ContextPill
+                data={contextData}
+                active={inspectData !== undefined}
+                onInspect={(d) => setInspectData(inspectData !== undefined ? undefined : d)}
+              />
+              {inspectData !== undefined && (
+                <ContextInspectPopover
+                  data={inspectData}
+                  onClose={() => setInspectData(undefined)}
+                  sessionId={activeSessionId}
+                />
+              )}
+            </div>
             <button
               type="button"
               onClick={() => toggleExplorerTab("files")}
@@ -1451,9 +1461,6 @@ export function App() {
         </ErrorBoundary>
       )}
 
-      {inspectData !== undefined && (
-        <ContextInspectModal data={inspectData} onClose={() => setInspectData(undefined)} sessionId={activeSessionId} />
-      )}
 
       {/* System Prompt popup — anchored to header ✦ button */}
       {showPrompt && activeProjectId !== undefined && (

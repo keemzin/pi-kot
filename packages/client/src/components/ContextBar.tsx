@@ -35,9 +35,11 @@ export function useContextData(sessionId: string | undefined) {
 
 export function ContextPill({
   data,
+  active,
   onInspect,
 }: {
   data: SessionContextResponse | null;
+  active?: boolean;
   onInspect: (data: SessionContextResponse) => void;
 }) {
   const pct = data?.contextUsage?.percent ?? null;
@@ -48,9 +50,10 @@ export function ContextPill({
   return (
     <button
       type="button"
-      className="ctx-pill"
+      className={`ctx-pill${active ? " active" : ""}`}
       onClick={() => data !== null && onInspect(data)}
       title={`Context: ${data!.contextUsage!.tokens?.toLocaleString() ?? "?"} / ${data!.contextUsage!.contextWindow.toLocaleString()} tokens`}
+      aria-expanded={Boolean(active)}
     >
       <span className="ctx-pill-dot" />
       {rounded}%
@@ -63,28 +66,53 @@ function formatCost(cost: number): string {
   return `$${cost.toFixed(4)}`;
 }
 
-export function ContextInspectModal({ data, sessionId, onClose }: { data: SessionContextResponse; sessionId?: string; onClose: () => void }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
+export function ContextInspectPopover({
+  data,
+  sessionId,
+  onClose,
+}: {
+  data: SessionContextResponse;
+  sessionId?: string;
+  onClose: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
 
+  // Click outside and Escape key dismissal
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
+    const onClickOutside = (e: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest?.(".ctx-popover-anchor")) return;
+        onClose();
+      }
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onClickOutside);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onClickOutside);
+    };
   }, [onClose]);
 
   const usage = data.contextUsage;
   const s = data.stats;
   const pct = usage?.percent ?? null;
   const barColor =
-    pct !== null && pct >= 90 ? "var(--error)" :
-    pct !== null && pct >= 70 ? "var(--warning)" :
-    "var(--accent)";
+    pct !== null && pct >= 90
+      ? "var(--error)"
+      : pct !== null && pct >= 70
+        ? "var(--warning)"
+        : "var(--accent)";
 
   const [compacting, setCompacting] = useState(false);
   const [compactError, setCompactError] = useState<string | null>(null);
-  const [compactResult, setCompactResult] = useState<{ summary: string; tokensBefore: number } | null>(null);
+  const [compactResult, setCompactResult] = useState<{
+    summary: string;
+    tokensBefore: number;
+  } | null>(null);
 
   const handleCompact = async () => {
     if (sessionId === undefined) return;
@@ -92,7 +120,8 @@ export function ContextInspectModal({ data, sessionId, onClose }: { data: Sessio
     setCompactError(null);
     setCompactResult(null);
     try {
-      const result = await useSessionStore.getState().compactAndReload(sessionId);
+      const result =
+        await useSessionStore.getState().compactAndReload(sessionId);
       setCompactResult(result);
     } catch (err) {
       setCompactError(err instanceof Error ? err.message : String(err));
@@ -102,143 +131,113 @@ export function ContextInspectModal({ data, sessionId, onClose }: { data: Sessio
   };
 
   return (
-    <div className="settings-overlay" role="dialog" aria-modal="true">
-      <div
-        ref={dialogRef}
-        className="settings-panel"
-        style={{ maxWidth: "420px" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="settings-header">
-          <span className="settings-section-title" style={{ margin: 0, textTransform: "none", letterSpacing: 0, fontSize: "13px" }}>
-            Context Inspector
-          </span>
-          <button type="button" className="settings-close" onClick={onClose}>✕</button>
-        </header>
-
-        <div className="settings-body" style={{ padding: "12px 16px 16px" }}>
+    <div
+      ref={panelRef}
+      className="ctx-popover-card"
+      role="dialog"
+      aria-label="Context Inspector"
+    >
+      <header className="ctx-popover-header">
+        <div className="ctx-popover-title-row">
+          <span className="ctx-popover-title">Context Inspector</span>
           {pct !== null && (
-            <div className="settings-card" style={{ marginBottom: "10px" }}>
-              <div className="settings-card-header">
-                <div className="ctx-modal-track" style={{ flex: 1 }}>
-                  <div className="ctx-modal-fill" style={{ width: `${Math.min(pct, 100)}%`, background: barColor }} />
-                </div>
-                <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                  {Math.round(pct)}%
-                </span>
+            <span
+              className="ctx-popover-pct-pill"
+              style={{
+                color: barColor,
+                borderColor: `color-mix(in srgb, ${barColor} 30%, transparent)`,
+                background: `color-mix(in srgb, ${barColor} 10%, transparent)`,
+              }}
+            >
+              {Math.round(pct)}%
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="ctx-popover-close-btn"
+          onClick={onClose}
+          title="Close (Esc)"
+          aria-label="Close"
+        >
+          ✕
+        </button>
+      </header>
+
+      <div className="ctx-popover-body">
+        {pct !== null && (
+          <div className="ctx-popover-card-item">
+            <div className="ctx-modal-track" style={{ marginBottom: "6px" }}>
+              <div
+                className="ctx-modal-fill"
+                style={{
+                  width: `${Math.min(pct, 100)}%`,
+                  background: barColor,
+                }}
+              />
+            </div>
+            <div className="ctx-modal-labels">
+              <span>{usage!.tokens?.toLocaleString() ?? "?"} used</span>
+              <span>{usage!.contextWindow.toLocaleString()} limit</span>
+            </div>
+          </div>
+        )}
+
+        <div className="ctx-popover-card-item">
+          <div className="ctx-section-header">Tokens</div>
+          <Row label="Input" value={s.tokens.input.toLocaleString()} />
+          <Row label="Output" value={s.tokens.output.toLocaleString()} />
+          <Row label="Cache Read" value={s.tokens.cacheRead.toLocaleString()} />
+          <Row label="Cache Write" value={s.tokens.cacheWrite.toLocaleString()} />
+          <Row label="Total" value={s.tokens.total.toLocaleString()} accent />
+        </div>
+
+        <div className="ctx-popover-card-item">
+          <div className="ctx-section-header">Cost</div>
+          <Row label="Total spent" value={formatCost(s.cost)} />
+        </div>
+
+        <div className="ctx-popover-card-item">
+          <div className="ctx-section-header">Conversation</div>
+          <Row label="User messages" value={String(s.userMessages)} />
+          <Row label="Assistant messages" value={String(s.assistantMessages)} />
+          <Row label="Tool calls" value={String(s.toolCalls)} />
+          <Row label="Tool results" value={String(s.toolResults)} />
+        </div>
+
+        <div className="ctx-popover-card-item">
+          <button
+            type="button"
+            className="ctx-compact-btn"
+            onClick={handleCompact}
+            disabled={compacting}
+          >
+            {compacting ? "⏳ Compacting…" : "🗜️ Compact session"}
+          </button>
+
+          {compactResult !== null && (
+            <div className="ctx-compact-result">
+              <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+                ✅ Compacted — context was{" "}
+                {compactResult.tokensBefore.toLocaleString()} tokens
               </div>
-              <div className="ctx-modal-labels" style={{ padding: "0 12px 8px" }}>
-                <span>{usage!.tokens?.toLocaleString() ?? "?"} / {usage!.contextWindow.toLocaleString()} tokens</span>
+              <div style={{ color: "var(--text-dim)" }}>
+                {compactResult.summary.slice(0, 300)}
+                {compactResult.summary.length > 300 ? "…" : ""}
               </div>
             </div>
           )}
 
-          <div className="settings-card" style={{ marginBottom: "10px" }}>
-            <div className="settings-card-header">
-              <span className="settings-section-title" style={{ margin: 0 }}>Tokens</span>
-            </div>
-            <div style={{ padding: "0 12px 8px" }}>
-              <Row label="Input" value={s.tokens.input.toLocaleString()} />
-              <Row label="Output" value={s.tokens.output.toLocaleString()} />
-              <Row label="Cache Read" value={s.tokens.cacheRead.toLocaleString()} />
-              <Row label="Cache Write" value={s.tokens.cacheWrite.toLocaleString()} />
-              <Row label="Total" value={s.tokens.total.toLocaleString()} accent />
-            </div>
-          </div>
-
-          <div className="settings-card" style={{ marginBottom: "10px" }}>
-            <div className="settings-card-header">
-              <span className="settings-section-title" style={{ margin: 0 }}>Cost</span>
-            </div>
-            <div style={{ padding: "0 12px 8px" }}>
-              <Row label="Total spent" value={formatCost(s.cost)} />
-            </div>
-          </div>
-
-          <div className="settings-card">
-            <div className="settings-card-header">
-              <span className="settings-section-title" style={{ margin: 0 }}>Conversation</span>
-            </div>
-            <div style={{ padding: "0 12px 8px" }}>
-              <Row label="User messages" value={String(s.userMessages)} />
-              <Row label="Assistant messages" value={String(s.assistantMessages)} />
-              <Row label="Tool calls" value={String(s.toolCalls)} />
-              <Row label="Tool results" value={String(s.toolResults)} />
-            </div>
-          </div>
-
-          {/* Compact button */}
-          <div className="settings-card" style={{ marginTop: "10px" }}>
-            <div style={{ padding: "10px 12px" }}>
-              <button
-                type="button"
-                className="compact-ctx-btn"
-                onClick={handleCompact}
-                disabled={compacting}
-                style={{
-                  width: "100%",
-                  padding: "8px 12px",
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--radius-sm)",
-                  background: "var(--surface-2)",
-                  color: "var(--text-primary)",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  cursor: compacting ? "wait" : "pointer",
-                  opacity: compacting ? 0.6 : 1,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                }}
-              >
-                {compacting ? (
-                  <>⏳ Compacting…</>
-                ) : (
-                  <>🗜️ Compact session</>
-                )}
-              </button>
-
-              {/* Success feedback */}
-              {compactResult !== null && (
-                <div style={{
-                  marginTop: "8px",
-                  padding: "6px 10px",
-                  background: "color-mix(in srgb, var(--accent) 8%, transparent)",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: "11px",
-                  lineHeight: 1.5,
-                  color: "var(--text-primary)",
-                  maxHeight: "120px",
-                  overflowY: "auto",
-                }}>
-                  <div style={{ fontWeight: 600, marginBottom: "2px" }}>
-                    ✅ Compacted — context was {compactResult.tokensBefore.toLocaleString()} tokens
-                  </div>
-                  <div style={{ color: "var(--text-dim)" }}>
-                    {compactResult.summary.slice(0, 300)}
-                    {compactResult.summary.length > 300 ? "…" : ""}
-                  </div>
-                </div>
-              )}
-
-              {compactError !== null && (
-                <div style={{
-                  marginTop: "6px",
-                  fontSize: "11px",
-                  color: "var(--error)",
-                  textAlign: "center",
-                }}>
-                  {compactError}
-                </div>
-              )}
-            </div>
-          </div>
+          {compactError !== null && (
+            <div className="ctx-compact-error">{compactError}</div>
+          )}
         </div>
       </div>
     </div>
   );
 }
+
+export const ContextInspectModal = ContextInspectPopover;
 
 function Row({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
