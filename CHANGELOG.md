@@ -2,6 +2,13 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.2.1] — 2026-11-30
+
+### Highlights & Features
+
+- **Built-in Dangerous Command Permission Guard**: Bundled `permissionGuardExtension` directly into the server session lifecycle. Automatically intercepts destructive shell operations (`rm`, `rmdir`, `git reset --hard`, `git push --force`, `dd`, `mkfs`) across all sessions and prompts user via inline chat card (`ChatInlineInteraction`).
+- **Turn Termination on Deny**: Native integration with upstream SDK's `ToolCallEventResult.terminate` so that denying a permission prompt immediately stops the agent turn without repeated retry loops.
+
 ## [1.2.0] — 2026-11-30
 
 ### Highlights & Features

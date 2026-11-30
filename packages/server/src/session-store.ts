@@ -8,6 +8,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { compactionContinuationExtension } from "./compaction-continuation.js";
 import { planModeExtension } from "./plan-mode-extension.js";
+import { permissionGuardExtension } from "./permission-guard-extension.js";
 import { mkdir, rename, unlink, readdir, stat, utimes } from "node:fs/promises";
 import { readFileSync, existsSync } from "node:fs";
 import { createAskUserQuestionTool } from "./ask-user-question/tool.js";
@@ -81,6 +82,7 @@ export async function buildResourceLoader(
       compactionContinuationExtension,
       planModeExtension,
       createCodemodeExtension(),
+      permissionGuardExtension,
     ],
     appendSystemPrompt,
     skillsOverride: (base) => ({

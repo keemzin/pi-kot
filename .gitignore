@@ -67,7 +67,8 @@ windows-preview.png
 PUBLISH.md
 REF/
 refs/
-scripts/
+# Scripts
+!scripts/build-publish-dir.mjs
 .pi/
 .impeccable/
 .playwright-cli/
