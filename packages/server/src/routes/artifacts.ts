@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { existsSync, statSync, readdirSync, createReadStream } from "node:fs";
-import { join, extname, resolve, relative } from "node:path";
+import { join, extname, resolve, relative, sep } from "node:path";
 import { config } from "../config.js";
 
 // Track all CWDs where the agent has worked, so we can find artifacts anywhere
@@ -207,8 +207,9 @@ export const artifactRoutes: FastifyPluginAsync = async (fastify) => {
       let resolvedFile = "";
       for (const artifactDir of artifactDirs) {
         const resolvedDir = resolve(artifactDir);
+        const prefix = resolvedDir.endsWith(sep) ? resolvedDir : resolvedDir + sep;
         const candidate = resolve(resolvedDir, name);
-        if ((candidate === resolvedDir || candidate.startsWith(resolvedDir + "/")) && existsSync(candidate)) {
+        if ((candidate === resolvedDir || candidate.startsWith(prefix) || candidate.startsWith(resolvedDir + "/")) && existsSync(candidate)) {
           try {
             if (statSync(candidate).isFile()) {
               resolvedFile = candidate;
