@@ -2,6 +2,15 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.2.3] — 2026-12-01
+
+### Highlights & Features
+
+- **Context Inspector Popover**: Redesigned the Context Inspector from a blocking modal into a non-blocking, anchored header dropdown popover beneath the context usage pill. Features a compact, zero-scroll layout with symmetric 2-column token and activity metrics, integrated gauge and cost summary, and live compaction trigger.
+- **Clean Standalone Single Tool Cards**: Refactored standalone single tool executions to render as clean, polished inline cards with dedicated icon headers, avoiding awkward detached status banners.
+- **Cross-Platform UI Context & Artifact Discovery**: Resolved Windows file URL resolution for server runtime contexts (`web-ui.md`). Expanded artifact scanning so that both `.pi/artifacts/` and root `.artifacts/` / `.artifact/` are automatically served and presented in the Artifacts Panel.
+- **Steer Pipeline Improvements**: Fixed frontend SSE handling for SDK `queue_update` events, ensuring queued steering messages correctly render in the chat feed. Added automatic prompt turn fallback when steering messages arrive after an agent run has finished streaming.
+
 ## [1.2.2] — 2026-11-30
 
 ### Bug Fixes
