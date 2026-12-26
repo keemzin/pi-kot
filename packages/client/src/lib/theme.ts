@@ -85,13 +85,29 @@ export function getSavedAccent(): string {
   return defaults().accent;
 }
 
+let _themeSwitchRaf1 = 0;
+let _themeSwitchRaf2 = 0;
+
 export function applyTheme(theme: ThemeMode, accent?: string): void {
-  document.documentElement.setAttribute("data-theme", theme);
+  const root = document.documentElement;
+  root.classList.add("theme-switching");
+  if (_themeSwitchRaf1) window.cancelAnimationFrame(_themeSwitchRaf1);
+  if (_themeSwitchRaf2) window.cancelAnimationFrame(_themeSwitchRaf2);
+
+  root.setAttribute("data-theme", theme);
   if (accent) {
-    document.documentElement.setAttribute("data-accent", accent);
+    root.setAttribute("data-accent", accent);
   }
   try {
     localStorage.setItem(STORAGE_KEY, theme);
     if (accent) localStorage.setItem(STORAGE_ACCENT, accent);
   } catch {}
+
+  _themeSwitchRaf1 = window.requestAnimationFrame(() => {
+    _themeSwitchRaf1 = 0;
+    _themeSwitchRaf2 = window.requestAnimationFrame(() => {
+      _themeSwitchRaf2 = 0;
+      root.classList.remove("theme-switching");
+    });
+  });
 }

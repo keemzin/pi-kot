@@ -5,6 +5,7 @@ import { toolPreviewFromArgs } from "../lib/tool-call-pairing";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ThinkingBlock } from "./ThinkingBlock";
+import { ToolPath } from "./ToolPath";
 import { useI18n } from "../hooks/useI18n";
 
 /* ── Types ─────────────────────────────────────────────────────────────── */
@@ -723,7 +724,7 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 					<span className="tool-timeline-name">{displayName ?? getToolDisplayName(name)}</span>
 					{preview && (
 						<span className="tool-timeline-arg" title={preview}>
-							{preview}
+							<ToolPath value={preview} />
 						</span>
 					)}
 					{!isRunning && !detailsOpen && outputPreview.length > 0 && (

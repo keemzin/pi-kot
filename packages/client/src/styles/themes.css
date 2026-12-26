@@ -4077,7 +4077,7 @@ strong {
 	display: none;
 } /* Chrome/Safari/Edge */
 
-.messages-container > * {
+.messages-container > *:not(.prompt-nav-rail) {
 	width: 100%;
 }
 
@@ -7521,7 +7521,7 @@ strong {
 
 .md-p {
 	margin: 4px 0;
-	line-height: 1.5;
+	line-height: round(1.5em, 1px);
 }
 .md-ul,
 .md-ol {
@@ -7530,7 +7530,7 @@ strong {
 }
 .md-li {
 	margin: 2px 0;
-	line-height: 1.45;
+	line-height: round(1.45em, 1px);
 }
 
 .md-blockquote {
@@ -8070,32 +8070,40 @@ strong {
 .tool-timeline-icon.success {
 	border-color: var(--success);
 }
-/* Brief flash when a tool transitions running → completed/error */
+/* Brief flash when a tool transitions running → completed/error (compositor-only) */
 .tool-timeline-icon.just-completed {
-	animation: toolComplete 0.5s ease-out;
+	position: relative;
+	animation: toolComplete 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tool-timeline-icon.just-completed::after {
+	content: "";
+	position: absolute;
+	inset: -3px;
+	border-radius: inherit;
+	border: 2px solid var(--success);
+	pointer-events: none;
+	animation: toolCompleteRing 0.45s ease-out forwards;
+}
+.tool-timeline-icon.just-completed.error::after {
+	border-color: var(--error);
 }
 @keyframes toolComplete {
 	0% {
-		transform: scale(1.3);
-		box-shadow: 0 0 0 2px var(--success);
+		transform: scale(1.24);
 	}
 	100% {
 		transform: scale(1);
-		box-shadow: none;
 	}
 }
-@keyframes toolCompleteError {
+@keyframes toolCompleteRing {
 	0% {
-		transform: scale(1.3);
-		box-shadow: 0 0 0 2px var(--error);
+		opacity: 0.9;
+		transform: scale(0.92);
 	}
 	100% {
-		transform: scale(1);
-		box-shadow: none;
+		opacity: 0;
+		transform: scale(1.35);
 	}
-}
-.tool-timeline-icon.just-completed.error {
-	animation-name: toolCompleteError;
 }
 
 /* Running tool rendered standalone outside the batch card */
@@ -12235,6 +12243,348 @@ strong {
   max-height: 180px;
   overflow-y: auto;
   color: var(--text-dim);
+}
+
+/* ═══ Theme-switch transition kill switch (double-rAF) ═══ */
+:root.theme-switching *,
+:root.theme-switching *::before,
+:root.theme-switching *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* ═══ Pure-CSS Thinking Indicator (3×3 chevron wavefront, opacity-only) ═══ */
+@keyframes thinkingPixelOn {
+  0%,
+  100% {
+    opacity: 0.16;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.thinking-indicator {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.5px;
+}
+
+.thinking-indicator-cell {
+  border-radius: 50%;
+  background-color: currentColor;
+  animation: thinkingPixelOn 650ms ease-in-out infinite;
+}
+
+/* ═══ Compositor-only ShimmerGlint (mask + counter-transform) ═══ */
+@keyframes shimmerGlintBand {
+  from {
+    transform: translateX(-66.6667%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes shimmerGlintText {
+  from {
+    transform: translateX(400%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.shimmer-glint-host {
+  position: relative;
+  display: inline-block;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.shimmer-glint-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.shimmer-glint-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 600%;
+  display: flex;
+  align-items: center;
+  -webkit-mask-image: linear-gradient(90deg, transparent 35%, #000 50%, transparent 65%);
+  mask-image: linear-gradient(90deg, transparent 35%, #000 50%, transparent 65%);
+  -webkit-mask-size: 33.3333% 100%;
+  mask-size: 33.3333% 100%;
+  animation: shimmerGlintBand 1.4s linear infinite;
+}
+
+.shimmer-glint-band::after {
+  content: attr(data-shimmer-text);
+  display: block;
+  width: calc(100% / 6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  animation: shimmerGlintText 1.4s linear infinite;
+}
+
+/* ═══ Mask-based ScrollShadow ═══ */
+[data-scroll-shadow] {
+  --scroll-shadow-size: 20px;
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+}
+
+[data-scroll-shadow][data-top-scroll] {
+  --fade-top: var(--scroll-shadow-size);
+}
+
+[data-scroll-shadow][data-bottom-scroll] {
+  --fade-bottom: var(--scroll-shadow-size);
+}
+
+[data-scroll-shadow]:is([data-top-scroll], [data-bottom-scroll]) {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent 100%
+  );
+}
+
+/* ═══ RTL leading-folder truncation keeping filename visible ═══ */
+.tool-path {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.tool-path-dir {
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
+  opacity: 0.78;
+}
+
+.tool-path-name {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* ═══ Prompt Navigator Rail ═══ */
+.prompt-nav-rail {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: auto;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  padding: 6px 2px;
+  pointer-events: auto;
+}
+
+.prompt-nav-ticks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.prompt-nav-tick {
+  width: 22px;
+  height: 10px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  cursor: pointer;
+}
+
+.prompt-nav-tick-bar {
+  display: block;
+  width: 14px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--text-ghost);
+  opacity: 0.55;
+  transform-origin: right center;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease, background-color 140ms ease;
+}
+
+.prompt-nav-tick:hover .prompt-nav-tick-bar,
+.prompt-nav-tick:focus-visible .prompt-nav-tick-bar {
+  background: var(--text-primary);
+  opacity: 0.95;
+}
+
+.prompt-nav-tick.is-active .prompt-nav-tick-bar {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.prompt-nav-more {
+  width: 4px;
+  height: 4px;
+  margin-right: 1px;
+  border-radius: 50%;
+  background: var(--text-ghost);
+  opacity: 0.55;
+}
+
+.prompt-nav-popover {
+  position: absolute;
+  right: 30px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 256px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-bright);
+  background: color-mix(in srgb, var(--bg-solid) 92%, transparent);
+  -webkit-backdrop-filter: blur(var(--blur));
+  backdrop-filter: blur(var(--blur));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  animation: promptNavIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes promptNavIn {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) translateX(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0) scale(1);
+  }
+}
+
+.prompt-nav-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+}
+
+.prompt-nav-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.prompt-nav-popover-list {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 4px;
+  gap: 1px;
+}
+
+.prompt-nav-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.prompt-nav-popover-item:hover {
+  background: var(--bg-glass-hover);
+  color: var(--text-primary);
+}
+
+.prompt-nav-popover-item.is-active {
+  background: var(--bg-glass-active);
+  color: var(--text-primary);
+}
+
+.prompt-nav-item-index {
+  flex: 0 0 auto;
+  min-width: 16px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  text-align: right;
+}
+
+.prompt-nav-popover-item.is-active .prompt-nav-item-index {
+  color: var(--accent);
+}
+
+.prompt-nav-item-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 820px) {
+  .prompt-nav-rail {
+    display: none;
+  }
+}
+
+/* ═══ Centralized Reduced Motion Fallbacks ═══ */
+@media (prefers-reduced-motion: reduce) {
+  .thinking-indicator-cell {
+    animation: none;
+    opacity: 0.35;
+  }
+  .shimmer-glint-clip {
+    display: none;
+  }
+  .tool-timeline-icon.just-completed,
+  .tool-timeline-icon.just-completed::after,
+  .tool-timeline-pulse-dot,
+  .tool-timeline-icon.running,
+  .prompt-nav-popover {
+    animation: none;
+  }
+  .prompt-nav-tick-bar {
+    transition: none;
+  }
 }
 
 

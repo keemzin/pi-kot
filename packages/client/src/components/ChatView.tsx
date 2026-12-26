@@ -32,6 +32,9 @@ import { ReplSandbox } from "./ReplSandbox";
 import { SplitFlapText } from "./SplitFlapText";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ThinkingBlock } from "./ThinkingBlock";
+import { ShimmerGlint } from "./ShimmerGlint";
+import { useScrollShadow } from "./ScrollShadow";
+import { PromptNavigatorRail, type PromptNavItem } from "./PromptNavigatorRail";
 import {
 	ToolCallEntry,
 	ToolGroupCard,
@@ -1162,8 +1165,11 @@ function StreamingHint({ label }: { label?: string }) {
 	const { t } = useI18n();
 	return (
 		<span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-dim)' }}>
-			<ThinkingIndicator style={{ width: '16px', height: '16px', color: 'var(--text-primary)' }} />
-			<span className="chat-shimmer" style={{ fontSize: '14px' }}>{label ?? t("chat.waitingForModel")}</span>
+			<ThinkingIndicator style={{ width: '14px', height: '14px', color: 'var(--text-primary)' }} />
+			<ShimmerGlint
+				text={label ?? t("chat.waitingForModel")}
+				style={{ fontSize: '14px' }}
+			/>
 		</span>
 	);
 }
@@ -1404,6 +1410,30 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 	}, [messages, pushArtifact, sessionId]);
 
 	const scrollRef = useRef<HTMLDivElement>(null);
+	useScrollShadow(scrollRef, rawMessages.length > 0 || isStreaming);
+
+	const promptNavItems = useMemo<PromptNavItem[]>(() => {
+		const latestCard =
+			compactions.length > 0 ? compactions[compactions.length - 1] : undefined;
+		const keptWindowEnd = latestCard?.insertBeforeIndex ?? 0;
+		const items: PromptNavItem[] = [];
+		let idxCounter = 0;
+		for (let i = 0; i < rawMessages.length; i++) {
+			if (i >= 1 && i < keptWindowEnd) continue;
+			const msg = rawMessages[i] as Record<string, unknown>;
+			const role = msg.role;
+			if (role === "user" || role === "user-with-attachments") {
+				const key = typeof msg.id === "string" ? msg.id : `turn-${idxCounter}`;
+				items.push({
+					key,
+					index: idxCounter,
+					preview: extractContentText(msg.content),
+				});
+				idxCounter++;
+			}
+		}
+		return items;
+	}, [rawMessages, compactions]);
 	const isFollowingBottomRef = useRef(true);
 	const lastScrollTopRef = useRef(0);
 	const prevStreamingRef = useRef<Record<string, unknown> | undefined>(
@@ -2266,6 +2296,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 				out.push(
 					<div
 						key={`turn-${turnKey}`}
+						data-prompt-anchor={turnKey}
 						style={{ position: "relative" }}
 						ref={isLastTurn ? attachLastTurnRef : undefined}
 					>
@@ -2333,6 +2364,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 				out.push(
 					<div
 						key={`user-${turnKey}`}
+						data-prompt-anchor={turnKey}
 						className={`message-row user${isLastTurn && flyAnchor ? " msg-enter" : ""}`}
 						ref={isLastTurn ? attachLastTurnRef : undefined}
 					>
@@ -2498,7 +2530,10 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			<ChatDiffViewProvider>
 				<div
 					className="messages-container"
-					style={stickyUserHeader ? { paddingTop: 50 } : undefined}
+					style={{
+						position: "relative",
+						...(stickyUserHeader ? { paddingTop: 50 } : undefined),
+					}}
 				>
 					{error !== undefined && (
 						<div onClick={clearError} className="error-banner">
@@ -2590,6 +2625,9 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 								/>
 							)}
 						</div>
+					)}
+					{rawMessages.length > 0 && (
+						<PromptNavigatorRail items={promptNavItems} scrollRef={scrollRef} />
 					)}
 				</div>
 			</ChatDiffViewProvider>
