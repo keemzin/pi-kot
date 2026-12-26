@@ -34,6 +34,7 @@ import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { ShimmerGlint } from "./ShimmerGlint";
 import { useScrollShadow } from "./ScrollShadow";
+import { ScrollToBottomButton } from "./ScrollToBottomButton";
 import { PromptNavigatorRail, type PromptNavItem } from "./PromptNavigatorRail";
 import {
 	ToolCallEntry,
@@ -2627,7 +2628,18 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 						</div>
 					)}
 					{rawMessages.length > 0 && (
-						<PromptNavigatorRail items={promptNavItems} scrollRef={scrollRef} />
+						<>
+							<ScrollToBottomButton
+								scrollRef={scrollRef}
+								suppressed={flySpacer > 0 && flyAnchor}
+								onClick={() => {
+									isFollowingBottomRef.current = true;
+									const el = scrollRef.current;
+									if (el) lastScrollTopRef.current = el.scrollHeight;
+								}}
+							/>
+							<PromptNavigatorRail items={promptNavItems} scrollRef={scrollRef} />
+						</>
 					)}
 				</div>
 			</ChatDiffViewProvider>

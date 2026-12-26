@@ -4077,7 +4077,7 @@ strong {
 	display: none;
 } /* Chrome/Safari/Edge */
 
-.messages-container > *:not(.prompt-nav-rail) {
+.messages-container > *:not(.prompt-nav-rail):not(.scroll-to-bottom-btn) {
 	width: 100%;
 }
 
@@ -12582,9 +12582,56 @@ strong {
   .prompt-nav-popover {
     animation: none;
   }
-  .prompt-nav-tick-bar {
+  .prompt-nav-tick-bar,
+  .scroll-to-bottom-btn {
     transition: none;
   }
+}
+
+/* ═══ Floating Scroll-to-Bottom Pill ═══ */
+.scroll-to-bottom-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 22;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-bright);
+  background: color-mix(in srgb, var(--bg-solid) 88%, transparent);
+  -webkit-backdrop-filter: blur(var(--blur));
+  backdrop-filter: blur(var(--blur));
+  color: var(--text-secondary);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(8px) scale(0.92);
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.scroll-to-bottom-btn.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+.scroll-to-bottom-btn.is-visible:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+  transform: translateX(-50%) translateY(-1px) scale(1.04);
+}
+
+.scroll-to-bottom-btn.is-visible:active {
+  transform: translateX(-50%) translateY(0) scale(0.96);
 }
 
 
