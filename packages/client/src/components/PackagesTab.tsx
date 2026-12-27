@@ -57,7 +57,7 @@ const s = {
   card: {
     borderRadius: 8,
     background: "var(--bg-glass)",
-    border: "1px solid var(--border-color)",
+    border: "1px solid var(--border)",
     marginBottom: 8,
     overflow: "hidden",
   } as React.CSSProperties,
@@ -114,7 +114,7 @@ const s = {
     fontSize: 10,
     padding: "2px 8px",
     borderRadius: 4,
-    border: "1px solid var(--border-color)",
+    border: "1px solid var(--border)",
     background: "var(--bg-glass)",
     color: "var(--text-secondary)",
     cursor: "pointer",
@@ -153,7 +153,7 @@ const s = {
     fontSize: 10,
     padding: "3px 10px",
     borderRadius: 4,
-    border: "1px solid var(--border-color)",
+    border: "1px solid var(--border)",
     background: "var(--bg-glass)",
     color: "var(--text-secondary)",
     cursor: "pointer",
@@ -181,7 +181,7 @@ const s = {
     flex: 1,
     padding: "6px 10px",
     borderRadius: 6,
-    border: "1px solid var(--border-color)",
+    border: "1px solid var(--border)",
     background: "var(--bg-glass)",
     color: "var(--text-primary)",
     fontSize: 12,
@@ -239,7 +239,7 @@ const INPUT_STYLE: React.CSSProperties = {
   padding: "4px 6px",
   fontSize: 11,
   borderRadius: 6,
-  border: "1px solid var(--border-color)",
+  border: "1px solid var(--border)",
   background: "var(--bg-glass)",
   color: "var(--text-primary)",
   outline: "none",
@@ -282,7 +282,7 @@ function RecommendedExtCard({
         padding: "8px 10px",
         borderRadius: 8,
         background: "var(--bg-glass)",
-        border: "1px solid var(--border-color)",
+        border: "1px solid var(--border)",
         marginBottom: 6,
         opacity: alreadyInstalled ? 0.6 : 1,
       }}
@@ -332,7 +332,7 @@ function RecommendedExtCard({
         <div
           style={{
             display: "inline-flex",
-            border: "1px solid var(--border-color)",
+            border: "1px solid var(--border)",
             borderRadius: 5,
             overflow: "hidden",
             flexShrink: 0,
@@ -349,7 +349,7 @@ function RecommendedExtCard({
                 textTransform: "uppercase",
                 letterSpacing: "0.03em",
                 border: "none",
-                borderRight: s === "user" ? "1px solid var(--border-color)" : "none",
+                borderRight: s === "user" ? "1px solid var(--border)" : "none",
                 background: scope === s ? "var(--bg-surface)" : "transparent",
                 color: scope === s ? "var(--text-primary)" : "var(--text-dim)",
                 cursor: "pointer",
@@ -369,7 +369,7 @@ function RecommendedExtCard({
           border: "none",
           background: alreadyInstalled
             ? "var(--bg-surface)"
-            : "var(--accent-bg, #3b82f6)",
+            : "var(--accent)",
           color: alreadyInstalled ? "var(--text-dim)" : "white",
           cursor: alreadyInstalled ? "default" : "pointer",
           fontWeight: 500,
@@ -481,7 +481,7 @@ function PackageCard({
             flexWrap: "wrap" as const,
           }}
         >
-          {pkgUpdate?.updateAvailable && (
+          {pkg.scope === "user" && pkgUpdate?.updateAvailable && (
             <button
               style={s.actionBtn}
               onClick={(e) => {
@@ -512,9 +512,9 @@ function PackageCard({
               e.stopPropagation();
               onUninstall();
             }}
-            disabled={uninstalling === pkg.source}
+            disabled={uninstalling === key}
           >
-            {uninstalling === pkg.source ? "…" : t("settings.packages.uninstall")}
+            {uninstalling === key ? "…" : t("settings.packages.uninstall")}
           </button>
         </div>
       </div>
@@ -586,7 +586,13 @@ export function PackagesTab({ onError, projectPath }: Props) {
   const [updating, setUpdating] = useState<string | null>(null);
   const [installSource, setInstallSource] = useState("");
   const [installScope, setInstallScope] = useState<"user" | "project">(projectPath ? "project" : "user");
-  const [manualInput, setManualInput] = useState("");
+  const [maxDimDraft, setMaxDimDraft] = useState<string>("");
+  const [jpegQualityDraft, setJpegQualityDraft] = useState<string>("");
+
+  // Sync default install scope when the active project changes
+  useEffect(() => {
+    setInstallScope(projectPath ? "project" : "user");
+  }, [projectPath]);
 
   // ── Updates ──
   const [updates, setUpdates] = useState<ExtensionUpdateInfo[] | undefined>(undefined);
@@ -640,7 +646,13 @@ export function PackagesTab({ onError, projectPath }: Props) {
       setVisionConfig(null);
       return;
     }
-    getVisionConfig().then(setVisionConfig).catch(() => {});
+    getVisionConfig()
+      .then((cfg) => {
+        setVisionConfig(cfg);
+        setMaxDimDraft(String(cfg.maxDimension ?? 1568));
+        setJpegQualityDraft(String(cfg.jpegQuality ?? 85));
+      })
+      .catch(() => {});
     (async () => {
       try {
         const r = await fetchProviders();
@@ -674,7 +686,12 @@ export function PackagesTab({ onError, projectPath }: Props) {
 
   // ── Actions ──
 
-  const handleInstall = async (source: string, scope?: "user" | "project") => {
+  const handleInstall = async (rawSource: string, scope?: "user" | "project") => {
+    const source = rawSource
+      .trim()
+      .replace(/^pi\s+install\s+/i, "")
+      .replace(/^pi\s+/i, "")
+      .trim();
     if (!source) return;
     const effectiveScope = scope ?? installScope;
     setInstalling(source);
@@ -685,24 +702,12 @@ export function PackagesTab({ onError, projectPath }: Props) {
       setInstallSource("");
       const { invalidateExtensionsCache } = await import("../hooks/use-extensions");
       invalidateExtensionsCache();
-      await loadSdk();
+      await loadAll();
     } catch (err) {
       onError(`Install failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setInstalling(null);
     }
-  };
-
-  const handleManualInstall = async () => {
-    const spec = manualInput
-      .trim()
-      .replace(/^pi\s+install\s+/i, "")
-      .replace(/^pi\s+/i, "")
-      .trim();
-    if (!spec) return;
-    // Use regular install endpoint — it handles npm:, git:, etc.
-    await handleInstall(spec);
-    setManualInput("");
   };
 
   const handleUninstall = async (pkg: SdkPackageInfo) => {
@@ -714,14 +719,15 @@ export function PackagesTab({ onError, projectPath }: Props) {
       tone: "danger",
     });
     if (!ok) return;
-    setUninstalling(pkg.source);
+    const uninstallKey = `${pkg.scope}\0${pkg.source}`;
+    setUninstalling(uninstallKey);
     onError(undefined);
     try {
       const isLocal = pkg.scope === "project" && projectPath !== undefined;
       await removeSdkPackage(pkg.source, isLocal, isLocal ? projectPath : undefined);
       const { invalidateExtensionsCache } = await import("../hooks/use-extensions");
       invalidateExtensionsCache();
-      await loadSdk();
+      await loadAll();
     } catch (err) {
       onError(`Uninstall failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -737,7 +743,7 @@ export function PackagesTab({ onError, projectPath }: Props) {
       await toggleSdkPackage(pkg.source, pkg.scope, !pkg.disabled, isLocal ? projectPath : undefined);
       const { invalidateExtensionsCache } = await import("../hooks/use-extensions");
       invalidateExtensionsCache();
-      await loadSdk();
+      await loadAll();
     } catch (err) {
       onError(`Toggle failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -863,13 +869,13 @@ export function PackagesTab({ onError, projectPath }: Props) {
           {t("settings.packages.installSubheading")}
         </div>
 
-        {/* Primary install row */}
+        {/* Unified install row (supports npm:, git:, local paths, and pasted `pi install ...`) */}
         <div style={s.installBox}>
           <div style={{ flex: 1 }}>
             <div style={s.label}>{t("settings.packages.packageSource")}</div>
             <input
-              style={s.installInput}
-              placeholder="npm:@org/package"
+              style={{ ...s.installInput, width: "100%", boxSizing: "border-box" }}
+              placeholder="npm:@org/package, git:github.com/user/repo, or pi install ..."
               value={installSource}
               onChange={(e) => setInstallSource(e.target.value)}
               onKeyDown={(e) => {
@@ -880,18 +886,18 @@ export function PackagesTab({ onError, projectPath }: Props) {
           <div>
             <div style={s.label}>Scope</div>
             <select
-              style={{ ...SELECT_STYLE, width: 80 }}
+              style={{ ...SELECT_STYLE, width: 84 }}
               value={installScope}
               onChange={(e) => setInstallScope(e.target.value as "user" | "project")}
             >
               <option value="user">global</option>
-              <option value="project">project</option>
+              {projectPath && <option value="project">project</option>}
             </select>
           </div>
           <button
             style={{
               ...s.actionBtn,
-              background: installing ? "var(--bg-glass)" : "var(--accent-bg, #3b82f6)",
+              background: installing ? "var(--bg-glass)" : "var(--accent)",
               color: installing ? "var(--text-dim)" : "white",
               border: "none",
               padding: "6px 14px",
@@ -903,41 +909,6 @@ export function PackagesTab({ onError, projectPath }: Props) {
             {installing ? t("settings.packages.installing") : t("settings.packages.installAction")}
           </button>
         </div>
-
-        {/* Manual install row */}
-        <details style={{ fontSize: 11, color: "var(--text-dim)" }}>
-          <summary style={{ cursor: "pointer", marginBottom: 4 }}>
-            Manual install (advanced)
-          </summary>
-          <div style={s.installBox}>
-            <div style={{ flex: 1 }}>
-              <div style={s.label}>Full install spec</div>
-              <input
-                style={s.installInput}
-                placeholder="npm:pi-free or git:github.com/user/repo"
-                value={manualInput}
-                onChange={(e) => setManualInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void handleManualInstall();
-                }}
-              />
-            </div>
-            <button
-              style={{
-                ...s.actionBtn,
-                background: "var(--accent-bg, #3b82f6)",
-                color: "white",
-                border: "none",
-                padding: "6px 14px",
-                fontSize: 11,
-              }}
-              onClick={() => void handleManualInstall()}
-              disabled={installing !== null || !manualInput.trim()}
-            >
-              {t("settings.packages.piInstall")}
-            </button>
-          </div>
-        </details>
       </div>
 
       {/* ── Package cards (grouped by scope) ── */}
@@ -958,10 +929,7 @@ export function PackagesTab({ onError, projectPath }: Props) {
               <div style={s.section}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>
-                    🌐 {t("settings.packages.globalScope")}
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
-                    ~/.pi/agent/
+                    {t("settings.packages.globalScope")}
                   </div>
                 </div>
                 {globalPkgs.map((pkg) => (
@@ -1047,7 +1015,7 @@ export function PackagesTab({ onError, projectPath }: Props) {
                   (p) =>
                     p.packageName === ext.name ||
                     p.source === ext.package ||
-                    p.source.includes(ext.name),
+                    p.source.replace(/^npm:/, "") === ext.name,
                 );
                 const installedScope = matchedPkg?.scope;
 
@@ -1167,12 +1135,14 @@ export function PackagesTab({ onError, projectPath }: Props) {
                 type="number"
                 min={256}
                 max={4096}
-                value={visionConfig.maxDimension ?? 1568}
-                onChange={(e) =>
-                  void handleSaveVisionConfig({
-                    maxDimension: parseInt(e.target.value) || undefined,
-                  })
-                }
+                value={maxDimDraft}
+                onChange={(e) => setMaxDimDraft(e.target.value)}
+                onBlur={() => {
+                  const n = parseInt(maxDimDraft, 10);
+                  if (!Number.isNaN(n) && n !== (visionConfig.maxDimension ?? 1568)) {
+                    void handleSaveVisionConfig({ maxDimension: n });
+                  }
+                }}
                 disabled={visionCfgSaving}
               />
             </div>
@@ -1187,12 +1157,14 @@ export function PackagesTab({ onError, projectPath }: Props) {
                 type="number"
                 min={10}
                 max={100}
-                value={visionConfig.jpegQuality ?? 85}
-                onChange={(e) =>
-                  void handleSaveVisionConfig({
-                    jpegQuality: parseInt(e.target.value) || undefined,
-                  })
-                }
+                value={jpegQualityDraft}
+                onChange={(e) => setJpegQualityDraft(e.target.value)}
+                onBlur={() => {
+                  const n = parseInt(jpegQualityDraft, 10);
+                  if (!Number.isNaN(n) && n !== (visionConfig.jpegQuality ?? 85)) {
+                    void handleSaveVisionConfig({ jpegQuality: n });
+                  }
+                }}
                 disabled={visionCfgSaving}
               />
             </div>
@@ -1265,8 +1237,8 @@ export function PackagesTab({ onError, projectPath }: Props) {
             fontWeight: 600,
             borderRadius: 6,
             cursor: reloading ? "default" : "pointer",
-            border: "1px solid var(--border-color)",
-            background: reloading ? "var(--bg-glass)" : "var(--accent-bg, #3b82f6)",
+            border: "1px solid var(--border)",
+            background: reloading ? "var(--bg-glass)" : "var(--accent)",
             color: reloading ? "var(--text-dim)" : "white",
           }}
         >

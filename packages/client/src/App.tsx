@@ -1566,7 +1566,13 @@ export function App() {
 
       {showSettings && (
         <ErrorBoundary label="SettingsPanel" compact>
-          <SettingsPanel onClose={() => setShowSettings(false)} />
+          <SettingsPanel
+            onClose={() => setShowSettings(false)}
+            onOpenMCP={() => {
+              setShowSettings(false);
+              setShowMCP(true);
+            }}
+          />
         </ErrorBoundary>
       )}
 

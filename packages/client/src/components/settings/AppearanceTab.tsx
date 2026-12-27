@@ -11,21 +11,12 @@ import {
 import { getUiSettings, updateUiSettings } from "../../lib/api-client";
 import { usePreferencesStore } from "../../stores/preferences-store";
 import { useI18n } from "../../hooks/useI18n";
-import { Palette, MessageSquare, Sliders, RotateCcw, MessageCircle } from "lucide-react";
+import { MessageSquare, Palette, RotateCcw } from "lucide-react";
 import { SettingCard, SettingRow, SettingToggle, SettingDivider } from "./shared";
 
 type UiSettings = {
 	theme?: string;
 	accent?: string;
-	stickyUserHeader?: boolean;
-	flyToTop?: boolean;
-	showTokenUsage?: boolean;
-	compressImages?: boolean;
-	showThinking?: boolean;
-	groupedToolDisplay?: boolean;
-	trailDefaultView?: "full" | "justify";
-	showTurnFiles?: boolean;
-	swipeToOpenSidebar?: boolean;
 	userBubbleColor?: string | null;
 	userBubbleTextColor?: string | null;
 	userBubbleBorderColor?: string | null;
@@ -95,37 +86,9 @@ export function AppearanceTab() {
 	const [accent, setAccent] = useState(() => getSavedAccent());
 	const [serverSynced, setServerSynced] = useState(false);
 
-	// ── Toggle state — init from zustand (which reads localStorage) ──
-	const zSticky = usePreferencesStore((s) => s.stickyUserHeader);
-	const zToken = usePreferencesStore((s) => s.showTokenUsage);
-	const zCompress = usePreferencesStore((s) => s.compressImages);
-	const zThinking = usePreferencesStore((s) => s.showThinking);
-	const zGrouped = usePreferencesStore((s) => s.groupedToolDisplay);
-	const zTrailView = usePreferencesStore((s) => s.trailDefaultView);
-	const zTurnFiles = usePreferencesStore((s) => s.showTurnFiles);
-	const zSwipeSidebar = usePreferencesStore((s) => s.swipeToOpenSidebar);
-	const zSetSticky = usePreferencesStore((s) => s.setStickyUserHeader);
-	const zFly = usePreferencesStore((s) => s.flyToTop);
-	const zSetFly = usePreferencesStore((s) => s.setFlyToTop);
-	const zSetToken = usePreferencesStore((s) => s.setShowTokenUsage);
-	const zSetCompress = usePreferencesStore((s) => s.setCompressImages);
-	const zSetThinking = usePreferencesStore((s) => s.setShowThinking);
-	const zSetGrouped = usePreferencesStore((s) => s.setGroupedToolDisplay);
-	const zSetTrailView = usePreferencesStore((s) => s.setTrailDefaultView);
-	const zSetTurnFiles = usePreferencesStore((s) => s.setShowTurnFiles);
-	const zSetSwipeSidebar = usePreferencesStore((s) => s.setSwipeToOpenSidebar);
+	// ── Visual toggle state ──
 	const zAccentInline = usePreferencesStore((s) => s.accentInlineCode);
 	const zSetAccentInline = usePreferencesStore((s) => s.setAccentInlineCode);
-
-	const [stickyUserHeader, setStickyUserHeader] = useState(zSticky);
-	const [flyToTop, setFlyToTop] = useState(zFly);
-	const [showTokenUsage, setShowTokenUsage] = useState(zToken);
-	const [compressImages, setCompressImages] = useState(zCompress);
-	const [showThinking, setShowThinking] = useState(zThinking);
-	const [groupedToolDisplay, setGroupedToolDisplay] = useState(zGrouped);
-	const [trailView, setTrailView] = useState<"full" | "justify">(zTrailView);
-	const [showTurnFiles, setShowTurnFiles] = useState(zTurnFiles);
-	const [swipeToOpenSidebar, setSwipeToOpenSidebar] = useState(zSwipeSidebar);
 	const [accentInlineCode, setAccentInlineCode] = useState(zAccentInline);
 
 	// ── User bubble (use ref to avoid stale closure in updateBubbleColor) ──
@@ -184,46 +147,6 @@ export function AppearanceTab() {
 					persist({ theme: t, accent: a });
 				}
 
-				// Toggles — update local state AND zustand
-				if (typeof server.stickyUserHeader === "boolean") {
-					setStickyUserHeader(server.stickyUserHeader);
-					zSetSticky(server.stickyUserHeader);
-				}
-				if (typeof server.flyToTop === "boolean") {
-					setFlyToTop(server.flyToTop);
-					zSetFly(server.flyToTop);
-				}
-				if (typeof server.showTokenUsage === "boolean") {
-					setShowTokenUsage(server.showTokenUsage);
-					zSetToken(server.showTokenUsage);
-				}
-				if (typeof server.compressImages === "boolean") {
-					setCompressImages(server.compressImages);
-					zSetCompress(server.compressImages);
-				}
-				if (typeof server.showThinking === "boolean") {
-					setShowThinking(server.showThinking);
-					zSetThinking(server.showThinking);
-				}
-				if (typeof server.groupedToolDisplay === "boolean") {
-					setGroupedToolDisplay(server.groupedToolDisplay);
-					zSetGrouped(server.groupedToolDisplay);
-				}
-				if (
-					server.trailDefaultView === "full" ||
-					server.trailDefaultView === "justify"
-				) {
-					setTrailView(server.trailDefaultView);
-					zSetTrailView(server.trailDefaultView);
-				}
-				if (typeof server.showTurnFiles === "boolean") {
-					setShowTurnFiles(server.showTurnFiles);
-					zSetTurnFiles(server.showTurnFiles);
-				}
-				if (typeof server.swipeToOpenSidebar === "boolean") {
-					setSwipeToOpenSidebar(server.swipeToOpenSidebar);
-					zSetSwipeSidebar(server.swipeToOpenSidebar);
-				}
 				if (typeof server.accentInlineCode === "boolean") {
 					setAccentInlineCode(server.accentInlineCode);
 					zSetAccentInline(server.accentInlineCode);
@@ -283,54 +206,6 @@ export function AppearanceTab() {
 		setAccent(id);
 		applyTheme(theme, id);
 		persist({ accent: id, theme });
-	};
-
-	// ── Toggle handlers ──
-	const toggleSticky = (val: boolean) => {
-		setStickyUserHeader(val);
-		zSetSticky(val);
-		persist({ stickyUserHeader: val });
-	};
-	const toggleFlyToTop = (val: boolean) => {
-		setFlyToTop(val);
-		zSetFly(val);
-		persist({ flyToTop: val });
-	};
-	const toggleToken = (val: boolean) => {
-		setShowTokenUsage(val);
-		zSetToken(val);
-		persist({ showTokenUsage: val });
-	};
-	const toggleCompress = (val: boolean) => {
-		setCompressImages(val);
-		zSetCompress(val);
-		persist({ compressImages: val });
-	};
-	const toggleThinking = (val: boolean) => {
-		setShowThinking(val);
-		zSetThinking(val);
-		persist({ showThinking: val });
-	};
-	const toggleGrouped = (val: boolean) => {
-		setGroupedToolDisplay(val);
-		zSetGrouped(val);
-		persist({ groupedToolDisplay: val });
-	};
-
-	const selectTrailView = (view: "full" | "justify") => {
-		setTrailView(view);
-		zSetTrailView(view);
-		persist({ trailDefaultView: view });
-	};
-	const toggleTurnFiles = (val: boolean) => {
-		setShowTurnFiles(val);
-		zSetTurnFiles(val);
-		persist({ showTurnFiles: val });
-	};
-	const toggleSwipeSidebar = (val: boolean) => {
-		setSwipeToOpenSidebar(val);
-		zSetSwipeSidebar(val);
-		persist({ swipeToOpenSidebar: val });
 	};
 
 	const toggleAccentInlineCode = (val: boolean) => {
@@ -723,117 +598,12 @@ export function AppearanceTab() {
 				</div>
 			</SettingCard>
 
-			{/* Card 3: Chat & Stream Experience */}
+			{/* Card 3: Typography & Code */}
 			<SettingCard
-				icon={<MessageCircle size={15} />}
-				title={t("settings.appearance.chat")}
-				subtitle="Layout behavior, streaming flow, and execution trail visibility"
+				icon={<Palette size={15} />}
+				title="Code Styling"
+				subtitle="Visual accents for inline code inside messages"
 			>
-				<SettingRow
-					label={t("settings.appearance.stickyUserHeader")}
-					hint="Pins your prompt header to the top when scrolling through long replies"
-				>
-					<SettingToggle
-						checked={stickyUserHeader}
-						onChange={toggleSticky}
-						ariaLabel={t("settings.appearance.stickyUserHeader")}
-					/>
-				</SettingRow>
-
-				<SettingDivider />
-
-				<SettingRow
-					label={t("settings.appearance.flyToTop")}
-					hint={t("settings.appearance.flyToTopDesc")}
-				>
-					<SettingToggle
-						checked={flyToTop}
-						onChange={toggleFlyToTop}
-						ariaLabel={t("settings.appearance.flyToTop")}
-					/>
-				</SettingRow>
-
-				<SettingDivider />
-
-				<SettingRow
-					label={t("settings.appearance.showTokenUsage")}
-					hint="Show input and output token consumption chips on each turn"
-				>
-					<SettingToggle
-						checked={showTokenUsage}
-						onChange={toggleToken}
-						ariaLabel={t("settings.appearance.showTokenUsage")}
-					/>
-				</SettingRow>
-
-				<SettingDivider />
-
-				<SettingRow
-					label={t("settings.appearance.showTurnFiles")}
-					hint={t("settings.appearance.showTurnFilesDesc")}
-				>
-					<SettingToggle
-						checked={showTurnFiles}
-						onChange={toggleTurnFiles}
-						ariaLabel={t("settings.appearance.showTurnFiles")}
-					/>
-				</SettingRow>
-
-				<SettingDivider />
-
-				<SettingRow
-					label={t("settings.appearance.showThinking")}
-					hint="Render reasoning and thinking blocks emitted by compatible models"
-				>
-					<SettingToggle
-						checked={showThinking}
-						onChange={toggleThinking}
-						ariaLabel={t("settings.appearance.showThinking")}
-					/>
-				</SettingRow>
-
-				<SettingDivider />
-
-				<SettingRow
-					label={t("settings.appearance.groupedToolDisplay")}
-					hint={t("settings.appearance.groupedToolDisplayDesc")}
-					alignTop={groupedToolDisplay}
-				>
-					<div
-						style={{
-							display: "flex",
-							flexDirection: "column",
-							alignItems: "flex-end",
-							gap: 8,
-						}}
-					>
-						<SettingToggle
-							checked={groupedToolDisplay}
-							onChange={toggleGrouped}
-							ariaLabel={t("settings.appearance.groupedToolDisplay")}
-						/>
-						{groupedToolDisplay && (
-							<div className="settings-segmented">
-								{(["justify", "full"] as const).map((v) => (
-									<button
-										key={v}
-										type="button"
-										className={`settings-segmented-btn ${trailView === v ? "active" : ""}`}
-										onClick={() => selectTrailView(v)}
-										title={t("settings.appearance.trailHint")}
-									>
-										{v === "justify"
-											? t("settings.appearance.trailAuto")
-											: t("settings.appearance.trailExpandAll")}
-									</button>
-								))}
-							</div>
-						)}
-					</div>
-				</SettingRow>
-
-				<SettingDivider />
-
 				<SettingRow
 					label="Accent-colored inline code"
 					hint="Color inline code snippets with your theme accent color"
@@ -842,37 +612,6 @@ export function AppearanceTab() {
 						checked={accentInlineCode}
 						onChange={toggleAccentInlineCode}
 						ariaLabel="Accent-colored inline code"
-					/>
-				</SettingRow>
-			</SettingCard>
-
-			{/* Card 4: Gestures & Media */}
-			<SettingCard
-				icon={<Sliders size={15} />}
-				title="Touch & Media"
-				subtitle="Gestures for touchscreen navigation and media optimization"
-			>
-				<SettingRow
-					label={t("settings.appearance.compressImages")}
-					hint="Automatically downscale high-resolution images to conserve context tokens"
-				>
-					<SettingToggle
-						checked={compressImages}
-						onChange={toggleCompress}
-						ariaLabel={t("settings.appearance.compressImages")}
-					/>
-				</SettingRow>
-
-				<SettingDivider />
-
-				<SettingRow
-					label={t("settings.appearance.swipeSidebar")}
-					hint={t("settings.appearance.swipeSidebarHint")}
-				>
-					<SettingToggle
-						checked={swipeToOpenSidebar}
-						onChange={toggleSwipeSidebar}
-						ariaLabel={t("settings.appearance.swipeSidebar")}
 					/>
 				</SettingRow>
 			</SettingCard>
