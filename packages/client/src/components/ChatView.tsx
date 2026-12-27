@@ -23,7 +23,7 @@ import { invokeExtensionCommand, cancelExec } from "../lib/api-client";
 import type { CompactionEvent } from "../lib/api-client";
 import { toPng } from "html-to-image";
 import { parseRefChips, type RefChip } from "../lib/ref-chips";
-import { extractTurnFilePaths } from "../lib/turn-file-chips";
+import { extractTurnFileSummaries } from "../lib/turn-file-chips";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { CompactionCard } from "./CompactionCard";
 import { TurnFileChips } from "./TurnFileChips";
@@ -2458,9 +2458,10 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			const turnEndIdx = msgIdx;
 			const isLastTurn =
 				lastUserMsgIdx >= 0 && currentTurnStart === lastUserMsgIdx;
-			const turnFiles = extractTurnFilePaths(currentAssistants, (id) =>
+			const turnSummaries = extractTurnFileSummaries(currentAssistants, (id) =>
 				id === undefined ? undefined : getToolResult(id),
 			);
+			const turnFiles = turnSummaries.map((s) => s.path);
 			const turnKey =
 				typeof currentUser.id === "string" ? currentUser.id : `turn-${turnIdx}`;
 			turnIdx++;
@@ -2598,6 +2599,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 						{turnFiles.length > 0 && showTurnFiles && (
 							<TurnFileChips
 								files={turnFiles}
+								summaries={turnSummaries}
 								sessionId={sessionId}
 								startIndex={
 									currentTurnStart >= 0 ? currentTurnStart : undefined
@@ -2660,6 +2662,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 						{turnFiles.length > 0 && showTurnFiles && (
 							<TurnFileChips
 								files={turnFiles}
+								summaries={turnSummaries}
 								sessionId={sessionId}
 								startIndex={currentTurnStart >= 0 ? currentTurnStart : undefined}
 								endIndex={turnEndIdx}

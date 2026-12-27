@@ -22,14 +22,59 @@ export type ToolResultLike = {
 
 export type GetToolResult = (toolCallId: string | undefined) => ToolResultLike | undefined;
 
+export interface TurnFileSummary {
+  path: string;
+  additions: number;
+  deletions: number;
+  /** True when the turn wrote the file via `write` (may be new or overwritten). */
+  isWrite: boolean;
+}
+
 const FILE_WRITING_TOOLS = new Set(["write", "edit"]);
 
-export function extractTurnFilePaths(
+function countLines(text: string): number {
+  if (text.length === 0) return 0;
+  const trimmed = text.endsWith("\n") ? text.slice(0, -1) : text;
+  if (trimmed.length === 0) return 0;
+  return trimmed.split(/\r?\n/).length;
+}
+
+function diffLineCounts(oldText: string, newText: string): { additions: number; deletions: number } {
+  if (oldText === newText) return { additions: 0, deletions: 0 };
+  const oldLines = oldText.length === 0 ? [] : oldText.replace(/\r?\n$/, "").split(/\r?\n/);
+  const newLines = newText.length === 0 ? [] : newText.replace(/\r?\n$/, "").split(/\r?\n/);
+
+  let start = 0;
+  const minLen = Math.min(oldLines.length, newLines.length);
+  while (start < minLen && oldLines[start] === newLines[start]) {
+    start++;
+  }
+
+  let oldEnd = oldLines.length;
+  let newEnd = newLines.length;
+  while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+
+  return {
+    additions: newEnd - start,
+    deletions: oldEnd - start,
+  };
+}
+
+/**
+ * Extract distinct files written by a turn along with lightweight local
+ * `+additions / -deletions` estimates derived from successful `write`/`edit`
+ * tool-call arguments. When the user expands the diff card, the server's
+ * `/turn-diff` response provides authoritative counts.
+ */
+export function extractTurnFileSummaries(
   assistants: readonly Record<string, unknown>[],
   getResult: GetToolResult,
-): string[] {
-  const seen = new Set<string>();
-  const files: string[] = [];
+): TurnFileSummary[] {
+  const byPath = new Map<string, TurnFileSummary>();
+  const order: string[] = [];
 
   for (const m of assistants) {
     const content = m.content;
@@ -42,20 +87,52 @@ export function extractTurnFilePaths(
 
       const id = typeof b.id === "string" ? b.id : undefined;
       const result = id === undefined ? undefined : getResult(id);
-      // No result (still streaming) or the call failed — nothing was written.
       if (result === undefined || result.isError === true) continue;
 
-      const args = b.arguments as { path?: unknown } | undefined;
+      const args = b.arguments as Record<string, unknown> | undefined;
       const path = typeof args?.path === "string" ? args.path : undefined;
       if (path === undefined || path.length === 0) continue;
 
-      if (!seen.has(path)) {
-        seen.add(path);
-        files.push(path);
+      let entry = byPath.get(path);
+      if (!entry) {
+        entry = { path, additions: 0, deletions: 0, isWrite: name === "write" };
+        byPath.set(path, entry);
+        order.push(path);
+      }
+
+      if (name === "write") {
+        const text = typeof args?.content === "string" ? args.content : "";
+        entry.isWrite = true;
+        entry.additions = countLines(text);
+        entry.deletions = 0;
+      } else {
+        const edits = Array.isArray(args?.edits)
+          ? (args.edits as Array<{ oldText?: unknown; newText?: unknown }>)
+          : [
+              {
+                oldText: args?.oldText,
+                newText: args?.newText,
+              },
+            ];
+        for (const edit of edits) {
+          const oldText = typeof edit?.oldText === "string" ? edit.oldText : "";
+          const newText = typeof edit?.newText === "string" ? edit.newText : "";
+          const delta = diffLineCounts(oldText, newText);
+          entry.additions += delta.additions;
+          entry.deletions += delta.deletions;
+        }
       }
     }
   }
-  return files;
+
+  return order.map((path) => byPath.get(path)!);
+}
+
+export function extractTurnFilePaths(
+  assistants: readonly Record<string, unknown>[],
+  getResult: GetToolResult,
+): string[] {
+  return extractTurnFileSummaries(assistants, getResult).map((s) => s.path);
 }
 
 /** Basename helper shared by chip rendering. */
