@@ -6,6 +6,7 @@
  *
  * Settings survive browser cache clears and can be shared across devices.
  */
+import { readFileSync } from "node:fs";
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { config } from "./config.js";
@@ -40,6 +41,9 @@ export type UiSettings = {
 	userBubbleBorderColor?: string | null;
 	/** Color inline code snippets with the theme accent color. */
 	accentInlineCode: boolean;
+	/** Mode extensions see when binding (`tui` hosts interactive custom UI;
+	 *  `rpc` falls back to standard dialogs). */
+	extensionUiMode: "tui" | "rpc";
 	/** Starred / favorited session IDs. */
 	favoriteSessions: string[];
 };
@@ -65,6 +69,7 @@ const DEFAULTS: UiSettings = {
 	userBubbleTextColor: null,
 	userBubbleBorderColor: null,
 	accentInlineCode: false,
+	extensionUiMode: "tui",
 	favoriteSessions: [],
 };
 
@@ -121,6 +126,8 @@ function normalize(value: unknown): UiSettings {
 		settings.userBubbleBorderColor = v.userBubbleBorderColor;
 	if (typeof v.accentInlineCode === "boolean")
 		settings.accentInlineCode = v.accentInlineCode;
+	if (v.extensionUiMode === "tui" || v.extensionUiMode === "rpc")
+		settings.extensionUiMode = v.extensionUiMode;
 	if (Array.isArray(v.favoriteSessions)) {
 		settings.favoriteSessions = v.favoriteSessions
 			.map((id) => (typeof id === "string" ? id.trim() : ""))
@@ -191,5 +198,16 @@ async function reset(): Promise<UiSettings> {
 }
 
 // ── Singleton ─────────────────────────────────────────────────────────────
+
+export function getExtensionUiModeSync(): "tui" | "rpc" {
+	if (cached) return cached.extensionUiMode;
+	try {
+		const raw = readFileSync(uiSettingsPath(), "utf-8");
+		const parsed = JSON.parse(raw) as { extensionUiMode?: unknown };
+		return parsed.extensionUiMode === "rpc" ? "rpc" : "tui";
+	} catch {
+		return "tui";
+	}
+}
 
 export const uiSettings = { read, write, patch, reset };

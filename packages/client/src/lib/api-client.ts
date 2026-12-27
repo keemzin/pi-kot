@@ -1704,6 +1704,43 @@ export async function respondExtensionUI(
   );
 }
 
+export async function sendExtensionCustomInput(
+  sessionId: string,
+  surfaceId: string,
+  data: string,
+  cols?: number,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    "POST",
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/extension-ui/custom/input`,
+    { surfaceId, data, ...(cols !== undefined ? { cols } : {}) },
+  );
+}
+
+export async function resizeExtensionCustomSurface(
+  sessionId: string,
+  surfaceId: string,
+  cols: number,
+  rows?: number,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    "POST",
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/extension-ui/custom/resize`,
+    { surfaceId, cols, ...(rows !== undefined ? { rows } : {}) },
+  );
+}
+
+export async function closeExtensionCustomSurface(
+  sessionId: string,
+  surfaceId: string,
+): Promise<{ closed: boolean }> {
+  return request<{ closed: boolean }>(
+    "POST",
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/extension-ui/custom/close`,
+    { surfaceId },
+  );
+}
+
 // ---- MCP ----
 
 export async function getMcpSettings(): Promise<McpSettingsResponse> {

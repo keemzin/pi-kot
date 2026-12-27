@@ -262,35 +262,43 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 		const pid = projectId ?? get().activeProjectId ?? "default";
 		try {
 			const res = await createSession({ projectId: pid });
+			const targetPid = res.projectId;
 			const summary: SessionSummary = {
 				sessionId: res.sessionId,
-				projectId: res.projectId,
+				projectId: targetPid,
 				isLive: true,
 				messageCount: 0,
 				lastActivityAt: res.createdAt,
 				createdAt: res.createdAt,
 			};
-			set((s) => ({
-				sessions: [summary, ...s.sessions],
-				projectSessions: s.activeProjectId
-					? {
-							...s.projectSessions,
-							[s.activeProjectId]: [
-								summary,
-								...(s.projectSessions[s.activeProjectId] ?? []),
-							],
-						}
-					: s.projectSessions,
-				activeSessionId: res.sessionId,
-				messages: [],
-				loading: false,
-			}));
+			set((s) => {
+				const existingTargetList = (s.projectSessions[targetPid] ?? []).filter(
+					(item) => item.sessionId !== res.sessionId,
+				);
+				const nextTargetList = [summary, ...existingTargetList];
+				return {
+					activeProjectId: targetPid,
+					sessions: nextTargetList,
+					projectSessions: {
+						...s.projectSessions,
+						[targetPid]: nextTargetList,
+					},
+					activeSessionId: res.sessionId,
+					messages: [],
+					loading: false,
+				};
+			});
 			try {
+				localStorage.setItem(ACTIVE_PROJECT_KEY, targetPid);
 				localStorage.setItem(ACTIVE_SESSION_KEY, res.sessionId);
 			} catch {
 				/* private */
 			}
 			get().connectSSE(res.sessionId);
+			// Ensure the target project's full session list is loaded when switching projects.
+			if (!get().projectSessions[targetPid] || get().projectSessions[targetPid]!.length <= 1) {
+				void get().loadProjectSessions(targetPid);
+			}
 			return res.sessionId;
 		} catch (err) {
 			set({
@@ -302,14 +310,33 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 	},
 
 	setActiveSession: async (id: string) => {
+		const prev = get();
+		let ownerProjectId = prev.sessions.find((s) => s.sessionId === id)?.projectId;
+		if (!ownerProjectId) {
+			for (const [pid, list] of Object.entries(prev.projectSessions)) {
+				if (list.some((s) => s.sessionId === id)) {
+					ownerProjectId = pid;
+					break;
+				}
+			}
+		}
 		try {
+			if (ownerProjectId) {
+				localStorage.setItem(ACTIVE_PROJECT_KEY, ownerProjectId);
+			}
 			localStorage.setItem(ACTIVE_SESSION_KEY, id);
 		} catch {
 			/* private */
 		}
-		const old = get().sseClient;
+		const old = prev.sseClient;
 		old?.close();
-		set({
+		set((s) => ({
+			...(ownerProjectId && ownerProjectId !== s.activeProjectId
+				? {
+						activeProjectId: ownerProjectId,
+						sessions: s.projectSessions[ownerProjectId] ?? s.sessions,
+					}
+				: {}),
 			activeSessionId: id,
 			messages: [],
 			streamState: { text: "", activeToolName: undefined, isStreaming: false },
@@ -317,9 +344,9 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 			streamingMessage: undefined,
 			isStreaming: false,
 			queuedBySession: {},
-	thinkingBySession: {},
+			thinkingBySession: {},
 			error: undefined,
-		});
+		}));
 
 		// Load messages
 		try {
@@ -859,7 +886,10 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 					case "extension_ui_input":
 					case "extension_ui_notify":
 					case "extension_ui_dismiss":
-					case "extension_ui_done": {
+					case "extension_ui_done":
+					case "extension_custom_open":
+					case "extension_custom_frame":
+					case "extension_custom_dismiss": {
 						useExtensionUIStore
 							.getState()
 							.pushEvent(

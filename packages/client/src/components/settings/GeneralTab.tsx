@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Info, Globe, Terminal, RotateCcw, RefreshCw } from "lucide-react";
-import { getVersions, checkSdkUpdate } from "../../lib/api-client";
+import { getVersions, checkSdkUpdate, getUiSettings, updateUiSettings } from "../../lib/api-client";
 import { SettingCard, SettingRow, SettingDivider, errorMsg } from "./shared";
 import { useI18n } from "../../hooks/useI18n";
 import type { Locale } from "../../lib/i18n/types";
@@ -14,12 +14,29 @@ export function GeneralTab() {
     error?: string;
   } | undefined>(undefined);
   const [checking, setChecking] = useState(false);
+  const [extUiMode, setExtUiMode] = useState<"tui" | "rpc">("tui");
 
   useEffect(() => {
     getVersions()
       .then(setVersions)
       .catch(() => {});
+    getUiSettings()
+      .then((s) => {
+        if (s.extensionUiMode === "rpc" || s.extensionUiMode === "tui") {
+          setExtUiMode(s.extensionUiMode);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleExtUiModeChange = async (mode: "tui" | "rpc") => {
+    setExtUiMode(mode);
+    try {
+      await updateUiSettings({ extensionUiMode: mode });
+    } catch {
+      // keep optimistic value or reload on next visit
+    }
+  };
 
   const handleCheckUpdate = async () => {
     setChecking(true);
@@ -50,11 +67,11 @@ export function GeneralTab() {
         </div>
       </SettingCard>
 
-      {/* Card 2: Language */}
+      {/* Card 2: Language & Extension UI Mode */}
       <SettingCard
         icon={<Globe size={15} />}
         title={t("settings.language")}
-        subtitle="Select the interface language for pi-kot"
+        subtitle="Select the interface language and extension UI mode"
       >
         <SettingRow
           label={t("settings.language")}
@@ -70,6 +87,20 @@ export function GeneralTab() {
                 {loc.label}
               </option>
             ))}
+          </select>
+        </SettingRow>
+        <SettingDivider />
+        <SettingRow
+          label="Extension Interface"
+          hint="Terminal (TUI) renders interactive extension menus above the composer; applies to new or reloaded sessions"
+        >
+          <select
+            className="settings-select"
+            value={extUiMode}
+            onChange={(e) => void handleExtUiModeChange(e.target.value as "tui" | "rpc")}
+          >
+            <option value="tui">Terminal (TUI)</option>
+            <option value="rpc">Dialogs (RPC)</option>
           </select>
         </SettingRow>
       </SettingCard>

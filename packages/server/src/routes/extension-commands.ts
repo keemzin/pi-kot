@@ -25,6 +25,11 @@ import {
   resolveExtensionUIRequest,
   cancelPendingRequestsForSession,
 } from "../extension-ui-bridge.js";
+import {
+  closeCustomSurface,
+  resizeCustomSurface,
+  sendCustomSurfaceInput,
+} from "../extension-custom-host.js";
 import { buildSnapshot } from "../event-stream.js";
 
 const commandQueues = new Map<string, Promise<void>>();
@@ -215,6 +220,132 @@ export const extensionCommandRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(404).send({ error: "request_not_found_or_expired" });
       }
       return { resolved: true };
+    },
+  );
+
+  // ── POST /sessions/:id/extension-ui/custom/input — forward key input ──
+
+  fastify.post<{
+    Params: { id: string };
+    Body: { surfaceId: string; data: string; cols?: number };
+  }>(
+    "/sessions/:id/extension-ui/custom/input",
+    {
+      schema: {
+        description: "Forward keyboard input to an active ctx.ui.custom() surface.",
+        tags: ["extensions"],
+        params: {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+        body: {
+          type: "object",
+          required: ["surfaceId", "data"],
+          properties: {
+            surfaceId: { type: "string", minLength: 1 },
+            data: { type: "string", minLength: 1, maxLength: 65536 },
+            cols: { type: "number" },
+          },
+        },
+        response: {
+          200: { type: "object", properties: { ok: { type: "boolean" } } },
+          404: { type: "object", properties: { error: { type: "string" } } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const ok = sendCustomSurfaceInput(
+        req.params.id,
+        req.body.surfaceId,
+        req.body.data,
+        req.body.cols,
+      );
+      if (!ok) {
+        return reply.code(404).send({ error: "surface_not_found" });
+      }
+      return { ok: true };
+    },
+  );
+
+  // ── POST /sessions/:id/extension-ui/custom/resize — update viewport cols ──
+
+  fastify.post<{
+    Params: { id: string };
+    Body: { surfaceId: string; cols: number; rows?: number };
+  }>(
+    "/sessions/:id/extension-ui/custom/resize",
+    {
+      schema: {
+        description: "Resize an active ctx.ui.custom() surface viewport.",
+        tags: ["extensions"],
+        params: {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+        body: {
+          type: "object",
+          required: ["surfaceId", "cols"],
+          properties: {
+            surfaceId: { type: "string", minLength: 1 },
+            cols: { type: "number" },
+            rows: { type: "number" },
+          },
+        },
+        response: {
+          200: { type: "object", properties: { ok: { type: "boolean" } } },
+          404: { type: "object", properties: { error: { type: "string" } } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const ok = resizeCustomSurface(
+        req.params.id,
+        req.body.surfaceId,
+        req.body.cols,
+        req.body.rows,
+      );
+      if (!ok) {
+        return reply.code(404).send({ error: "surface_not_found" });
+      }
+      return { ok: true };
+    },
+  );
+
+  // ── POST /sessions/:id/extension-ui/custom/close — send Esc or force-close ──
+
+  fastify.post<{
+    Params: { id: string };
+    Body: { surfaceId: string };
+  }>(
+    "/sessions/:id/extension-ui/custom/close",
+    {
+      schema: {
+        description: "Close an active ctx.ui.custom() surface (delivers Esc or dismisses).",
+        tags: ["extensions"],
+        params: {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+        body: {
+          type: "object",
+          required: ["surfaceId"],
+          properties: { surfaceId: { type: "string", minLength: 1 } },
+        },
+        response: {
+          200: { type: "object", properties: { closed: { type: "boolean" } } },
+          404: { type: "object", properties: { error: { type: "string" } } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const closed = closeCustomSurface(req.params.id, req.body.surfaceId);
+      if (!closed) {
+        return reply.code(404).send({ error: "surface_not_found" });
+      }
+      return { closed: true };
     },
   );
 };

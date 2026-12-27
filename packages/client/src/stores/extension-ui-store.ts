@@ -51,6 +51,15 @@ export interface ExtensionUIDone {
   message?: string;
 }
 
+export interface ExtensionCustomSurfaceState {
+  surfaceId: string;
+  sessionId: string;
+  columns: number;
+  rows: number;
+  overlay: boolean;
+  lines: string[];
+}
+
 export interface ExtensionUIDismiss {
   type: "dismiss";
   requestId: string;
@@ -65,7 +74,22 @@ export type ExtensionUIEvent =
   | ExtensionUIInteraction
   | ExtensionUINotify
   | ExtensionUIDone
-  | ExtensionUIDismiss;
+  | ExtensionUIDismiss
+  | {
+      type: "extension_custom_open" | "extension_custom_frame";
+      sessionId: string;
+      surfaceId: string;
+      columns: number;
+      rows: number;
+      overlay?: boolean;
+      lines: string[];
+    }
+  | {
+      type: "extension_custom_dismiss";
+      sessionId: string;
+      surfaceId: string;
+      reason?: string;
+    };
 
 /**
  * A visible notification toast. Auto-dismissed after a timeout.
@@ -89,6 +113,8 @@ export interface ExtensionUINotification {
 interface ExtensionUIState {
   /** The currently active interaction (if any). Only one at a time. */
   activeInteraction: ExtensionUIInteraction | undefined;
+  /** The currently active interactive ctx.ui.custom() terminal surface. */
+  activeCustomSurface: ExtensionCustomSurfaceState | undefined;
   /** Whether a command is currently running. */
   commandRunning: boolean;
   /** The name of the running command. */
@@ -102,6 +128,8 @@ interface ExtensionUIActions {
   pushEvent: (event: ExtensionUIEvent) => void;
   /** Clear the current interaction (after responding). */
   clearInteraction: () => void;
+  /** Clear the active custom surface (locally or after dismiss). */
+  clearCustomSurface: (surfaceId?: string) => void;
   /** Cancel the running command. */
   cancelCommand: () => void;
   /** Dismiss a notification by id. */
@@ -121,11 +149,39 @@ let _notifCounter = 0;
 
 export const useExtensionUIStore = create<ExtensionUIStore>((set) => ({
   activeInteraction: undefined,
+  activeCustomSurface: undefined,
   commandRunning: false,
   activeCommand: undefined,
   notifications: [],
 
   pushEvent: (event) => {
+    if (
+      event.type === "extension_custom_open" ||
+      event.type === "extension_custom_frame"
+    ) {
+      set({
+        activeCustomSurface: {
+          surfaceId: event.surfaceId,
+          sessionId: event.sessionId,
+          columns: event.columns,
+          rows: event.rows,
+          overlay: event.overlay === true,
+          lines: Array.isArray(event.lines) ? event.lines : [],
+        },
+        commandRunning: true,
+      });
+      return;
+    }
+    if (event.type === "extension_custom_dismiss") {
+      set((state) => {
+        if (!state.activeCustomSurface) return state;
+        if (state.activeCustomSurface.surfaceId === event.surfaceId) {
+          return { activeCustomSurface: undefined, commandRunning: false, activeCommand: undefined };
+        }
+        return state;
+      });
+      return;
+    }
     // Strip the "extension_ui_" prefix to match the switch cases below.
     // Server sends prefixed types ("extension_ui_select", "extension_ui_done")
     // but the client uses short names ("select", "done") for readability.
@@ -217,6 +273,14 @@ export const useExtensionUIStore = create<ExtensionUIStore>((set) => ({
 
   clearInteraction: () => {
     set({ activeInteraction: undefined });
+  },
+
+  clearCustomSurface: (surfaceId?: string) => {
+    set((state) => {
+      if (!state.activeCustomSurface) return state;
+      if (surfaceId && state.activeCustomSurface.surfaceId !== surfaceId) return state;
+      return { activeCustomSurface: undefined };
+    });
   },
 
   cancelCommand: () => {

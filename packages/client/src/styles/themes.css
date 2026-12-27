@@ -6144,6 +6144,187 @@ strong {
 	overflow-wrap: anywhere;
 }
 
+/* ── Interactive ctx.ui.custom() terminal surface ──── */
+
+.ext-custom-surface {
+	width: 100%;
+	max-width: 800px;
+	margin: 0 auto 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--bg-solid);
+	overflow: hidden;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+	transition: border-color var(--duration) var(--ease);
+}
+
+.ext-custom-surface.is-focused {
+	border-color: var(--accent);
+}
+
+.ext-custom-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--border);
+	background: var(--surface-2);
+}
+
+.ext-custom-title {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-primary);
+	min-width: 0;
+}
+
+.ext-custom-hint {
+	font-weight: 400;
+	font-size: 10px;
+	color: var(--text-dim);
+}
+
+.ext-custom-header-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.ext-custom-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 8px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--border);
+	background: transparent;
+	color: var(--text-secondary);
+	font-size: 11px;
+	cursor: pointer;
+	transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.ext-custom-btn:hover,
+.ext-custom-btn.is-active {
+	background: var(--accent-subtle);
+	color: var(--accent-text);
+	border-color: var(--accent);
+}
+
+.ext-custom-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.ext-custom-screen {
+	position: relative;
+	padding: 8px 10px;
+	max-height: min(45vh, 320px);
+	overflow: auto;
+	font-family: var(--font-mono);
+	font-size: 12px;
+	line-height: 1.38;
+	color: var(--text-primary);
+	white-space: pre;
+	outline: none;
+	-webkit-overflow-scrolling: touch;
+}
+
+.ext-custom-probe {
+	position: absolute;
+	visibility: hidden;
+	pointer-events: none;
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
+.ext-custom-line {
+	min-height: 1.38em;
+}
+
+.ext-custom-empty {
+	color: var(--text-dim);
+	font-size: 11px;
+}
+
+.ext-custom-type-bar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	border-top: 1px solid var(--border);
+	background: var(--surface-2);
+}
+
+.ext-custom-type-input {
+	flex: 1;
+	min-width: 0;
+	padding: 5px 8px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--border);
+	background: var(--bg-solid);
+	color: var(--text-primary);
+	font-family: var(--font-mono);
+	font-size: 12px;
+	outline: none;
+}
+
+.ext-custom-type-input:focus {
+	border-color: var(--accent);
+}
+
+.ext-custom-send {
+	background: var(--accent-subtle);
+	color: var(--accent-text);
+	border-color: var(--accent);
+}
+
+.ext-custom-keybar {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 6px 8px;
+	border-top: 1px solid var(--border);
+	background: var(--surface-2);
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+.ext-custom-key {
+	flex: 1 0 auto;
+	min-width: 34px;
+	padding: 5px 8px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--border);
+	background: var(--bg-solid);
+	color: var(--text-secondary);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.ext-custom-key:active,
+.ext-custom-key:hover {
+	background: var(--accent-subtle);
+	color: var(--accent-text);
+	border-color: var(--accent);
+}
+
+@media (max-width: 768px) {
+	.ext-custom-screen {
+		font-size: 11px;
+		max-height: min(40vh, 260px);
+	}
+	.ext-custom-probe {
+		font-size: 11px;
+	}
+}
+
 /* ── Steer / Queued messages ──────────────────────────── */
 
 .steer-tag {

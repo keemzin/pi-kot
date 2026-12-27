@@ -112,6 +112,8 @@ import {
   clearSessionStatuses,
   createBridgeUIContext,
 } from "./extension-ui-bridge.js";
+import { cancelCustomSurfacesForSession } from "./extension-custom-host.js";
+import { getExtensionUiModeSync } from "./ui-settings-store.js";
 
 /**
  * Build the ExtensionBindings for a session with real command context
@@ -132,6 +134,7 @@ export function buildBindings(
 ): Record<string, unknown> {
   return {
     uiContext,
+    mode: getExtensionUiModeSync(),
     commandContextActions: {
       waitForIdle: async () => {},
       newSession: async () => ({ cancelled: false }),
@@ -763,7 +766,8 @@ export async function rebuildSessionTools(
     ...orchestrationTools,
   ];
 
-  // Unsubscribe old subscription, abort any in-flight turn
+  // Unsubscribe old subscription, abort any in-flight turn, close active custom UI surfaces
+  cancelCustomSurfacesForSession(live.sessionId);
   try {
     live.unsubscribe();
   } catch { /* ignore */ }
@@ -875,6 +879,7 @@ export async function disposeSession(sessionId: string): Promise<boolean> {
   registry.delete(live.sessionId);
   clearSessionStatuses(live.sessionId);
   cancelPendingRequestsForSession(live.sessionId);
+  cancelCustomSurfacesForSession(live.sessionId);
   // Clean up orchestration dedupe state for this session
   notifySupervisorDisposed(live.sessionId);
   await processManager.disposeSession(live.sessionId);

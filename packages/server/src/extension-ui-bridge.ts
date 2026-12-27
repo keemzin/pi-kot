@@ -13,6 +13,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { openCustomSurface, type CustomComponentLike } from "./extension-custom-host.js";
 import type {
   ExtensionUIContext,
   ExtensionUIDialogOptions,
@@ -431,12 +432,23 @@ export function createBridgeUIContext(
       // Title is managed by the browser tab.
     },
 
-    // custom is intentionally undefined so that extensions which check
-    // `if (!ctx.ui.custom)` fall back to `ctx.ui.select()` / `ctx.ui.confirm()`
-    // instead of calling the TUI custom component factory and getting nothing.
-    // This fixes pi-rewind's `/rewind` command which would exit silently
-    // when `custom` returned `Promise.resolve(undefined)` immediately.
-    custom: undefined as unknown as <T>(..._args: unknown[]) => Promise<T>,
+    // Host interactive TUI components (`ctx.ui.custom()`) directly in the browser.
+    custom: (async <T>(
+      factory: (
+        tui: unknown,
+        theme: unknown,
+        keybindings: unknown,
+        done: (result: T) => void,
+      ) => CustomComponentLike | Promise<CustomComponentLike>,
+      options?: { overlay?: boolean; onHandle?: (handle: unknown) => void },
+    ): Promise<T> => {
+      return openCustomSurface<T>(
+        sessionId,
+        (event) => send(event.type, event),
+        factory,
+        options,
+      );
+    }) as ExtensionUIContext["custom"],
 
     pasteToEditor: (_text: string) => {
       // Editor paste is not supported in bridge mode.

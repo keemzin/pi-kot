@@ -9,6 +9,7 @@ import {
   getSessionStatuses,
   setSessionStatus,
 } from "./extension-ui-bridge.js";
+import { getActiveCustomSurfacesForSession } from "./extension-custom-host.js";
 import { processManager } from "./processes/manager.js";
 import { buildDisplayMessages } from "./display-messages.js";
 
@@ -78,6 +79,9 @@ const ALLOWED_EVENT_TYPES = new Set([
   "extension_ui_status",
   "extension_ui_dismiss",
   "extension_ui_done",
+  "extension_custom_open",
+  "extension_custom_frame",
+  "extension_custom_dismiss",
   "custom_tools_changed",
   // Background process events
   "process_update",
@@ -196,6 +200,11 @@ export function createSSEClient(reply: FastifyReply, live: LiveSession): SSEClie
     // so reconnecting clients can still answer them.
     for (const pendingUI of getPendingExtensionUIForSession(live.sessionId)) {
       raw.write(serializeSSE(pendingUI));
+    }
+
+    // Re-emit any active ctx.ui.custom() terminal surfaces on reconnect.
+    for (const surface of getActiveCustomSurfacesForSession(live.sessionId)) {
+      raw.write(serializeSSE(surface as unknown as { type: string; [k: string]: unknown }));
     }
 
     // Re-emit any pending plan review events for this session
