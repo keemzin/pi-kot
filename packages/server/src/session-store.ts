@@ -125,6 +125,7 @@ import { getExtensionUiModeSync } from "./ui-settings-store.js";
  */
 export function buildBindings(
   session: {
+    sessionId?: string;
     navigateTree: (
       targetId: string,
       options?: { summarize?: boolean; customInstructions?: string; label?: string },
@@ -145,7 +146,26 @@ export function buildBindings(
         targetId: string,
         options?: { summarize?: boolean; customInstructions?: string; label?: string },
       ) => {
-        return session.navigateTree(targetId, options);
+        const result = await session.navigateTree(targetId, options);
+        if (!result.cancelled && session.sessionId) {
+          const live = registry.get(session.sessionId);
+          if (live && live.clients.size > 0) {
+            try {
+              const { buildSnapshot } = await import("./event-stream.js");
+              const snapshot = buildSnapshot(live);
+              for (const client of live.clients) {
+                try {
+                  client.send(snapshot);
+                } catch {
+                  live.clients.delete(client);
+                }
+              }
+            } catch {
+              // best-effort snapshot broadcast
+            }
+          }
+        }
+        return result;
       },
     },
   };
