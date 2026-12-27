@@ -6,6 +6,7 @@ import { getPendingForSession } from "./ask-user-question/registry.js";
 import { getPendingPlanReviewsForSession } from "./ask-user-question/plan-review-registry.js";
 import { getSessionStatuses, setSessionStatus } from "./extension-ui-bridge.js";
 import { processManager } from "./processes/manager.js";
+import { buildDisplayMessages } from "./display-messages.js";
 
 /**
  * One-shot padding flush sent right after `compaction_start` so L7
@@ -100,7 +101,7 @@ export function buildSnapshot(live: LiveSession): {
     type: "snapshot",
     sessionId: live.sessionId,
     projectId: live.projectId,
-    messages: live.session.messages,
+    messages: buildDisplayMessages(live.sessionManager),
     isStreaming: live.session.isStreaming,
   };
 }

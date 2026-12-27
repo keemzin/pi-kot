@@ -36,6 +36,7 @@
  */
 import type { AgentSession, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { estimateKeptTokensAtCompaction } from "./display-messages.js";
 
 export interface CompactionEvent {
   id: string;
@@ -85,7 +86,12 @@ function isMessageEntry(e: SessionEntry): e is SessionEntry & MessageEntryShape 
  * before the position where this compaction's first-kept entry lands.
  */
 export function buildCompactionHistory(session: AgentSession): CompactionEvent[] {
-  const entries = session.sessionManager.getEntries();
+  return buildCompactionHistoryFromEntries(session.sessionManager.getEntries());
+}
+
+export function buildCompactionHistoryFromEntries(
+  entries: readonly SessionEntry[],
+): CompactionEvent[] {
   const compactions: (SessionEntry & CompactionEntryShape)[] = [];
   for (const e of entries) if (isCompactionEntry(e)) compactions.push(e);
   if (compactions.length === 0) return [];
@@ -102,10 +108,12 @@ export function buildCompactionHistory(session: AgentSession): CompactionEvent[]
       continue;
     }
     if (isCompactionEntry(entry)) {
-      // Estimate what the kept context size was AFTER this compaction
-      // by counting tokens for all message entries from firstKeptEntryId
-      // to the end of the entries array.
-      const estimatedTokensAfter = estimateKeptTokens(entries, entry.firstKeptEntryId);
+      // Estimate kept context tokens at compaction time (stops at entry.id).
+      const estimatedTokensAfter = estimateKeptTokensAtCompaction(
+        entries,
+        entry.firstKeptEntryId,
+        entry.id,
+      );
 
       events.push({
         id: entry.id,
@@ -161,73 +169,6 @@ export function buildCompactionHistory(session: AgentSession): CompactionEvent[]
 }
 
 /**
- * Estimate token count for a single message using char/4 heuristic.
- * Mirrors the SDK's `estimateTokens()` in `core/compaction/compaction.ts`.
- */
-function estimateMessageTokens(msg: AgentMessage): number {
-  const m = msg as unknown as Record<string, unknown>;
-  let chars = 0;
-
-  // Roles with a `content` field: user, assistant, toolResult, custom
-  const content = m.content;
-  if (typeof content === "string") {
-    chars += content.length;
-  } else if (Array.isArray(content)) {
-    for (const block of content) {
-      const b = block as Record<string, unknown>;
-      if (b.type === "text" && typeof b.text === "string") {
-        chars += b.text.length;
-      } else if (b.type === "thinking" && typeof b.thinking === "string") {
-        chars += b.thinking.length;
-      } else if (b.type === "toolCall") {
-        chars += typeof b.name === "string" ? b.name.length : 0;
-        try {
-          chars += typeof b.arguments === "string"
-            ? b.arguments.length
-            : JSON.stringify(b.arguments).length;
-        } catch { /* skip unstringifiable */ }
-      } else if (b.type === "image") {
-        chars += 4800; // ESTIMATED_IMAGE_CHARS — same value as the SDK
-      }
-    }
-  }
-
-  // compactionSummary / branchSummary roles: carry `summary` instead of `content`
-  if (typeof m.summary === "string") {
-    chars = m.summary.length;
-  }
-  // bashExecution: carries `command` + `output`
-  if (typeof m.command === "string") {
-    chars += m.command.length;
-  }
-  if (typeof m.output === "string") {
-    chars += m.output.length;
-  }
-
-  return Math.ceil(chars / 4);
-}
-
-/**
- * Walk message entries from `firstKeptEntryId` to the end of the entries
- * array and estimate their total tokens. This gives us the
- * `estimatedTokensAfter` — the approximate size of the kept context
- * right after compaction.
- */
-function estimateKeptTokens(entries: SessionEntry[], firstKeptEntryId: string): number {
-  const startIdx = entries.findIndex((e) => e.id === firstKeptEntryId);
-  if (startIdx === -1) return 0;
-  let total = 0;
-  for (let i = startIdx; i < entries.length; i++) {
-    const e = entries[i];
-    if (e === undefined) break;
-    if (isMessageEntry(e)) {
-      total += estimateMessageTokens(e.message);
-    }
-  }
-  return total;
-}
-
-/**
  * Count message-typed entries between two entry ids (exclusive of the
  * end id). Returns the position where the compaction card should
  * splice into `session.messages`. When `firstKeptEntryId` doesn't
@@ -235,7 +176,7 @@ function estimateKeptTokens(entries: SessionEntry[], firstKeptEntryId: string): 
  * lands at the top of the chat, which is the safe fallback.
  */
 function countMessagesBetween(
-  entries: SessionEntry[],
+  entries: readonly SessionEntry[],
   firstKeptEntryId: string,
   endEntryId: string,
 ): number {

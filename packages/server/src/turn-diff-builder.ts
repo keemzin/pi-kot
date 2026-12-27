@@ -184,7 +184,7 @@ export function collectTurnTouches(
  * may have written into the toolCall input.
  */
 export async function buildTurnDiff(
-  session: Pick<AgentSession, "messages">,
+  session: { messages: readonly unknown[] },
   projectPath: string,
   explicitStartIndex?: number,
   explicitEndIndex?: number,

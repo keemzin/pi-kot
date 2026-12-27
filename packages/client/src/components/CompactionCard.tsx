@@ -126,17 +126,19 @@ export function CompactionCard({
             </div>
           )}
 
-          {/* Archived messages — rendered lazily via parent callback */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "10px",
-              opacity: 0.85,
-            }}
-          >
-            {renderArchived?.()}
-          </div>
+          {/* Archived messages — rendered lazily via parent callback when present */}
+          {archivedCount > 0 && renderArchived !== undefined && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+                opacity: 0.85,
+              }}
+            >
+              {renderArchived()}
+            </div>
+          )}
 
           <div style={{ marginTop: "12px" }}>{collapseBtn("bottom")}</div>
         </div>
@@ -169,7 +171,9 @@ export function CompactionCard({
         title={
           open
             ? t("chat.hideArchived")
-            : t("chat.expandArchived").replace("{count}", archivedCount.toString())
+            : archivedCount > 0
+              ? t("chat.expandArchived").replace("{count}", archivedCount.toString())
+              : t("chat.compacted")
         }
       >
         {open ? (
@@ -197,7 +201,10 @@ export function CompactionCard({
             whiteSpace: "nowrap",
           }}
         >
-          -{archivedCount} {t("chat.msg")} · -{event.tokensBefore.toLocaleString()} {t("chat.tok")}
+          {archivedCount > 0 && (
+            <>-{archivedCount} {t("chat.msg")} · </>
+          )}
+          {event.tokensBefore.toLocaleString()} {t("chat.tok")}
           {event.estimatedTokensAfter !== undefined && (
             <>
               <span style={{ margin: "0 2px", color: "var(--border)" }}>→</span>

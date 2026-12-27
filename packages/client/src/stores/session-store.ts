@@ -633,19 +633,34 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 						// the async GET /compactions API call which may race
 						// with compactAndReload's parallel loadCompactions().
 						const synResult = endEv.result;
-						const syntheticEvent = synResult
+						const syntheticMarker = synResult
 							? {
+									role: "compactionMarker",
 									id: `syn-compact-${Date.now()}`,
 									timestamp: new Date().toISOString(),
 									summary: synResult.summary ?? "",
 									tokensBefore: synResult.tokensBefore ?? 0,
 									estimatedTokensAfter:
 										synResult.estimatedTokensAfter,
+								}
+							: null;
+						const syntheticEvent = synResult
+							? {
+									id: syntheticMarker!.id,
+									timestamp: syntheticMarker!.timestamp,
+									summary: syntheticMarker!.summary,
+									tokensBefore: syntheticMarker!.tokensBefore,
+									estimatedTokensAfter:
+										syntheticMarker!.estimatedTokensAfter,
 									insertBeforeIndex: 0,
 									archivedMessages: [],
 								}
 							: null;
 						set((s) => ({
+							messages:
+								syntheticMarker && s.activeSessionId === sessionId
+									? [...s.messages, syntheticMarker]
+									: s.messages,
 							activeCompaction: s.activeCompaction
 								? {
 										...s.activeCompaction,
@@ -673,12 +688,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 									}
 								: s.compactionsBySession,
 						}));
-						// Load compactions + messages from the API (will
-						// overwrite the synthetic event with proper data
-						// including archivedMessages when the API has it).
-						void get()
-							.loadCompactions(sessionId)
-							.then(() => refetchMessages());
+						// Refresh full-branch messages + compaction metadata so the
+						// synthetic marker is replaced with the persisted entry id
+						// while keeping every pre-compaction message intact inline.
+						if (!endEv.aborted) {
+							void get()
+								.loadCompactions(sessionId)
+								.then(() => refetchMessages());
+						}
 						// Auto-dismiss completion notice after 5s (card should be visible by then)
 						const dismissTimer = setTimeout(() => {
 							const current = get();

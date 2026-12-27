@@ -1420,16 +1420,8 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 	const messages = useSessionStore((s) => s.messages);
 	const streamingMessage = useSessionStore((s) => s.streamingMessage);
 	const isStreaming = useSessionStore((s) => s.isStreaming);
-	const rawCompactions = useSessionStore(
-		(s) => s.compactionsBySession[sessionId] ?? EMPTY_COMPACTIONS,
-	);
 	const activeCompaction = useSessionStore((s) => s.activeCompaction);
 	const rawMessages = useSessionStore((s) => s.messages);
-	// Compaction cards render if we have data — no need to check
-	// `messages[0]?.role === "compactionSummary"` as a guard. That
-	// check fails in a timing race when manual compaction (via
-	// compactAndReload) loads compactions before messages are refetched.
-	const compactions = rawCompactions;
 	const queued = useSessionStore((s) => s.queuedBySession[sessionId]);
 	const error = useSessionStore((s) => s.error);
 	const clearError = useSessionStore((s) => s.clearError);
@@ -1612,13 +1604,9 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 
 	const promptNavItems = useMemo<PromptNavItem[]>(() => {
-		const latestCard =
-			compactions.length > 0 ? compactions[compactions.length - 1] : undefined;
-		const keptWindowEnd = latestCard?.insertBeforeIndex ?? 0;
 		const items: PromptNavItem[] = [];
 		let idxCounter = 0;
 		for (let i = 0; i < rawMessages.length; i++) {
-			if (i >= 1 && i < keptWindowEnd) continue;
 			const msg = rawMessages[i] as Record<string, unknown>;
 			const role = msg.role;
 			if (role === "user" || role === "user-with-attachments") {
@@ -1632,7 +1620,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			}
 		}
 		return items;
-	}, [rawMessages, compactions]);
+	}, [rawMessages]);
 	const isFollowingBottomRef = useRef(true);
 	const lastScrollTopRef = useRef(0);
 	const prevStreamingRef = useRef<Record<string, unknown> | undefined>(
@@ -1899,36 +1887,6 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 
 	const renderedRows = useMemo(() => {
 		const out: React.ReactNode[] = [];
-
-		// Group compactions by insertBeforeIndex for O(1) lookup.
-		const compactionsAt = new Map<number, CompactionEvent[]>();
-		for (const ev of compactions) {
-			const list = compactionsAt.get(ev.insertBeforeIndex) ?? [];
-			list.push(ev);
-			compactionsAt.set(ev.insertBeforeIndex, list);
-		}
-
-		const renderArchived = (ev: CompactionEvent): React.ReactNode => (
-			<ArchivedMessages messages={ev.archivedMessages} />
-		);
-
-		const pushCardsAt = (rawIdx: number): void => {
-			const events = compactionsAt.get(rawIdx);
-			if (events === undefined) return;
-			for (const ev of events) {
-				out.push(
-					<CompactionCard
-						key={`compaction-${ev.id}`}
-						event={ev}
-						renderArchived={() => renderArchived(ev)}
-					/>,
-				);
-			}
-		};
-
-		const latestCard =
-			compactions.length > 0 ? compactions[compactions.length - 1] : undefined;
-		const keptWindowEnd = latestCard?.insertBeforeIndex ?? 0;
 
 		// Extract images from raw SDK message content
 		const userImagesFromMsg = (
@@ -2679,8 +2637,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			currentAssistants = [];
 		};
 
-		// ── Iterate raw SDK messages ──
-		pushCardsAt(0);
+		// ── Iterate full-branch display messages (pre-compaction history stays inline) ──
 		let msgIdx = 0;
 		for (const msg of rawMessages as Record<string, unknown>[]) {
 			const role = msg.role as string | undefined;
@@ -2690,15 +2647,27 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 				continue;
 			}
 
-			// Suppress kept-window messages — they live in the latest
-			// compaction card's archivedMessages drawer. Without this,
-			// the archived conversation renders both inside the card
-			// AND as inline bubbles below the card, making compaction
-			// appear to have accomplished nothing.
-			// Index 0 is compactionSummary (already skipped above).
-			// Indices [1, keptWindowEnd) are the kept window.
-			if (idx >= 1 && idx < keptWindowEnd) {
+			if (role === "compactionMarker") {
 				flushTurn();
+				const marker: CompactionEvent = {
+					id: typeof msg.id === "string" ? msg.id : `marker-${idx}`,
+					timestamp:
+						typeof msg.timestamp === "string"
+							? msg.timestamp
+							: new Date().toISOString(),
+					summary: typeof msg.summary === "string" ? msg.summary : "",
+					tokensBefore:
+						typeof msg.tokensBefore === "number" ? msg.tokensBefore : 0,
+					estimatedTokensAfter:
+						typeof msg.estimatedTokensAfter === "number"
+							? msg.estimatedTokensAfter
+							: undefined,
+					insertBeforeIndex: idx,
+					archivedMessages: [],
+				};
+				out.push(
+					<CompactionCard key={`compaction-${marker.id}`} event={marker} />,
+				);
 				continue;
 			}
 
@@ -2751,10 +2720,6 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 
 		flushTurn();
 
-		// Trailing compaction cards
-		const lastRawIdx = rawMessages.length;
-		pushCardsAt(lastRawIdx);
-
 		return out;
 	}, [
 		messages,
@@ -2762,7 +2727,6 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 		streamingMessage,
 		isStreaming,
 		stickyUserHeader,
-		compactions,
 		sessionId,
 		rewindAvailable,
 		rawMessages,

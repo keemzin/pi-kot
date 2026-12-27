@@ -1,5 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
-import { buildCompactionHistory } from "../compaction-cards.js";
+import {
+  buildCompactionHistory,
+  buildCompactionHistoryFromEntries,
+} from "../compaction-cards.js";
+import { buildDisplayMessages } from "../display-messages.js";
 import { buildTurnDiff } from "../turn-diff-builder.js";
 import {
   createSession,
@@ -234,10 +238,11 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
     async (req, reply) => {
       const { SessionManager } = await import("@earendil-works/pi-coding-agent");
 
-      // Try live registry first
+      // Try live registry first — return full branch history (with inline
+      // compaction markers) so pre-compaction messages stay scrollable.
       const live = getSession(req.params.id);
       if (live !== undefined) {
-        return { messages: live.session.messages };
+        return { messages: buildDisplayMessages(live.sessionManager) };
       }
 
       // Search for the session file on disk across all projects
@@ -257,8 +262,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
           if (matchFile) {
             const sessionPath = join(projectDir, matchFile);
             const sm = SessionManager.open(sessionPath);
-            const ctx = sm.buildSessionContext();
-            return { messages: ctx.messages };
+            return { messages: buildDisplayMessages(sm) };
           }
         }
       } catch {
@@ -829,6 +833,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
                     timestamp: { type: "string" },
                     summary: { type: "string" },
                     tokensBefore: { type: "integer" },
+                    estimatedTokensAfter: { type: "integer" },
                     insertBeforeIndex: { type: "integer" },
                     archivedMessages: { type: "array" },
                   },
@@ -843,14 +848,35 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
         },
       },
     },
-    async (req, reply) => {
+    async (req) => {
       const live = getSession(req.params.id);
-      if (live === undefined) {
-        // Session not in memory (e.g. from before a server restart) —
-        // return empty defaults so the client doesn't log 404 errors.
-        return { compactions: [] };
+      if (live !== undefined) {
+        return { compactions: buildCompactionHistory(live.session) };
       }
-      return { compactions: buildCompactionHistory(live.session) };
+      // Cold session fallback: read JSONL directly so GET /compactions
+      // doesn't race with SSE warm-up after a server restart.
+      const { readdir } = await import("node:fs/promises");
+      const { join } = await import("node:path");
+      const { config } = await import("../config.js");
+      const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+      try {
+        const projectDirs = await readdir(config.sessionDir, { withFileTypes: true });
+        for (const dir of projectDirs) {
+          if (!dir.isDirectory()) continue;
+          const projectDir = join(config.sessionDir, dir.name);
+          const files = await readdir(projectDir);
+          const matchFile = files.find(
+            (f) => f.endsWith(".jsonl") && f.includes(req.params.id),
+          );
+          if (matchFile) {
+            const sm = SessionManager.open(join(projectDir, matchFile));
+            return { compactions: buildCompactionHistoryFromEntries(sm.getEntries()) };
+          }
+        }
+      } catch {
+        // fall through to empty
+      }
+      return { compactions: [] };
     },
   );
 
@@ -920,12 +946,18 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
       const start =
         typeof qStart === "number" && Number.isInteger(qStart) && qStart >= 0
           ? qStart
-          : live.lastAgentStartIndex;
+          : undefined;
       const end =
         typeof req.query.endIndex === "number" && Number.isInteger(req.query.endIndex)
           ? req.query.endIndex
           : undefined;
-      const entries = await buildTurnDiff(live.session, live.workspacePath, start, end);
+      const displayMessages = buildDisplayMessages(live.sessionManager);
+      const entries = await buildTurnDiff(
+        { messages: displayMessages },
+        live.workspacePath,
+        start,
+        end,
+      );
       return { entries };
     },
   );
