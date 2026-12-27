@@ -955,7 +955,7 @@ async function resumeSessionByIdInternal(
   }
 
   const sessionPath = join(dir, match);
-  const sessionManager = SessionManager.open(sessionPath);
+  const sessionManager = SessionManager.open(sessionPath, dir);
   const orchestrationTools = await resolveOrchestrationTools(sessionId);
   const customTools: ToolDefinition[] = [
     createAskUserQuestionTool(sessionId),
