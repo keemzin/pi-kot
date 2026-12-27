@@ -1,9 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 import type { ToolRendererProps } from "../lib/tool-registry";
 import { usePlanReviewStore } from "../stores/plan-review-store";
-import { Check, ExternalLink } from "lucide-react";
+import { Check, ClipboardList, ExternalLink, ChevronDown, ChevronRight } from "lucide-react";
 
-export const PlanSubmittedCard: React.FC<ToolRendererProps> = ({ part }) => {
+export const PlanSubmittedCard: React.FC<ToolRendererProps> = ({ part, inTrail = false }) => {
   const filePath = String(part.args?.filePath ?? "PLAN.md");
   const details = part.details as { approved?: boolean; feedback?: string } | undefined;
   const isPending = part.state === "running" || (part.state as string) === "input-available";
@@ -13,6 +13,7 @@ export const PlanSubmittedCard: React.FC<ToolRendererProps> = ({ part }) => {
   const openFileReview = usePlanReviewStore((s) => s.openFileReview);
   const submitDecision = usePlanReviewStore((s) => s.submitDecision);
   const submitting = usePlanReviewStore((s) => s.submitting);
+  const [expanded, setExpanded] = useState(false);
 
   const handleOpenReview = () => {
     openFileReview(filePath);
@@ -22,100 +23,95 @@ export const PlanSubmittedCard: React.FC<ToolRendererProps> = ({ part }) => {
     submitDecision({ approved: true });
   };
 
+  const statusTone = isPending ? "pending" : isApproved ? "approved" : isRejected ? "rejected" : "saved";
+  const statusLabel = isPending
+    ? "Awaiting Review"
+    : isApproved
+    ? "Plan Approved"
+    : isRejected
+    ? "Revisions Requested"
+    : "Plan Saved";
+
+  // Compact single-line milestone when rendered inside the Trail spine so the
+  // vertical timeline stays unbroken. Settled plans stay compact (expandable
+  // for feedback); pending plans pin their full action card below the Trail.
+  if (inTrail) {
+    const hasFeedback = Boolean(details?.feedback);
+    return (
+      <div className={`trail-milestone is-${statusTone}`}>
+        <div
+          className={`trail-milestone-row${hasFeedback ? " clickable" : ""}`}
+          onClick={hasFeedback ? () => setExpanded((o) => !o) : handleOpenReview}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              if (hasFeedback) setExpanded((o) => !o);
+              else handleOpenReview();
+            }
+          }}
+        >
+          <span className="trail-milestone-icon" aria-hidden="true">
+            <ClipboardList size={11} />
+          </span>
+          <span className="trail-milestone-title">Plan</span>
+          <span className="trail-milestone-path" title={filePath}>
+            {filePath}
+          </span>
+          <span className={`plan-status-pill is-${statusTone}`}>{statusLabel}</span>
+          <button
+            type="button"
+            className="trail-milestone-link"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenReview();
+            }}
+            title="Open plan in side panel"
+          >
+            <ExternalLink size={11} />
+            <span>View</span>
+          </button>
+          {hasFeedback && (
+            <span className="trail-milestone-chevron" aria-hidden="true">
+              {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </span>
+          )}
+        </div>
+        {expanded && details?.feedback && (
+          <div className="trail-milestone-detail">
+            &ldquo;{details.feedback}&rdquo;
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div
-      style={{
-        border: "1px solid var(--border)",
-        borderRadius: "var(--radius-md, 8px)",
-        background: "var(--bg-glass)",
-        padding: "14px 18px",
-        margin: "10px 0",
-        display: "flex",
-        flexDirection: "column",
-        gap: "10px",
-        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <span style={{ fontSize: "16px" }}>📋</span>
+    <div className={`plan-submitted-card is-${statusTone}`}>
+      <div className="plan-submitted-header">
+        <div className="plan-submitted-heading">
+          <span className="plan-submitted-icon-wrap" aria-hidden="true">
+            <ClipboardList size={15} />
+          </span>
           <div>
-            <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>
-              Plan Submitted for Review
-            </div>
-            <div style={{ fontSize: "11px", color: "var(--text-dim)", fontFamily: "var(--font-mono, monospace)" }}>
-              {filePath}
-            </div>
+            <div className="plan-submitted-title">Plan Submitted for Review</div>
+            <div className="plan-submitted-path">{filePath}</div>
           </div>
         </div>
 
-        <span
-          style={{
-            fontSize: "11px",
-            fontWeight: 600,
-            padding: "3px 9px",
-            borderRadius: "12px",
-            background: isPending
-              ? "rgba(234, 179, 8, 0.15)"
-              : isApproved
-              ? "rgba(34, 197, 94, 0.15)"
-              : "rgba(239, 68, 68, 0.15)",
-            color: isPending
-              ? "#eab308"
-              : isApproved
-              ? "#22c55e"
-              : "#ef4444",
-            border: isPending
-              ? "1px solid rgba(234, 179, 8, 0.3)"
-              : isApproved
-              ? "1px solid rgba(34, 197, 94, 0.3)"
-              : "1px solid rgba(239, 68, 68, 0.3)",
-          }}
-        >
-          {isPending
-            ? "Awaiting Review"
-            : isApproved
-            ? "Plan Approved"
-            : isRejected
-            ? "Revisions Requested"
-            : "Plan Saved"}
-        </span>
+        <span className={`plan-status-pill is-${statusTone}`}>{statusLabel}</span>
       </div>
 
       {details?.feedback && (
-        <div
-          style={{
-            fontSize: "12px",
-            padding: "8px 12px",
-            borderRadius: "6px",
-            background: "var(--bg-glass-strong, rgba(128, 128, 128, 0.08))",
-            color: "var(--text-secondary)",
-            fontStyle: "italic",
-            border: "1px solid var(--border)",
-          }}
-        >
-          &ldquo;{details.feedback}&rdquo;
-        </div>
+        <div className="plan-submitted-feedback">&ldquo;{details.feedback}&rdquo;</div>
       )}
 
-      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "2px" }}>
+      <div className="plan-submitted-actions">
         <button
           type="button"
           onClick={handleOpenReview}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            padding: "6px 14px",
-            borderRadius: "6px",
-            fontSize: "12px",
-            fontWeight: 500,
-            cursor: "pointer",
-            background: isPending ? "var(--accent, #3b82f6)" : "var(--bg-glass)",
-            color: isPending ? "#fff" : "var(--text-primary)",
-            border: isPending ? "none" : "1px solid var(--border)",
-            transition: "all 0.15s ease",
-          }}
+          className={`plan-submitted-btn${isPending ? " is-primary" : ""}`}
         >
           <ExternalLink size={13} />
           <span>{isPending ? "Review Plan in Side Panel" : "View Plan"}</span>
@@ -126,20 +122,7 @@ export const PlanSubmittedCard: React.FC<ToolRendererProps> = ({ part }) => {
             type="button"
             onClick={handleQuickApprove}
             disabled={submitting}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-              padding: "6px 14px",
-              borderRadius: "6px",
-              fontSize: "12px",
-              fontWeight: 600,
-              cursor: "pointer",
-              background: "#16a34a",
-              color: "#fff",
-              border: "none",
-              transition: "all 0.15s ease",
-            }}
+            className="plan-submitted-btn is-approve"
           >
             <Check size={13} strokeWidth={2.5} />
             <span>Quick Approve</span>

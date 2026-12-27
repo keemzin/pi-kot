@@ -29,7 +29,16 @@ export type ToolGroupEntry =
 			result?: PairableMessage | undefined;
 	  }
 	| { kind: "thinking"; text: string }
-	| { kind: "justification"; text: string; isSynthetic?: boolean };
+	| { kind: "justification"; text: string; isSynthetic?: boolean }
+	| { kind: "card"; customTool: CustomToolCall }
+	| { kind: "event"; message: Record<string, unknown> };
+
+export interface BuildGroupedTurnOptions {
+	/** Placement mode for custom-rendered tools (`"break"` keeps legacy splitting). */
+	getToolPlacement?: (name: string) => "inline" | "pin" | "break";
+	/** Return true to keep a non-assistant lifecycle message inside the Trail spine. */
+	isInlineEvent?: (msg: Record<string, unknown>) => boolean;
+}
 
 export type TrailSegment = {
 	entries: ToolGroupEntry[];
@@ -58,6 +67,8 @@ export type GroupedTurn = {
 	segments: TrailSegment[];
 	/** Tool calls handled by a registered custom renderer (break out of the trail). */
 	customTools: CustomToolCall[];
+	/** Custom tools pinned below their Trail while keeping an inline milestone inside it. */
+	pinnedTools: CustomToolCall[];
 	/** Non-assistant role messages (bashExecution, branchSummary, custom…). */
 	specials: Record<string, unknown>[];
 	/** Text/thinking after the last tool call — the actual answer. */
@@ -88,10 +99,12 @@ export function buildGroupedTurn(
 	msgs: Record<string, unknown>[],
 	getResult: (id: string) => PairableMessage | undefined,
 	isCustomTool: (name: string) => boolean,
+	options?: BuildGroupedTurnOptions,
 ): GroupedTurn {
 	const items: GroupedTurnItem[] = [];
 	const segments: TrailSegment[] = [];
 	const customTools: GroupedTurn["customTools"] = [];
+	const pinnedTools: GroupedTurn["pinnedTools"] = [];
 	const specials: Record<string, unknown>[] = [];
 	let current: ToolGroupEntry[] | undefined;
 	let currentFirstToolId: string | undefined;
@@ -123,7 +136,15 @@ export function buildGroupedTurn(
 	for (const m of msgs) {
 		const role = m.role as string | undefined;
 		if (role !== "assistant") {
-			// bashExecution / branchSummary / custom / unknown roles
+			// Keep lifecycle events (process alerts/watches, orchestration notices)
+			// inline inside the active Trail instead of splitting it apart.
+			if (options?.isInlineEvent?.(m)) {
+				flushProseToTrail();
+				if (current === undefined) current = [];
+				current.push({ kind: "event", message: m });
+				continue;
+			}
+			// bashExecution / branchSummary / unknown roles
 			pushSegment();
 			specials.push(m);
 			items.push({ kind: "special", message: m });
@@ -153,7 +174,7 @@ export function buildGroupedTurn(
 				flushProseToTrail();
 
 				if (isCustomTool(toolName)) {
-					pushSegment();
+					const placement = options?.getToolPlacement?.(toolName) ?? "break";
 					const ct: CustomToolCall = {
 						name: toolName,
 						id,
@@ -161,8 +182,18 @@ export function buildGroupedTurn(
 						result: id ? getResult(id) : undefined,
 						msgId: String(m.id ?? ""),
 					};
-					customTools.push(ct);
-					items.push({ kind: "customTool", customTool: ct });
+					if (placement === "inline" || placement === "pin") {
+						if (current === undefined) current = [];
+						if (!currentFirstToolId && id) currentFirstToolId = id;
+						current.push({ kind: "card", customTool: ct });
+						if (placement === "pin") {
+							pinnedTools.push(ct);
+						}
+					} else {
+						pushSegment();
+						customTools.push(ct);
+						items.push({ kind: "customTool", customTool: ct });
+					}
 				} else {
 					if (current === undefined) current = [];
 					if (!currentFirstToolId && id) currentFirstToolId = id;
@@ -192,7 +223,7 @@ export function buildGroupedTurn(
 	const finalParts = prose;
 	pushSegment();
 
-	return { items, segments, customTools, specials, finalParts };
+	return { items, segments, customTools, pinnedTools, specials, finalParts };
 }
 
 /* ── Tool presentation helpers (openkot-style friendly names/icons) ────── */
@@ -1215,12 +1246,86 @@ function ConsecutiveToolGroup({
 	);
 }
 
+function extractEventText(msg: Record<string, unknown>): string {
+	const c = msg.content;
+	if (typeof c === "string") return c;
+	if (Array.isArray(c)) {
+		return c
+			.map((p) => {
+				if (typeof p === "string") return p;
+				const rec = p as { text?: unknown };
+				return typeof rec.text === "string" ? rec.text : "";
+			})
+			.filter(Boolean)
+			.join("\n");
+	}
+	return "";
+}
+
+function TrailEventRow({ message }: { message: Record<string, unknown> }) {
+	const [open, setOpen] = useState(false);
+	const customType = String(message.customType ?? "event");
+	const rawText = extractEventText(message).trim();
+	const firstLine = rawText.split(/\r?\n/)[0] ?? customType;
+	const details = (message.details ?? {}) as Record<string, unknown>;
+	const isError =
+		details.reason === "failure" ||
+		(typeof details.exitCode === "number" && details.exitCode !== 0);
+	const pill =
+		customType === "process_watch"
+			? "watch"
+			: customType === "process_alert"
+				? typeof details.exitCode === "number"
+					? `exit ${details.exitCode}`
+					: String(details.reason ?? "process")
+				: customType === "orchestration-notify"
+					? "worker"
+					: "event";
+	const hasBody = rawText.includes("\n") || rawText.length > 90;
+
+	return (
+		<div className={`trail-event${isError ? " is-error" : ""}`}>
+			<div
+				className={`trail-event-row${hasBody ? " clickable" : ""}`}
+				onClick={hasBody ? () => setOpen((o) => !o) : undefined}
+				role={hasBody ? "button" : undefined}
+				tabIndex={hasBody ? 0 : undefined}
+				onKeyDown={
+					hasBody
+						? (e) => {
+								if (e.key === "Enter" || e.key === " ") {
+									e.preventDefault();
+									setOpen((o) => !o);
+								}
+							}
+						: undefined
+				}
+			>
+				<span className="trail-event-dot" aria-hidden="true" />
+				<span className="trail-event-summary" title={firstLine}>
+					{firstLine}
+				</span>
+				<span className={`trail-event-pill${isError ? " is-error" : ""}`}>
+					{pill}
+				</span>
+			</div>
+			{open && rawText && (
+				<pre className="trail-event-detail">{rawText}</pre>
+			)}
+		</div>
+	);
+}
+
 export const ToolGroupCard = memo(function ToolGroupCard({
 	entries,
 	isStreaming = false,
+	renderInlineCard,
+	renderInlineEvent,
 }: {
 	entries: ToolGroupEntry[];
 	isStreaming?: boolean;
+	renderInlineCard?: (ct: CustomToolCall) => React.ReactNode;
+	renderInlineEvent?: (msg: Record<string, unknown>) => React.ReactNode;
 }) {
 	const { t } = useI18n();
 	const hasJustifications = entries.some((e) => e.kind === "justification");
@@ -1369,6 +1474,22 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 		}
 		if (entry.kind === "thinking") {
 			return <TrailThinkingRow key={`think-${idx}`} text={entry.text} />;
+		}
+		if (entry.kind === "card") {
+			return (
+				<div key={`card-${idx}-${entry.customTool.id}`} className="trail-inline-card">
+					{renderInlineCard ? renderInlineCard(entry.customTool) : null}
+				</div>
+			);
+		}
+		if (entry.kind === "event") {
+			return (
+				<div key={`event-${idx}-${String(entry.message.id ?? "")}`}>
+					{renderInlineEvent
+						? renderInlineEvent(entry.message)
+						: <TrailEventRow message={entry.message} />}
+				</div>
+			);
 		}
 		return (
 			<div key={`fullprose-${idx}`} className="trail-full-prose">

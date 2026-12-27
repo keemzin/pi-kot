@@ -12755,10 +12755,319 @@ strong {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -12px;
-  height: 12px;
+  bottom: -10px;
+  height: 10px;
   pointer-events: none;
   background: linear-gradient(to bottom, var(--bg-solid), transparent);
+}
+
+/* ═══ Unified Trail Milestones & Lifecycle Events ═══ */
+.trail-inline-card {
+  margin: 4px 0;
+}
+
+.trail-milestone {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trail-milestone-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  transition: background-color 140ms var(--ease);
+}
+
+.trail-milestone-row.clickable,
+.trail-milestone-row[role="button"] {
+  cursor: pointer;
+}
+
+.trail-milestone-row:hover {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.trail-milestone-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.trail-milestone-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.trail-milestone-path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.trail-milestone-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.trail-milestone-link:hover {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-primary);
+}
+
+.trail-milestone-chevron {
+  display: inline-flex;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.trail-milestone-detail {
+  margin-left: 26px;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--text-primary) 3.5%, transparent);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-style: italic;
+}
+
+.plan-status-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.35;
+}
+
+.plan-status-pill.is-pending {
+  background: color-mix(in srgb, var(--warning, #fbbf24) 16%, transparent);
+  color: var(--warning, #d97706);
+}
+
+.plan-status-pill.is-approved {
+  background: color-mix(in srgb, var(--success, #34d399) 16%, transparent);
+  color: var(--success, #16a34a);
+}
+
+.plan-status-pill.is-rejected {
+  background: color-mix(in srgb, var(--error, #f87171) 16%, transparent);
+  color: var(--error, #dc2626);
+}
+
+.plan-status-pill.is-saved {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-secondary);
+}
+
+.plan-submitted-card {
+  border: 1px solid color-mix(in srgb, var(--border-bright) 60%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
+  padding: 12px 16px;
+  margin: 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plan-submitted-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plan-submitted-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.plan-submitted-icon-wrap {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.plan-submitted-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.plan-submitted-path {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-dim);
+}
+
+.plan-submitted-feedback {
+  font-size: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.plan-submitted-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-submitted-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--border-bright) 60%, transparent);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), opacity 140ms var(--ease);
+}
+
+.plan-submitted-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.plan-submitted-btn.is-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+.plan-submitted-btn.is-primary:hover:not(:disabled) {
+  opacity: 0.92;
+  background: var(--accent);
+}
+
+.plan-submitted-btn.is-approve {
+  border-color: transparent;
+  background: #16a34a;
+  color: #fff;
+  font-weight: 600;
+}
+
+.plan-submitted-btn.is-approve:hover:not(:disabled) {
+  opacity: 0.92;
+  background: #16a34a;
+}
+
+.trail-event {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.trail-event-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  transition: background-color 140ms var(--ease);
+}
+
+.trail-event-row.clickable {
+  cursor: pointer;
+}
+
+.trail-event-row.clickable:hover {
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+
+.trail-event-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.trail-event.is-error .trail-event-dot {
+  background: var(--error, #f87171);
+}
+
+.trail-event-summary {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.trail-event-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.trail-event-pill.is-error {
+  background: color-mix(in srgb, var(--error, #f87171) 14%, transparent);
+  color: var(--error, #f87171);
+}
+
+.trail-event-detail {
+  margin: 0 0 2px 22px;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--text-primary) 3.5%, transparent);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
 }
 
 .toast-card-action-btn:hover {

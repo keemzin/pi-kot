@@ -435,3 +435,72 @@ describe("groupChunks", () => {
 	});
 });
 
+describe("unified trail milestones and lifecycle events", () => {
+	it("keeps inline and pinned custom tools inside a single trail segment", () => {
+		const isCustom = (name: string) =>
+			name === "javascript_repl" || name === "submit_plan";
+		const getPlacement = (name: string) =>
+			name === "submit_plan"
+				? ("pin" as const)
+				: name === "javascript_repl"
+					? ("inline" as const)
+					: ("break" as const);
+		const msgs = [
+			{
+				role: "assistant",
+				content: [
+					{ type: "toolCall", id: "c1", name: "read", arguments: {} },
+					{ type: "toolCall", id: "c2", name: "javascript_repl", arguments: { code: "1+1" } },
+					{ type: "toolCall", id: "c3", name: "submit_plan", arguments: { filePath: "PLAN.md" } },
+					{ type: "toolCall", id: "c4", name: "edit", arguments: {} },
+				],
+			},
+		];
+		const turn = buildGroupedTurn(msgs, () => undefined, isCustom, {
+			getToolPlacement: getPlacement,
+		});
+		expect(turn.segments).toHaveLength(1);
+		expect(turn.customTools).toHaveLength(0);
+		expect(turn.pinnedTools).toHaveLength(1);
+		expect(turn.pinnedTools[0]!.name).toBe("submit_plan");
+		expect(turn.segments[0]!.entries.map((e) => e.kind)).toEqual([
+			"tool",
+			"card",
+			"card",
+			"tool",
+		]);
+	});
+
+	it("keeps lifecycle custom messages inside the active trail instead of splitting", () => {
+		const msgs = [
+			{
+				role: "assistant",
+				content: [
+					{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "npm dev" } },
+				],
+			},
+			{
+				role: "custom",
+				customType: "process_watch",
+				content: "Server ready on :5173",
+			},
+			{
+				role: "assistant",
+				content: [
+					{ type: "toolCall", id: "c2", name: "read", arguments: {} },
+				],
+			},
+		];
+		const turn = buildGroupedTurn(msgs, () => undefined, () => false, {
+			isInlineEvent: (m) => m.role === "custom" && m.customType === "process_watch",
+		});
+		expect(turn.segments).toHaveLength(1);
+		expect(turn.specials).toHaveLength(0);
+		expect(turn.segments[0]!.entries.map((e) => e.kind)).toEqual([
+			"tool",
+			"event",
+			"tool",
+		]);
+	});
+});
+

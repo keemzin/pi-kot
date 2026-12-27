@@ -53,20 +53,35 @@ import { ChatInlineInteraction } from "./ChatInlineInteraction";
 import { CustomMessageCard } from "./OrchestrationNotifyCard";
 
 // Register custom tool renderers
-toolRegistry.register("javascript_repl", ({ part }) => (
-	<ReplSandbox
-		code={(part.args?.code as string) ?? ""}
-		title={(part.args?.title as string) ?? ""}
-		serverOutput={
-			part.state !== "input-available" && part.state !== "running"
-				? (part.output ?? "")
-				: undefined
-		}
-		isRunning={part.state === "running"}
-		isError={part.state === "error"}
-	/>
-));
-toolRegistry.register("submit_plan", PlanSubmittedCard);
+toolRegistry.register(
+	"javascript_repl",
+	({ part }) => (
+		<ReplSandbox
+			code={(part.args?.code as string) ?? ""}
+			title={(part.args?.title as string) ?? ""}
+			serverOutput={
+				part.state !== "input-available" && part.state !== "running"
+					? (part.output ?? "")
+					: undefined
+			}
+			isRunning={part.state === "running"}
+			isError={part.state === "error"}
+		/>
+	),
+	{ placement: "inline" },
+);
+toolRegistry.register("submit_plan", PlanSubmittedCard, { placement: "pin" });
+
+const INLINE_LIFECYCLE_TYPES = new Set([
+	"process_alert",
+	"process_watch",
+	"orchestration-notify",
+]);
+
+function isInlineLifecycleEvent(msg: Record<string, unknown>): boolean {
+	if (msg.role !== "custom") return false;
+	return typeof msg.customType === "string" && INLINE_LIFECYCLE_TYPES.has(msg.customType);
+}
 import { useLayoutStore } from "../stores/layout-store";
 import { useSessionStore, EMPTY_COMPACTIONS } from "../stores/session-store";
 import { usePreferencesStore } from "../stores/preferences-store";
@@ -2102,6 +2117,40 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			// pending scroll, stranding the viewport mid-document on the trails.
 			const trailIsStreaming = isLive && isStreaming;
 
+			const buildToolCallPart = (
+				ct: GroupedTurn["customTools"][number],
+			): ToolCallPart => ({
+				type: "tool-call",
+				toolName: ct.name,
+				toolCallId: ct.id,
+				args: ct.args,
+				state: ct.result
+					? ct.result.isError === true
+						? "error"
+						: "success"
+					: "running",
+				output: ct.result ? extractContentText(ct.result.content) : undefined,
+				errorText:
+					ct.result && ct.result.isError === true
+						? extractContentText(ct.result.content) || "Tool returned error"
+						: undefined,
+				details: ct.result?.details,
+			});
+
+			const renderInlineTrailCard = (
+				ct: GroupedTurn["customTools"][number],
+			): React.ReactNode => {
+				const CustomRenderer = toolRegistry.get(ct.name);
+				if (!CustomRenderer) return null;
+				return (
+					<CustomRenderer
+						part={buildToolCallPart(ct)}
+						messageId={ct.msgId ?? turnKey}
+						inTrail
+					/>
+				);
+			};
+
 			const pushSegment = (
 				seg: GroupedTurn["segments"][number],
 				idx: number,
@@ -2116,6 +2165,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 							<ToolGroupCard
 								entries={seg.entries}
 								isStreaming={trailIsStreaming}
+								renderInlineCard={renderInlineTrailCard}
 							/>
 						</div>
 					</div>,
@@ -2126,23 +2176,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 				ct: GroupedTurn["customTools"][number],
 			) => {
 				const CustomRenderer = toolRegistry.get(ct.name);
-				const part: ToolCallPart = {
-					type: "tool-call",
-					toolName: ct.name,
-					toolCallId: ct.id,
-					args: ct.args,
-					state: ct.result
-						? ct.result.isError === true
-							? "error"
-							: "success"
-						: "running",
-					output: ct.result ? extractContentText(ct.result.content) : undefined,
-					errorText:
-						ct.result && ct.result.isError === true
-							? extractContentText(ct.result.content) || "Tool returned error"
-							: undefined,
-					details: ct.result?.details,
-				};
+				const part = buildToolCallPart(ct);
 				if (CustomRenderer) {
 					elements.push(
 						<div
@@ -2198,6 +2232,27 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 					);
 					if (el) elements.push(el);
 				}
+			}
+
+			// Pin pending action-required tools (e.g. awaiting plan review) right
+			// below the unbroken Trail so users can act without expanding it.
+			for (const ct of turn.pinnedTools ?? []) {
+				if (ct.result !== undefined) continue;
+				const CustomRenderer = toolRegistry.get(ct.name);
+				if (!CustomRenderer) continue;
+				elements.push(
+					<div
+						key={`pinned-${turnKey}-${ct.id}`}
+						className="message-row assistant"
+					>
+						<div className="message-bubble assistant">
+							<CustomRenderer
+								part={buildToolCallPart(ct)}
+								messageId={ct.msgId ?? turnKey}
+							/>
+						</div>
+					</div>,
+				);
 			}
 
 			// Final answer text after the last tool call
@@ -2298,6 +2353,10 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 						currentAssistants,
 						getToolResult,
 						isCustomTool,
+						{
+							getToolPlacement: (name) => toolRegistry.getPlacement(name),
+							isInlineEvent: isInlineLifecycleEvent,
+						},
 					);
 					// Only cache completed turns (those whose last message has a
 					// stable id). Streaming messages have no id yet.
@@ -2515,7 +2574,10 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 				if (currentUser !== undefined) {
 					currentAssistants.push(msg);
 				} else if (groupedToolDisplay) {
-					const turn = buildGroupedTurn([msg], getToolResult, isCustomTool);
+					const turn = buildGroupedTurn([msg], getToolResult, isCustomTool, {
+						getToolPlacement: (name) => toolRegistry.getPlacement(name),
+						isInlineEvent: isInlineLifecycleEvent,
+					});
 					out.push(...renderGroupedTurn(turn, `orphan-${idx}`, false));
 				} else {
 					out.push(...renderAssistantParts([msg]));
