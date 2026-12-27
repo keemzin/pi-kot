@@ -1641,7 +1641,12 @@ export async function toggleSdkPackage(
 
 export interface SessionExtensionInfo {
   activeExtensions: Array<{ path: string; displayPath: string }>;
-  commands: Array<{ name: string; invocationName: string; description: string }>;
+  commands: Array<{
+    name: string;
+    invocationName: string;
+    description: string;
+    source?: "extension" | "skill" | "prompt";
+  }>;
   registeredTools: Array<{ name: string; description: string }>;
   eventHandlers: string[];
 }

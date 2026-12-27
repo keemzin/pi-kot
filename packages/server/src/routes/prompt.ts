@@ -174,8 +174,15 @@ export const promptRoutes: FastifyPluginAsync = async (fastify) => {
       if (streamingBehavior !== undefined) opts.streamingBehavior = streamingBehavior;
       if (images !== undefined && images.length > 0) opts.images = images;
 
-      // Auto-name from the first prompt if no name is set yet
-      autoNameSession(req.params.id, text);
+      const isSlashCommand = text.trimStart().startsWith("/");
+      if (isSlashCommand) {
+        // Let the SDK handle extension commands, /skill:name, and prompt
+        // templates natively via RPC input dispatch.
+        opts.source = "rpc";
+      } else {
+        // Skip LLM auto-titling for slash commands.
+        autoNameSession(req.params.id, text);
+      }
 
       // Synthesize a failure event if prompt() rejects without emitting agent_end.
       const synthesizeFailureEvent = (err: unknown): void => {

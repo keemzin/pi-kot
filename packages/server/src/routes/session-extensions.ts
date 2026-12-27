@@ -51,6 +51,7 @@ export const sessionExtensionRoutes: FastifyPluginAsync = async (fastify) => {
                     name: { type: "string" },
                     invocationName: { type: "string" },
                     description: { type: "string" },
+                    source: { type: "string", enum: ["extension", "skill", "prompt"] },
                   },
                 },
               },
@@ -100,12 +101,59 @@ export const sessionExtensionRoutes: FastifyPluginAsync = async (fastify) => {
         displayPath: friendlyExtensionName(p),
       }));
 
-      // Registered commands
-      const commands = runner.getRegisteredCommands().map((cmd) => ({
-        name: cmd.name,
-        invocationName: cmd.invocationName,
-        description: cmd.description ?? "",
-      }));
+      // Unified slash command catalog matching Pi's native invocation identity:
+      // extension (1) > skill (2) > prompt (3), deduplicated by invocationName.
+      const seenInvocations = new Set<string>();
+      const commands: Array<{
+        name: string;
+        invocationName: string;
+        description: string;
+        source: "extension" | "skill" | "prompt";
+      }> = [];
+
+      for (const cmd of runner.getRegisteredCommands()) {
+        if (seenInvocations.has(cmd.invocationName)) continue;
+        seenInvocations.add(cmd.invocationName);
+        commands.push({
+          name: cmd.name,
+          invocationName: cmd.invocationName,
+          description: cmd.description ?? "",
+          source: "extension",
+        });
+      }
+
+      try {
+        const { skills } = live.session.resourceLoader.getSkills();
+        for (const skill of skills) {
+          const invocationName = `skill:${skill.name}`;
+          if (seenInvocations.has(invocationName)) continue;
+          seenInvocations.add(invocationName);
+          commands.push({
+            name: skill.name,
+            invocationName,
+            description: skill.description ?? "",
+            source: "skill",
+          });
+        }
+      } catch {
+        // resource loader unavailable
+      }
+
+      try {
+        const { prompts } = live.session.resourceLoader.getPrompts();
+        for (const prompt of prompts) {
+          if (seenInvocations.has(prompt.name)) continue;
+          seenInvocations.add(prompt.name);
+          commands.push({
+            name: prompt.name,
+            invocationName: prompt.name,
+            description: prompt.description ?? "",
+            source: "prompt",
+          });
+        }
+      } catch {
+        // resource loader unavailable
+      }
 
       // Registered tools
       const registeredTools = runner.getAllRegisteredTools().map((t) => ({

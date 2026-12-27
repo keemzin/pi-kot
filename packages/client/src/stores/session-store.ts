@@ -139,6 +139,7 @@ interface SessionActions {
 	loadCompactions: (sessionId: string) => Promise<void>;
 	compactAndReload: (
 		sessionId: string,
+		customInstructions?: string,
 	) => Promise<{ summary: string; tokensBefore: number }>;
 	reloadMessages: (sessionId: string) => Promise<void>;
 	clearError: () => void;
@@ -963,23 +964,28 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 		const { activeSessionId } = get();
 		if (activeSessionId === undefined) return;
 
-		const optimisticContent: Record<string, unknown>[] = [
-			{ type: "text", text },
-		];
-		if (images !== undefined && images.length > 0) {
-			for (const img of images) {
-				optimisticContent.push({
-					type: "image",
-					mimeType: img.mimeType,
-					data: `data:${img.mimeType};base64,${img.data}`,
-					__blobUrl: true,
-				});
+		// Skip optimistic user bubble for slash commands: extension commands execute
+		// silently (no user turn), and /skill or prompt templates emit their real
+		// message_start event immediately via SSE.
+		if (!text.trimStart().startsWith("/")) {
+			const optimisticContent: Record<string, unknown>[] = [
+				{ type: "text", text },
+			];
+			if (images !== undefined && images.length > 0) {
+				for (const img of images) {
+					optimisticContent.push({
+						type: "image",
+						mimeType: img.mimeType,
+						data: `data:${img.mimeType};base64,${img.data}`,
+						__blobUrl: true,
+					});
+				}
 			}
-		}
 
-		set((s) => ({
-			messages: [...s.messages, { role: "user", content: optimisticContent }],
-		}));
+			set((s) => ({
+				messages: [...s.messages, { role: "user", content: optimisticContent }],
+			}));
+		}
 
 		try {
 			await sendPrompt(activeSessionId, text, undefined, images);
@@ -1207,8 +1213,8 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 		}
 	},
 
-	compactAndReload: async (sessionId: string) => {
-		const result = await compactSession(sessionId);
+	compactAndReload: async (sessionId: string, customInstructions?: string) => {
+		const result = await compactSession(sessionId, customInstructions);
 		await get().loadCompactions(sessionId);
 		await get().reloadMessages(sessionId);
 		return result;

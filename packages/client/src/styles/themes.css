@@ -5951,15 +5951,54 @@ strong {
 	border-radius: var(--radius-md);
 	overflow: hidden;
 	z-index: 100;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.ti-slash-filters {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--border);
+	background: var(--surface-1, transparent);
+	flex-wrap: wrap;
+}
+
+.ti-slash-filter-chip {
+	border: 1px solid var(--border);
+	background: transparent;
+	color: var(--text-dim);
+	border-radius: 999px;
+	padding: 2px 8px;
+	font-size: 10px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background var(--duration) var(--ease), color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+
+.ti-slash-filter-chip:hover {
+	background: var(--surface-2);
+	color: var(--text-primary);
+}
+
+.ti-slash-filter-chip.is-active {
+	background: var(--accent-subtle);
+	color: var(--accent-text);
+	border-color: var(--accent);
+}
+
+.ti-slash-list {
+	max-height: min(44vh, 280px);
+	overflow-y: auto;
 }
 
 .ti-slash-item {
 	display: flex;
 	flex-direction: column;
-	align-items: flex-start;
+	align-items: stretch;
 	gap: 2px;
 	width: 100%;
-	padding: 8px 12px;
+	padding: 7px 12px;
 	border: none;
 	background: transparent;
 	color: var(--text-primary);
@@ -5969,7 +6008,8 @@ strong {
 	transition: background var(--duration) var(--ease);
 }
 
-.ti-slash-item:hover {
+.ti-slash-item:hover,
+.ti-slash-item.is-selected {
 	background: var(--surface-2);
 }
 
@@ -5978,15 +6018,62 @@ strong {
 	cursor: default;
 }
 
+.ti-slash-item-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-width: 0;
+}
+
 .ti-slash-name {
 	font-weight: 600;
 	font-family: var(--font-mono);
 	color: var(--accent);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ti-slash-badge {
+	font-size: 9px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.3px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	color: var(--text-dim);
+	flex-shrink: 0;
+}
+
+.ti-slash-badge[data-source="system"] {
+	color: var(--accent-text);
+	background: var(--accent-subtle);
+	border-color: transparent;
+}
+
+.ti-slash-badge[data-source="skill"] {
+	color: var(--success, var(--accent-text));
 }
 
 .ti-slash-desc {
 	font-size: 11px;
 	color: var(--text-dim);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ti-slash-footer {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 5px 12px;
+	border-top: 1px solid var(--border);
+	font-size: 10px;
+	color: var(--text-dim);
+	font-family: var(--font-mono);
 }
 
 /* ── Steer / Queued messages ──────────────────────────── */

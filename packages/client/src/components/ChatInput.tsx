@@ -14,6 +14,13 @@ import { getSessionModel, setSessionThinking } from "../lib/api-client";
 import { useSelectionBridge } from "../stores/selection-bridge";
 import { useLayoutStore } from "../stores/layout-store";
 import { parseRefChips, type RefChip } from "../lib/ref-chips";
+import {
+  applySlashInsertion,
+  filterSlashCommands,
+  getSlashQuery,
+  type SlashCommandEntry,
+  type SlashCommandSource,
+} from "../lib/slash-commands";
 import { useI18n } from "../hooks/useI18n";
 
 interface Props {
@@ -28,14 +35,18 @@ interface Props {
 /**
  * Slash command descriptor for the chat input.
  */
-interface SlashCommand {
-  name: string;
-  description: string;
-  /** args = everything the user typed after the command name (may be empty string). */
-  handler: (sessionId: string, args: string) => Promise<void>;
-  /** Whether this is an extension command that needs the invokeExtensionCommand API */
-  isExtension?: boolean;
+interface SlashCommand extends SlashCommandEntry {
+  /** Local handler for system commands. Extension, skill, and prompt commands
+   *  dispatch natively through `session.prompt(text, { source: "rpc" })`. */
+  handler?: (sessionId: string, args: string) => Promise<void>;
 }
+
+const SLASH_SOURCE_LABELS: Record<SlashCommandSource, string> = {
+  system: "System",
+  extension: "Extension",
+  skill: "Skill",
+  prompt: "Prompt",
+};
 
 export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onModelSelect, onModelError }: Props) {
   const { t } = useI18n();
@@ -54,6 +65,10 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
   const abort = useSessionStore((s) => s.abort);
   const reloadMessages = useSessionStore((s) => s.reloadMessages);
   const [slashSuggestions, setSlashSuggestions] = useState<SlashCommand[]>([]);
+  const [slashSelectedIdx, setSlashSelectedIdx] = useState(0);
+  const [slashSourceFilter, setSlashSourceFilter] = useState<SlashCommandSource | "all">("all");
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const slashListRef = useRef<HTMLDivElement>(null);
   const [extensionCommands, setExtensionCommands] = useState<SlashCommand[]>([]);
   const [compacting, setCompacting] = useState(false);
   const [thinkingLevel, setThinkingLevel] = useState<string | undefined>(undefined);
@@ -148,23 +163,27 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
 
   const toolsRevision = useSessionStore((s) => s.toolsRevisionBySession[sessionId] ?? 0);
 
-  // Fetch extension commands from the session's ExtensionRunner
+  // Fetch unified command catalog (extensions, skills, prompt templates) from session
   useEffect(() => {
     if (!sessionId) return;
     let cancelled = false;
     fetchSessionExtensions(sessionId)
       .then((info) => {
         if (cancelled) return;
-        const cmds: SlashCommand[] = info.commands.map((cmd) => ({
-          name: "/" + cmd.invocationName,
-          description: cmd.description || "Extension command",
-          handler: async (sid: string, args: string) => {
-            const { invokeExtensionCommand } = await import("../lib/api-client");
-            // Forward the typed args (e.g. "/vision config provider openai" → args = "config provider openai")
-            await invokeExtensionCommand(sid, cmd.invocationName, args || undefined);
-          },
-          isExtension: true,
-        }));
+        const cmds: SlashCommand[] = info.commands.map((cmd) => {
+          const source: SlashCommandSource = cmd.source ?? "extension";
+          return {
+            name: "/" + cmd.invocationName,
+            description:
+              cmd.description ||
+              (source === "skill"
+                ? "Skill"
+                : source === "prompt"
+                  ? "Prompt template"
+                  : "Extension command"),
+            source,
+          };
+        });
         setExtensionCommands(cmds);
       })
       .catch(() => {
@@ -194,6 +213,7 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     {
       name: "/plan",
       description: "Toggle Plan Mode on or off",
+      source: "system",
       handler: async (sid: string, _args: string) => {
         const currentActive = usePlanReviewStore.getState().planModeActive;
         const nextActive = !currentActive;
@@ -208,55 +228,71 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     },
     {
       name: "/compact",
-      description: "Manually compact the session context",
-      handler: async (sid: string, _args: string) => {
+      description: "Compact session context (optional instructions after space)",
+      source: "system",
+      handler: async (sid: string, args: string) => {
         try {
-          await useSessionStore.getState().compactAndReload(sid);
+          const instructions = args.trim().length > 0 ? args.trim() : undefined;
+          await useSessionStore.getState().compactAndReload(sid, instructions);
         } catch (err: unknown) {
-          const msg =
-            err instanceof Error ? err.message : String(err);
+          const msg = err instanceof Error ? err.message : String(err);
           if (msg.includes("nothing_to_compact")) {
             setCompactMessage("Nothing to compact");
             return;
           }
-          throw err;
-        }
-      },
-    },
-    {
-      name: "/compact with summary",
-      description: "Compact and keep focus on specific areas",
-      handler: async (sid: string, _args: string) => {
-        try {
-          await useSessionStore.getState().compactAndReload(sid);
-        } catch (err: unknown) {
-          const msg =
-            err instanceof Error ? err.message : String(err);
-          if (msg.includes("nothing_to_compact")) {
-            setCompactMessage("Nothing to compact");
-            return;
-          }
-          throw err;
+          setCompactMessage(`Compact failed: ${msg}`);
         }
       },
     },
     {
       name: "/reload",
       description: "Reload agent config and rebuild session tools",
+      source: "system",
       handler: async (_sid: string, _args: string) => {
         const { reloadAgent } = await import("../lib/api-client");
         await reloadAgent();
+        setCompactMessage("Reloaded config & tools");
       },
     },
     {
       name: "/abort",
       description: "Abort the current streaming response",
+      source: "system",
       handler: async (_sid: string, _args: string) => {
         useSessionStore.getState().abort();
       },
     },
   ];
-  const allSlashCommands = [...builtinCommands, ...extensionCommands];
+  const allSlashCommands: SlashCommand[] = [...builtinCommands, ...extensionCommands];
+
+  // Re-compute visible slash suggestions when source filter or command list changes.
+  const refreshSlashSuggestions = useCallback(
+    (text: string, filter: SlashCommandSource | "all" = slashSourceFilter) => {
+      const q = getSlashQuery(text);
+      if (q === undefined) {
+        setSlashSuggestions([]);
+        setSlashSelectedIdx(0);
+        return;
+      }
+      const next = filterSlashCommands(allSlashCommands, q, filter);
+      setSlashSuggestions(next);
+      setSlashSelectedIdx(0);
+    },
+    [allSlashCommands, slashSourceFilter],
+  );
+
+  // Scroll highlighted slash command item into view on keyboard navigation.
+  useEffect(() => {
+    if (slashSuggestions.length === 0) return;
+    const container = slashListRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>('[aria-selected="true"]');
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [slashSelectedIdx, slashSuggestions.length]);
+
+  const availableSlashSources = (["system", "extension", "skill", "prompt"] as SlashCommandSource[]).filter(
+    (src) => allSlashCommands.some((c) => c.source === src),
+  );
 
   // ── Image attachments (prepare-on-attach cards) ──
   interface DraftImage {
@@ -720,26 +756,29 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     const text = el.value.trim();
     if (text.length === 0 && images.length === 0) return;
 
-    // Check if the input is a slash command (allow /abort even while streaming)
+    // Check if the input matches a local system command (allow /abort even while streaming).
+    // Extension commands, /skill:name, and prompt templates fall through to sendPrompt(),
+    // where the server passes source: "rpc" so the Pi SDK executes/expands them natively.
     if (text.startsWith("/") && (!isStreaming || text.toLowerCase() === "/abort")) {
-      // Split typed text into command-name token + trailing args.
-      // e.g. "/vision config provider openai" → name="/vision", args="config provider openai"
-      // Also support multi-word builtin names like "/compact with summary".
       const trimmedLower = text.trim().toLowerCase();
-      // Find the longest registered command name that is a prefix of the typed text
-      // (prefer longer matches so "/compact with summary" wins over "/compact").
-      const matched = allSlashCommands
+      const matchedSystem = builtinCommands
         .filter((cmd) => trimmedLower === cmd.name.toLowerCase() || trimmedLower.startsWith(cmd.name.toLowerCase() + " "))
         .sort((a, b) => b.name.length - a.name.length)[0];
-      if (matched) {
-        const args = text.trim().slice(matched.name.length).trim();
+      if (matchedSystem?.handler) {
+        const args = text.trim().slice(matchedSystem.name.length).trim();
         el.value = "";
         el.style.height = "auto";
         setSlashSuggestions([]);
+        setSlashDismissed(false);
         setImages([]);
         acClose();
         syncChips();
-        await matched.handler(sessionId, args);
+        setCompacting(true);
+        try {
+          await matchedSystem.handler(sessionId, args);
+        } finally {
+          setCompacting(false);
+        }
         return;
       }
     }
@@ -863,8 +902,62 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     }
   }, [isStreaming, images, sendFollowUp, sendSteer, abort, cancelHold]);
 
+  const insertSlashCommand = useCallback((cmd: SlashCommand) => {
+    const el = textareaRef.current;
+    if (el === null) return;
+    const nextValue = applySlashInsertion(el.value, cmd.name);
+    el.value = nextValue;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    el.focus();
+    const caret = cmd.name.length + 1;
+    el.setSelectionRange(caret, caret);
+    setSlashSuggestions([]);
+    setSlashDismissed(false);
+    setSlashSelectedIdx(0);
+    acClose();
+    syncChips();
+  }, [syncChips]);
+
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
+    const pickerOpen = !slashDismissed && slashSuggestions.length > 0;
+    if (pickerOpen) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSlashSelectedIdx((idx) => (idx + 1) % slashSuggestions.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSlashSelectedIdx((idx) => (idx - 1 + slashSuggestions.length) % slashSuggestions.length);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlashDismissed(true);
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const chosen = slashSuggestions[slashSelectedIdx];
+        if (chosen) insertSlashCommand(chosen);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        const currentText = (textareaRef.current?.value ?? "").trim().toLowerCase();
+        const chosen = slashSuggestions[slashSelectedIdx];
+        const isExactMatch = chosen && currentText === chosen.name.toLowerCase();
+        if (chosen && !isExactMatch) {
+          e.preventDefault();
+          insertSlashCommand(chosen);
+          return;
+        }
+      }
+    }
+
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSubmit(e);
     }
@@ -878,19 +971,9 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
 
     const text = el.value;
 
-    // ── Detect slash commands ──
-    if (text.startsWith("/")) {
-      // Show suggestions for any registered command whose name starts with the
-      // first token the user has typed (i.e. cmd.name starts with the first word).
-      // This keeps the dropdown visible even after the user types args.
-      const firstToken = text.trim().toLowerCase().split(/\s+/)[0] ?? "";
-      const matched = allSlashCommands.filter((cmd) =>
-        cmd.name.toLowerCase().startsWith(firstToken),
-      );
-      setSlashSuggestions(matched);
-    } else {
-      setSlashSuggestions([]);
-    }
+    // ── Detect slash commands (closes automatically once whitespace appears) ──
+    setSlashDismissed(false);
+    refreshSlashSuggestions(text);
 
     // ── Detect @-autocomplete token ──
     const caret = el.selectionStart;
@@ -901,33 +984,13 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
       acClose();
     }
     syncChips();
-  }, [extensionCommands, allSlashCommands, isStreaming, syncChips]);
+  }, [refreshSlashSuggestions, isStreaming, syncChips]);
 
-  const handleSlashCommand = async (cmd: SlashCommand) => {
+  const handleSelectSlashFilter = (next: SlashCommandSource | "all") => {
+    setSlashSourceFilter(next);
     const el = textareaRef.current;
-    if (el === null) return;
-    // Read args BEFORE clearing the input — the user may have typed
-    // "/vision config" and clicked the suggestion, so args = "config".
-    const typedText = el.value.trim();
-    const typedLower = typedText.toLowerCase();
-    const cmdLower = cmd.name.toLowerCase();
-    const args =
-      typedLower === cmdLower || typedLower.startsWith(`${cmdLower} `)
-        ? typedText.slice(cmd.name.length).trim()
-        : "";
-    el.value = "";
-    el.style.height = "auto";
-    setSlashSuggestions([]);
-    acClose();
-    syncChips();
-    setCompacting(true);
-    try {
-      await cmd.handler(sessionId, args);
-    } catch (err) {
-      console.error("Slash command failed:", err);
-    } finally {
-      setCompacting(false);
-    }
+    if (el !== null) refreshSlashSuggestions(el.value, next);
+    el?.focus();
   };
 
   return (
@@ -955,20 +1018,65 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
           </div>
         )}
         {/* Slash command suggestions */}
-        {slashSuggestions.length > 0 && (
-          <div className="ti-slash-suggestions">
-            {slashSuggestions.map((cmd) => (
-              <button
-                key={cmd.name}
-                type="button"
-                className="ti-slash-item"
-                onClick={() => handleSlashCommand(cmd)}
-                disabled={compacting}
-              >
-                <span className="ti-slash-name">{cmd.name}</span>
-                <span className="ti-slash-desc">{cmd.description}</span>
-              </button>
-            ))}
+        {!slashDismissed && slashSuggestions.length > 0 && (
+          <div className="ti-slash-suggestions" role="listbox" aria-label="Slash commands">
+            {!isMobile && availableSlashSources.length > 1 && (
+              <div className="ti-slash-filters">
+                <button
+                  type="button"
+                  className={`ti-slash-filter-chip${slashSourceFilter === "all" ? " is-active" : ""}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleSelectSlashFilter("all")}
+                >
+                  All
+                </button>
+                {availableSlashSources.map((src) => (
+                  <button
+                    key={src}
+                    type="button"
+                    className={`ti-slash-filter-chip${slashSourceFilter === src ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSelectSlashFilter(src)}
+                  >
+                    {SLASH_SOURCE_LABELS[src]}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="ti-slash-list" ref={slashListRef}>
+              {slashSuggestions.map((cmd, idx) => {
+                const selected = idx === slashSelectedIdx;
+                return (
+                  <button
+                    key={`${cmd.source}:${cmd.name}`}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    className={`ti-slash-item${selected ? " is-selected" : ""}`}
+                    onMouseEnter={() => setSlashSelectedIdx(idx)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => insertSlashCommand(cmd)}
+                    disabled={compacting}
+                  >
+                    <div className="ti-slash-item-top">
+                      <span className="ti-slash-name">{cmd.name}</span>
+                      <span className="ti-slash-badge" data-source={cmd.source}>
+                        {SLASH_SOURCE_LABELS[cmd.source]}
+                      </span>
+                    </div>
+                    <span className="ti-slash-desc">{cmd.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {!isMobile && (
+              <div className="ti-slash-footer">
+                <span>↑↓ Navigate</span>
+                <span>Tab Insert</span>
+                <span>Enter Run</span>
+                <span>Esc Close</span>
+              </div>
+            )}
           </div>
         )}
 
