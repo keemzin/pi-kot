@@ -24,7 +24,8 @@ import {
   listToolOverrides,
   isToolEffective,
 } from "../tool-policy.js";
-import { getStatus as mcpGetStatus, customToolsForProject, ensureProjectLoaded } from "../mcp/manager.js";
+import { buildMcpStatusList, type ToolInfoLike } from "../mcp/status.js";
+import { listSessions } from "../session-store.js";
 import { getProject } from "../workspace-store.js";
 import { discoverExtensionResources } from "../extension-scanner.js";
 
@@ -548,14 +549,33 @@ function friendlySourceName(src: string): string {
         tools: Array<{ name: string; shortName: string; description: string; enabled: boolean; globalEnabled: boolean }>;
       }> = [];
 
+      let projectPath: string | undefined;
       if (projectId !== undefined) {
         const project = await getProject(projectId);
         if (project !== undefined) {
-          await ensureProjectLoaded(project.id, project.path);
+          projectPath = project.path;
         }
       }
 
-      const mcpStatus = mcpGetStatus(projectId !== undefined ? { projectId } : undefined);
+      const liveToolMap = new Map<string, ToolInfoLike>();
+      for (const live of listSessions(projectId)) {
+        try {
+          for (const t of live.session.getAllTools()) {
+            if (t.name.startsWith("mcp__") && !liveToolMap.has(t.name)) {
+              liveToolMap.set(t.name, { name: t.name, description: t.description });
+            }
+          }
+        } catch {
+          // ignore disposed/busy session
+        }
+      }
+
+      const { status: mcpStatus } = buildMcpStatusList({
+        projectId,
+        projectPath,
+        sessionTools: Array.from(liveToolMap.values()),
+        hasLiveSession: listSessions(projectId).length > 0,
+      });
       for (const srv of mcpStatus) {
         const tools = srv.tools.map((t) => ({
           name: t.name,

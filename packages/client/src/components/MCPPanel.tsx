@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useMcpStore } from "../stores/mcp-store";
 import { listTools, setToolEnabled, listToolOverrides, clearToolProjectOverride, fetchProjects } from "../lib/api-client";
-import type { McpServerConfig, McpServerStatus, ToolOverridesResponse } from "../lib/api-client/types";
+import type { McpExposure, McpServerConfig, McpServerStatus, ToolOverridesResponse } from "../lib/api-client/types";
+
+const EXPOSURE_OPTIONS: Array<{ value: McpExposure; label: string; hint: string }> = [
+  { value: "codemode", label: "Codemode", hint: "Lowest context — model runs JS scripts to search & call tools" },
+  { value: "deferred", label: "Deferred", hint: "Low context — loaded on demand via tool_search" },
+  { value: "direct", label: "Direct", hint: "Always declared to model — highest token cost" },
+  { value: "hidden", label: "Hidden", hint: "Registered internally, unreachable by model" },
+];
 import { SlidePanel } from "./SlidePanel";
 import { useI18n } from "../hooks/useI18n";
 
@@ -43,6 +50,12 @@ export function MCPPanel({ onClose }: { onClose: () => void }) {
     const prev = globalServers[name];
     if (prev === undefined) return;
     await upsertServer(name, { ...prev, enabled: next });
+  };
+
+  const handleChangeExposure = async (name: string, next: McpExposure) => {
+    const prev = globalServers[name];
+    if (prev === undefined) return;
+    await upsertServer(name, { ...prev, exposure: next });
   };
 
   const handleEdit = (name: string) => {
@@ -146,6 +159,7 @@ export function MCPPanel({ onClose }: { onClose: () => void }) {
                           status={st}
                           probeLoading={probeLoading === name}
                           onToggle={(next) => handleToggleServer(name, next)}
+                          onChangeExposure={(next) => handleChangeExposure(name, next)}
                           onEdit={() => handleEdit(name)}
                           onProbe={() => handleProbe(name)}
                           onDelete={() => deleteServer(name)}
@@ -182,6 +196,7 @@ function McpServerRow({
   status,
   probeLoading,
   onToggle,
+  onChangeExposure,
   onEdit,
   onProbe,
   onDelete,
@@ -192,6 +207,7 @@ function McpServerRow({
   status: McpServerStatus | undefined;
   probeLoading: boolean;
   onToggle?: (enabled: boolean) => Promise<void>;
+  onChangeExposure?: (exposure: McpExposure) => Promise<void>;
   onEdit?: () => void;
   onProbe: () => Promise<void>;
   onDelete: () => void;
@@ -206,6 +222,7 @@ function McpServerRow({
   const [overridesData, setOverridesData] = useState<ToolOverridesResponse | null>(null);
 
   const serverEnabled = config?.enabled !== false;
+  const effectiveExposure: McpExposure = config?.exposure ?? status?.exposure ?? "codemode";
   const effectiveState = serverEnabled ? (status?.state ?? "idle") : "disabled";
 
   const stateColor =
@@ -314,6 +331,20 @@ function McpServerRow({
           </span>
         )}
         <span className="mcp-server-badge" data-kind={kindLabel}>{kindLabel}</span>
+        <span
+          className="mcp-server-badge"
+          title={EXPOSURE_OPTIONS.find((o) => o.value === effectiveExposure)?.hint}
+          style={{
+            color:
+              effectiveExposure === "direct"
+                ? "var(--warning)"
+                : effectiveExposure === "hidden"
+                  ? "var(--text-dim)"
+                  : "var(--accent)",
+          }}
+        >
+          {effectiveExposure}
+        </span>
         {status !== undefined && (
           <span className="mcp-server-tools">{status.toolCount} {t("settings.mcp.tools")}</span>
         )}
@@ -325,7 +356,31 @@ function McpServerRow({
             <span style={{ color: stateColor, fontWeight: 600 }}>{stateLabel}</span>
             {status?.url !== undefined && <span style={{ marginLeft: "8px" }}>{status.url}</span>}
             {status?.command !== undefined && <span style={{ marginLeft: "8px" }}>{status.command} {(status.args ?? []).slice(0, 2).join(" ")}</span>}
+            {(config?.description ?? status?.description) && (
+              <div style={{ marginTop: "3px", color: "var(--text-secondary)" }}>
+                {config?.description ?? status?.description}
+              </div>
+            )}
           </div>
+
+          {onChangeExposure !== undefined && (
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", paddingBottom: "6px", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "11px", color: "var(--text-dim)" }}>Exposure</span>
+              <select
+                className="mcp-form-select"
+                style={{ fontSize: "11px", padding: "2px 6px", width: "auto" }}
+                value={effectiveExposure}
+                onChange={(e) => { void onChangeExposure(e.target.value as McpExposure); }}
+              >
+                {EXPOSURE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+              <span style={{ fontSize: "10px", color: "var(--text-dim)" }}>
+                {EXPOSURE_OPTIONS.find((o) => o.value === effectiveExposure)?.hint}
+              </span>
+            </div>
+          )}
 
           {toolsLoading ? (
             <div style={{ fontSize: "11px", color: "var(--text-dim)", padding: "4px 0" }}>Loading tools...</div>
@@ -418,6 +473,11 @@ function McpServerForm({
   const [name, setName] = useState(initialName ?? "");
   const [kind, setKind] = useState<"remote" | "stdio">(isStdio ? "stdio" : "remote");
   const [enabled, setEnabled] = useState(initialConfig?.enabled !== false);
+  const [exposure, setExposure] = useState<McpExposure>(initialConfig?.exposure ?? "codemode");
+  const [description, setDescription] = useState(initialConfig?.description ?? "");
+  const [timeoutSec, setTimeoutSec] = useState(
+    initialConfig?.timeout !== undefined ? String(initialConfig.timeout) : "",
+  );
   const [url, setUrl] = useState(initialConfig?.url ?? "");
   const [transport, setTransport] = useState(initialConfig?.transport ?? "auto");
   const [command, setCommand] = useState(initialConfig?.command ?? "");
@@ -440,7 +500,18 @@ function McpServerForm({
       return;
     }
 
-    const config: McpServerConfig = { enabled };
+    const config: McpServerConfig = { enabled, exposure };
+    if (description.trim().length > 0) {
+      config.description = description.trim();
+    }
+    if (timeoutSec.trim().length > 0) {
+      const parsed = Number(timeoutSec.trim());
+      if (!Number.isFinite(parsed) || parsed < 1) {
+        setFormError("Timeout must be a positive number of seconds");
+        return;
+      }
+      config.timeout = parsed;
+    }
 
     if (kind === "remote") {
       if (url.trim().length === 0) {
@@ -525,6 +596,42 @@ function McpServerForm({
             {t("settings.mcp.disabledDesc")}
           </span>
         </label>
+      </div>
+      <div className="mcp-form-row">
+        <label className="mcp-form-label">Exposure</label>
+        <select
+          className="mcp-form-select"
+          value={exposure}
+          onChange={(e) => setExposure(e.target.value as McpExposure)}
+        >
+          {EXPOSURE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
+      </div>
+      <div style={{ fontSize: "10px", color: "var(--text-dim)", marginTop: "-4px", marginBottom: "4px" }}>
+        {EXPOSURE_OPTIONS.find((o) => o.value === exposure)?.hint}
+      </div>
+      <div className="mcp-form-row">
+        <label className="mcp-form-label">Description</label>
+        <input
+          className="mcp-form-input"
+          type="text"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Short summary shown to the model (recommended for Codemode)"
+        />
+      </div>
+      <div className="mcp-form-row">
+        <label className="mcp-form-label">Timeout (s)</label>
+        <input
+          className="mcp-form-input"
+          type="number"
+          min={1}
+          value={timeoutSec}
+          onChange={(e) => setTimeoutSec(e.target.value)}
+          placeholder="60"
+        />
       </div>
       {kind === "remote" ? (
         <>

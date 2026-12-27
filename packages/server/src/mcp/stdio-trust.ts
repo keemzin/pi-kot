@@ -1,4 +1,4 @@
-import { chmodSync } from "node:fs";
+import { chmodSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -51,6 +51,21 @@ async function readAll(): Promise<TrustState> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return { projects: {} };
     throw err;
+  }
+}
+
+export function isStdioTrustedForProjectSync(projectId: string): boolean {
+  try {
+    const raw = readFileSync(config.mcpStdioTrustFile, "utf8");
+    if (raw.trim().length === 0) return false;
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null || !("projects" in parsed)) return false;
+    const projects = (parsed as { projects?: unknown }).projects;
+    if (typeof projects !== "object" || projects === null) return false;
+    const entry = (projects as Record<string, unknown>)[projectId];
+    return typeof entry === "object" && entry !== null && typeof (entry as { trustedAt?: unknown }).trustedAt === "string";
+  } catch {
+    return false;
   }
 }
 

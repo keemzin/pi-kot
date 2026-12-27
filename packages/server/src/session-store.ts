@@ -2,6 +2,8 @@ import {
   type AgentSessionEvent,
   createAgentSession,
   createCodemodeExtension,
+  createMcpExtension,
+  createToolSearchExtension,
   DefaultResourceLoader,
   SessionManager,
   type ToolDefinition,
@@ -14,7 +16,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { createAskUserQuestionTool } from "./ask-user-question/tool.js";
 import { createPlanModeQuestionTool } from "./ask-user-question/plan-mode-question-tool.js";
 import { createSubmitPlanTool } from "./ask-user-question/submit-plan-tool.js";
-import { join, basename } from "node:path";
+import { join, basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
 import { isOrchestrationEnabled } from "./orchestration/config.js";
@@ -79,6 +81,13 @@ export async function buildResourceLoader(
       compactionContinuationExtension,
       planModeExtension,
       createCodemodeExtension(),
+      createToolSearchExtension(),
+      createMcpExtension({
+        openUrl: () => {},
+        logPath: resolve(config.piConfigDir, "mcp.log"),
+        loadConfig: (ctx) => loadMcpConfigForSession(ctx.cwd, projectId),
+        updateConfig: (entry, patch) => patchMcpServerConfigSync(entry, patch),
+      }),
       permissionGuardExtension,
     ],
     appendSystemPrompt,
@@ -95,13 +104,8 @@ import { createOrchestrationTools } from "./orchestration/tools.js";
 import { bridgeWorkerAgentEvent } from "./orchestration/event-bridge.js";
 import { discoverExtensionResources } from "./extension-scanner.js";
 import { notifySupervisorDisposed, notifySupervisorIdle } from "./orchestration/inbox.js";
-import {
-  customToolsForProject as mcpCustomToolsForProject,
-  ensureGlobalLoaded as mcpEnsureGlobalLoaded,
-  ensureProjectLoaded as mcpEnsureProjectLoaded,
-  isGloballyEnabled as mcpIsGloballyEnabled,
-} from "./mcp/manager.js";
-import { filterEnabledTools, readToolOverrides, isToolEffective } from "./tool-policy.js";
+import { loadMcpConfigForSession, patchMcpServerConfigSync } from "./mcp/sdk-config.js";
+import { readToolOverrides, isToolEffective } from "./tool-policy.js";
 import { readSkillOverrides, isSkillEffective } from "./skill-policy.js";
 import {
   cancelPendingRequestsForSession,
@@ -304,10 +308,8 @@ export async function createSession(
   const dir = await ensureSessionDir(projectId);
   const sessionManager = SessionManager.create(workspacePath, dir);
   const sessionId = sessionManager.getSessionId();
-  const mcpTools = await resolveMcpCustomTools(projectId, workspacePath);
   const orchestrationTools = await resolveOrchestrationTools(sessionId);
   const customTools: ToolDefinition[] = [
-    ...mcpTools,
     createAskUserQuestionTool(sessionId),
     createPlanModeQuestionTool(sessionId),
     createSubmitPlanTool(sessionId),
@@ -319,7 +321,7 @@ export async function createSession(
   registerArtifactCwd(workspacePath);
 
   const resourceLoader = await buildResourceLoader(workspacePath, projectId);
-  const toolsAllowlist = await buildToolsAllowlist(
+  const excludeTools = await buildExcludedTools(
     customTools,
     projectId,
     workspacePath,
@@ -330,7 +332,7 @@ export async function createSession(
     agentDir: config.piConfigDir,
     customTools,
     resourceLoader,
-    tools: toolsAllowlist,
+    ...(excludeTools.length > 0 ? { excludeTools } : {}),
   });
 
   // Trigger session_start event and wire real command context actions
@@ -653,26 +655,6 @@ export function autoNameSession(sessionId: string, promptText: string): void {
 }
 
 /**
- * Resolve MCP custom tools for a session.
- * Resolve MCP custom tools — ensures global + project
- * MCP config is loaded, respects the master disabled toggle, and returns
- * the union of all connected, enabled server tools for this project.
- */
-async function resolveMcpCustomTools(
-  projectId: string,
-  workspacePath: string,
-): Promise<ReturnType<typeof mcpCustomToolsForProject>> {
-  await mcpEnsureGlobalLoaded().catch(() => undefined);
-  if (!mcpIsGloballyEnabled()) return [];
-  await mcpEnsureProjectLoaded(projectId, workspacePath).catch(() => undefined);
-  const tools = mcpCustomToolsForProject(projectId);
-  // Apply tool-level overrides (global disabled set + per-project tri-state)
-  const overrides = await readToolOverrides().catch(() => undefined);
-  if (overrides === undefined) return tools;
-  return tools.filter((t) => isToolEffective(overrides, projectId, "mcp", t.name));
-}
-
-/**
  * Resolve orchestration tools for a session, if supervisor mode is active.
  * Returns empty array when orchestration is disabled or the session isn't
  * a registered supervisor.
@@ -712,41 +694,51 @@ export const BUILTIN_CUSTOM_TOOL_NAMES = new Set<string>([
   "orchestrate_read_inbox",
 ]);
 
-async function buildToolsAllowlist(
+async function buildExcludedTools(
   customTools: readonly ToolDefinition[],
   projectId: string | undefined,
   cwd: string,
 ): Promise<string[]> {
   const overrides = await readToolOverrides();
   const extResources = await discoverExtensionResources(cwd);
+  const excluded = new Set<string>();
 
-  // Classify each custom tool: pi-kot-native tools (askUserQuestion,
-  // plan mode, process, orchestration) are treated as "builtin"; MCP tools
-  // remain "mcp".
-  const builtinCustomToolNames = new Set<string>([
-    ...BUILTIN_CUSTOM_TOOL_NAMES,
-    ...BUILTIN_TOOL_NAMES,
-  ]);
-
-  const candidates: Array<{
-    family: "builtin" | "mcp" | "extension";
-    name: string;
-  }> = [
-    ...BUILTIN_TOOL_NAMES.map((n) => ({ family: "builtin" as const, name: n })),
-    ...customTools.map((t) => ({
-      family: builtinCustomToolNames.has(t.name)
-        ? ("builtin" as const)
-        : ("mcp" as const),
-      name: t.name,
-    })),
-    ...extResources.tools.map((t) => ({
-      family: "extension" as const,
-      name: t.name,
-    })),
-  ];
-
-  const enabled = filterEnabledTools(overrides, projectId, candidates);
-  return enabled.map((e) => e.name);
+  for (const name of BUILTIN_TOOL_NAMES) {
+    if (!isToolEffective(overrides, projectId, "builtin", name)) {
+      excluded.add(name);
+    }
+  }
+  for (const t of customTools) {
+    const family =
+      BUILTIN_CUSTOM_TOOL_NAMES.has(t.name) || BUILTIN_TOOL_NAMES.includes(t.name)
+        ? "builtin"
+        : "mcp";
+    if (!isToolEffective(overrides, projectId, family, t.name)) {
+      excluded.add(t.name);
+    }
+  }
+  for (const t of extResources.tools) {
+    if (!isToolEffective(overrides, projectId, "extension", t.name)) {
+      excluded.add(t.name);
+    }
+  }
+  // Global and per-project MCP tool disables apply to SDK-registered mcp__* tools.
+  for (const name of overrides.mcp) {
+    if (!isToolEffective(overrides, projectId, "mcp", name)) {
+      excluded.add(name);
+    }
+  }
+  if (projectId !== undefined) {
+    const proj = overrides.projects[projectId];
+    if (proj !== undefined) {
+      for (const name of proj.mcp.disable) {
+        if (!isToolEffective(overrides, projectId, "mcp", name)) {
+          excluded.add(name);
+        }
+      }
+    }
+  }
+  return Array.from(excluded);
 }
 
 /**
@@ -762,10 +754,8 @@ export async function rebuildSessionTools(
 
   live.workspacePath = resolveSafeWorkspacePath(live.workspacePath);
 
-  const mcpTools = await resolveMcpCustomTools(live.projectId, live.workspacePath);
   const orchestrationTools = await resolveOrchestrationTools(sessionId);
   const customTools: ToolDefinition[] = [
-    ...mcpTools,
     createAskUserQuestionTool(sessionId),
     createPlanModeQuestionTool(sessionId),
     createSubmitPlanTool(sessionId),
@@ -783,7 +773,7 @@ export async function rebuildSessionTools(
 
   // Create new AgentSession with same SessionManager but updated tools
   const resourceLoader = await buildResourceLoader(live.workspacePath, live.projectId);
-  const toolsAllowlist = await buildToolsAllowlist(
+  const excludeTools = await buildExcludedTools(
     customTools,
     live.projectId,
     live.workspacePath,
@@ -794,7 +784,7 @@ export async function rebuildSessionTools(
     agentDir: config.piConfigDir,
     customTools,
     resourceLoader,
-    tools: toolsAllowlist,
+    ...(excludeTools.length > 0 ? { excludeTools } : {}),
   });
 
   // Wire real command context actions (navigateTree, etc.) and uiContext so
@@ -966,10 +956,8 @@ async function resumeSessionByIdInternal(
 
   const sessionPath = join(dir, match);
   const sessionManager = SessionManager.open(sessionPath);
-  const mcpTools = await resolveMcpCustomTools(loc.projectId, loc.workspacePath);
   const orchestrationTools = await resolveOrchestrationTools(sessionId);
   const customTools: ToolDefinition[] = [
-    ...mcpTools,
     createAskUserQuestionTool(sessionId),
     createPlanModeQuestionTool(sessionId),
     createSubmitPlanTool(sessionId),
@@ -978,7 +966,7 @@ async function resumeSessionByIdInternal(
   ];
 
   const resourceLoader = await buildResourceLoader(loc.workspacePath, loc.projectId);
-  const toolsAllowlist = await buildToolsAllowlist(
+  const excludeTools = await buildExcludedTools(
     customTools,
     loc.projectId,
     loc.workspacePath,
@@ -989,7 +977,7 @@ async function resumeSessionByIdInternal(
     agentDir: config.piConfigDir,
     customTools,
     resourceLoader,
-    tools: toolsAllowlist,
+    ...(excludeTools.length > 0 ? { excludeTools } : {}),
   });
 
   // Wire real command context actions (navigateTree, etc.) and uiContext so
@@ -1092,10 +1080,8 @@ export async function forkSession(
   const dir = join(config.sessionDir, sourceLive.projectId);
   const forkedSM = SessionManager.open(newPath, dir, sourceLive.workspacePath);
   const forkedId = forkedSM.getSessionId();
-  const mcpTools = await resolveMcpCustomTools(sourceLive.projectId, sourceLive.workspacePath);
   const orchestrationTools = await resolveOrchestrationTools(forkedId);
   const customTools: ToolDefinition[] = [
-    ...mcpTools,
     createAskUserQuestionTool(forkedId),
     createPlanModeQuestionTool(forkedId),
     createSubmitPlanTool(forkedId),
@@ -1104,7 +1090,7 @@ export async function forkSession(
   ];
 
   const resourceLoader = await buildResourceLoader(sourceLive.workspacePath, sourceLive.projectId);
-  const toolsAllowlist = await buildToolsAllowlist(
+  const excludeTools = await buildExcludedTools(
     customTools,
     sourceLive.projectId,
     sourceLive.workspacePath,
@@ -1115,7 +1101,7 @@ export async function forkSession(
     agentDir: config.piConfigDir,
     customTools,
     resourceLoader,
-    tools: toolsAllowlist,
+    ...(excludeTools.length > 0 ? { excludeTools } : {}),
   });
 
   // Wire real command context actions (navigateTree, etc.) and uiContext so

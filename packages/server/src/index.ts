@@ -38,7 +38,7 @@ import { artifactRoutes } from "./routes/artifacts.js";
 import { processRoutes } from "./routes/processes.js";
 import { processManager } from "./processes/manager.js";
 import { sendCustomLifecycleMessage } from "./session-alerts.js";
-import { disposeAll as disposeAllMcp, loadGlobal as loadGlobalMcp } from "./mcp/manager.js";
+import { ensureLegacyMcpMigratedSync } from "./mcp/sdk-config.js";
 
 /**
  * Per-route auth metadata. Routes that should skip the auth preHandler
@@ -321,15 +321,18 @@ export async function buildServer() {
   // Clean teardown on close
   fastify.addHook("onClose", async () => {
     await disposeAllSessions();
-    await disposeAllMcp();
     const { disposeAllPtys } = await import("./terminal-provider.js");
     disposeAllPtys();
   });
 
-  // Boot-time MCP load
-  loadGlobalMcp().catch((err: unknown) => {
-    fastify.log.error({ err }, "mcp: initial load failed");
-  });
+  // One-time safe migration from legacy ~/.pi-kot/mcp.json to SDK <piConfigDir>/mcp.json
+  try {
+    if (ensureLegacyMcpMigratedSync()) {
+      fastify.log.info("mcp: migrated legacy config to SDK mcp.json");
+    }
+  } catch (err) {
+    fastify.log.warn({ err }, "mcp: legacy migration check failed");
+  }
 
   // Install PTY exit handler (SIGTERM on all PTYs on process exit)
   const { installPtyExitHandler } = await import("./terminal-provider.js");

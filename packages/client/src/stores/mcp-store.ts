@@ -22,7 +22,12 @@ function stableJson(value: unknown): string {
 }
 
 function sameSettings(a: McpSettingsResponse | undefined, b: McpSettingsResponse): boolean {
-  return a?.enabled === b.enabled && a.connected === b.connected && a.total === b.total;
+  return (
+    a?.enabled === b.enabled &&
+    a.autoEnableCodemode === b.autoEnableCodemode &&
+    a.connected === b.connected &&
+    a.total === b.total
+  );
 }
 
 function sameProjectData(a: McpProjectData | undefined, b: McpProjectData): boolean {

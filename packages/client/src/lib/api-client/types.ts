@@ -43,6 +43,7 @@ export interface ChangePasswordResponse {
 // ---------------- MCP ----------------
 
 export type McpTransport = "auto" | "streamable-http" | "sse";
+export type McpExposure = "codemode" | "deferred" | "direct" | "hidden";
 export type McpConnectionState =
   | "idle"
   | "connecting"
@@ -53,6 +54,14 @@ export type McpConnectionState =
 
 export interface McpServerConfig {
   enabled?: boolean;
+  /** How tools are exposed to the model. Default: `"codemode"`. */
+  exposure?: McpExposure;
+  /** One-line summary shown to the model when tools are not declared directly. */
+  description?: string;
+  /** Per-request timeout in seconds (default 60). */
+  timeout?: number;
+  /** Optional per-tool exposure overrides. */
+  toolExposure?: Record<string, McpExposure>;
   // remote-only (mutually exclusive with `command`)
   url?: string;
   transport?: McpTransport;
@@ -78,6 +87,8 @@ export interface McpServerStatus {
   /** Stdio-only. */
   args?: string[];
   enabled: boolean;
+  exposure: McpExposure;
+  description?: string;
   state: McpConnectionState;
   toolCount: number;
   lastError?: string;
@@ -91,6 +102,7 @@ export interface McpServersResponse {
   servers: Record<string, McpServerConfig>;
   /** Status across global + (optionally) the queried project's scope. */
   status: McpServerStatus[];
+  autoEnableCodemode?: boolean;
   /** Present only when `?projectId=<id>` was passed. Reports
    *  whether this project has been granted stdio-MCP trust. */
   stdioTrust?: { trusted: boolean };
@@ -99,6 +111,8 @@ export interface McpServersResponse {
 export interface McpSettingsResponse {
   /** Master enable/disable. When false, no MCP tools are passed to sessions. */
   enabled: boolean;
+  /** Auto-activate codemode tool when codemode-exposed servers connect. */
+  autoEnableCodemode?: boolean;
   /** Connected count across GLOBAL servers only. */
   connected: number;
   /** Total GLOBAL servers configured. */

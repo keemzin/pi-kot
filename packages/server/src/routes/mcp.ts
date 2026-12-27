@@ -1,39 +1,54 @@
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
+import type { McpExposure } from "@earendil-works/pi-coding-agent";
 import {
-  deleteMcpServer,
-  readMcpJsonRedacted,
-  setMcpDisabled,
-  upsertMcpServer,
-  type McpServerConfig,
-  type McpTransport,
-} from "../mcp/config.js";
-import {
-  customToolsForProject,
-  ensureProjectLoaded,
-  getStatus,
-  isGloballyEnabled,
-  probe,
-  reconnectGatedStdioForProject,
-  reloadGlobal,
-  unloadProject,
-} from "../mcp/manager.js";
+  deleteGlobalMcpServer,
+  isMcpMasterEnabled,
+  normalizeExposure,
+  readGlobalMcpFileRedacted,
+  setAutoEnableCodemode,
+  setMcpMasterEnabled,
+  upsertGlobalMcpServer,
+  VALID_EXPOSURES,
+  type SdkMcpServerConfig,
+} from "../mcp/sdk-config.js";
+import { buildMcpStatusList, type ToolInfoLike } from "../mcp/status.js";
 import { grantStdioTrust, isStdioTrustedForProject, revokeStdioTrust } from "../mcp/stdio-trust.js";
 import { getProject } from "../workspace-store.js";
 import { errorSchema } from "./_schemas.js";
 import { listSessions, rebuildSessionTools } from "../session-store.js";
 
-/** Fire-and-forget: rebuild custom tools for all live sessions (or a
- *  specific project's sessions) so they pick up the new MCP tool set
- *  without requiring an SSE reconnect. */
+/** Fire-and-forget: rebuild live sessions so SDK `createMcpExtension` reloads
+ *  the updated `<piConfigDir>/mcp.json` / `<project>/.pi/mcp.json`. */
 async function rebuildTooling(projectId?: string): Promise<void> {
   const sessions = listSessions(projectId);
   await Promise.allSettled(sessions.map((s) => rebuildSessionTools(s.sessionId)));
 }
 
+function collectLiveMcpTools(projectId?: string): { tools: ToolInfoLike[]; hasLiveSession: boolean } {
+  const sessions = listSessions(projectId);
+  const byName = new Map<string, ToolInfoLike>();
+  for (const live of sessions) {
+    try {
+      for (const t of live.session.getAllTools()) {
+        if (t.name.startsWith("mcp__") && !byName.has(t.name)) {
+          byName.set(t.name, { name: t.name, description: t.description });
+        }
+      }
+    } catch {
+      // ignore session being disposed
+    }
+  }
+  return { tools: Array.from(byName.values()), hasLiveSession: sessions.length > 0 };
+}
+
 interface McpServerBody {
   enabled?: boolean;
+  exposure?: McpExposure;
+  description?: string;
+  timeout?: number;
+  toolExposure?: Record<string, McpExposure>;
   url?: string;
-  transport?: McpTransport;
+  transport?: "auto" | "streamable-http" | "sse";
   headers?: Record<string, string>;
   command?: string;
   args?: string[];
@@ -43,9 +58,16 @@ interface McpServerBody {
 
 const serverConfigSchema = {
   type: "object",
-  additionalProperties: false,
+  additionalProperties: true,
   properties: {
     enabled: { type: "boolean" },
+    exposure: { type: "string", enum: [...VALID_EXPOSURES] },
+    description: { type: "string" },
+    timeout: { type: "number", minimum: 1 },
+    toolExposure: {
+      type: "object",
+      additionalProperties: { type: "string", enum: [...VALID_EXPOSURES] },
+    },
     url: { type: "string", minLength: 1 },
     transport: { type: "string", enum: ["auto", "streamable-http", "sse"] },
     headers: {
@@ -64,7 +86,7 @@ const serverConfigSchema = {
 
 const statusEntrySchema = {
   type: "object",
-  required: ["scope", "name", "kind", "enabled", "state", "toolCount"],
+  required: ["scope", "name", "kind", "enabled", "exposure", "state", "toolCount"],
   properties: {
     scope: { type: "string", enum: ["global", "project"] },
     projectId: { type: "string" },
@@ -74,6 +96,8 @@ const statusEntrySchema = {
     command: { type: "string" },
     args: { type: "array", items: { type: "string" } },
     enabled: { type: "boolean" },
+    exposure: { type: "string", enum: [...VALID_EXPOSURES] },
+    description: { type: "string" },
     state: {
       type: "string",
       enum: ["idle", "connecting", "connected", "error", "disabled", "trust_required"],
@@ -87,7 +111,7 @@ const statusEntrySchema = {
 function buildServerConfigFromBody(
   body: McpServerBody,
   reply: FastifyReply,
-): McpServerConfig | undefined {
+): SdkMcpServerConfig | undefined {
   const hasUrl = typeof body.url === "string" && body.url.length > 0;
   const hasCommand = typeof body.command === "string" && body.command.length > 0;
   if (hasUrl && hasCommand) {
@@ -104,11 +128,16 @@ function buildServerConfigFromBody(
     });
     return undefined;
   }
-  const cfg: McpServerConfig = {};
+
+  const cfg: Record<string, unknown> = {};
   if (body.enabled !== undefined) cfg.enabled = body.enabled;
+  if (body.exposure !== undefined) cfg.exposure = normalizeExposure(body.exposure);
+  if (typeof body.description === "string") cfg.description = body.description;
+  if (typeof body.timeout === "number" && Number.isFinite(body.timeout)) cfg.timeout = body.timeout;
+  if (body.toolExposure !== undefined) cfg.toolExposure = body.toolExposure;
+
   if (hasUrl && body.url !== undefined) {
     cfg.url = body.url;
-    if (body.transport !== undefined) cfg.transport = body.transport;
     if (body.headers !== undefined) cfg.headers = body.headers;
   } else if (body.command !== undefined) {
     cfg.command = body.command;
@@ -116,7 +145,7 @@ function buildServerConfigFromBody(
     if (body.env !== undefined) cfg.env = body.env;
     if (body.cwd !== undefined) cfg.cwd = body.cwd;
   }
-  return cfg;
+  return cfg as SdkMcpServerConfig;
 }
 
 export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
@@ -129,9 +158,10 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
         response: {
           200: {
             type: "object",
-            required: ["enabled", "connected", "total"],
+            required: ["enabled", "autoEnableCodemode", "connected", "total"],
             properties: {
               enabled: { type: "boolean" },
+              autoEnableCodemode: { type: "boolean" },
               connected: { type: "integer", minimum: 0 },
               total: { type: "integer", minimum: 0 },
             },
@@ -140,32 +170,42 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async () => {
-      const status = getStatus();
-      const enabled = isGloballyEnabled();
-      const total = status.length;
-      const connected = status.filter((s) => s.state === "connected").length;
-      return { enabled, connected, total };
+      const enabled = await isMcpMasterEnabled();
+      const { tools, hasLiveSession } = collectLiveMcpTools();
+      const { status, autoEnableCodemode } = buildMcpStatusList({
+        sessionTools: tools,
+        hasLiveSession,
+      });
+      return {
+        enabled,
+        autoEnableCodemode,
+        connected: status.filter((s) => s.state === "connected").length,
+        total: status.length,
+      };
     },
   );
 
-  fastify.put<{ Body: { enabled: boolean } }>(
+  fastify.put<{ Body: { enabled?: boolean; autoEnableCodemode?: boolean } }>(
     "/mcp/settings",
     {
       schema: {
-        description: "Toggle the master MCP enable/disable flag.",
+        description: "Toggle the master MCP enable/disable flag or autoEnableCodemode.",
         tags: ["config"],
         body: {
           type: "object",
-          required: ["enabled"],
           additionalProperties: false,
-          properties: { enabled: { type: "boolean" } },
+          properties: {
+            enabled: { type: "boolean" },
+            autoEnableCodemode: { type: "boolean" },
+          },
         },
         response: {
           200: {
             type: "object",
-            required: ["enabled", "connected", "total"],
+            required: ["enabled", "autoEnableCodemode", "connected", "total"],
             properties: {
               enabled: { type: "boolean" },
+              autoEnableCodemode: { type: "boolean" },
               connected: { type: "integer", minimum: 0 },
               total: { type: "integer", minimum: 0 },
             },
@@ -175,12 +215,22 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req) => {
-      await setMcpDisabled(!req.body.enabled);
-      await reloadGlobal();
+      if (typeof req.body.enabled === "boolean") {
+        await setMcpMasterEnabled(req.body.enabled);
+      }
+      if (typeof req.body.autoEnableCodemode === "boolean") {
+        await setAutoEnableCodemode(req.body.autoEnableCodemode);
+      }
       void rebuildTooling();
-      const status = getStatus();
+      const enabled = await isMcpMasterEnabled();
+      const { tools, hasLiveSession } = collectLiveMcpTools();
+      const { status, autoEnableCodemode } = buildMcpStatusList({
+        sessionTools: tools,
+        hasLiveSession,
+      });
       return {
-        enabled: isGloballyEnabled(),
+        enabled,
+        autoEnableCodemode,
         total: status.length,
         connected: status.filter((s) => s.state === "connected").length,
       };
@@ -204,6 +254,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
             properties: {
               servers: { type: "object", additionalProperties: serverConfigSchema },
               status: { type: "array", items: statusEntrySchema },
+              autoEnableCodemode: { type: "boolean" },
               stdioTrust: {
                 type: "object",
                 required: ["trusted"],
@@ -217,22 +268,32 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (req) => {
       const projectId = (req.query as { projectId?: string }).projectId;
+      let projectPath: string | undefined;
       let stdioTrust: { trusted: boolean } | undefined;
       if (projectId !== undefined) {
         const project = await getProject(projectId);
         if (project !== undefined) {
-          await ensureProjectLoaded(project.id, project.path);
+          projectPath = project.path;
           stdioTrust = { trusted: await isStdioTrustedForProject(project.id) };
         }
       }
-      const cfg = await readMcpJsonRedacted();
+      const cfg = await readGlobalMcpFileRedacted();
+      const { tools, hasLiveSession } = collectLiveMcpTools(projectId);
+      const { status, autoEnableCodemode } = buildMcpStatusList({
+        projectId,
+        projectPath,
+        sessionTools: tools,
+        hasLiveSession,
+      });
       const result: {
-        servers: Record<string, McpServerConfig>;
-        status: ReturnType<typeof getStatus>;
+        servers: Record<string, SdkMcpServerConfig>;
+        status: typeof status;
+        autoEnableCodemode: boolean;
         stdioTrust?: { trusted: boolean };
       } = {
-        servers: cfg.servers,
-        status: getStatus(projectId !== undefined ? { projectId } : undefined),
+        servers: cfg.mcpServers,
+        status,
+        autoEnableCodemode,
       };
       if (stdioTrust !== undefined) result.stdioTrust = stdioTrust;
       return result;
@@ -243,7 +304,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
     "/mcp/servers/:name",
     {
       schema: {
-        description: "Create or replace a global MCP server entry.",
+        description: "Create or replace a global MCP server entry in SDK mcp.json.",
         tags: ["config"],
         params: {
           type: "object",
@@ -266,8 +327,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
       const { name } = req.params;
       const cfg = buildServerConfigFromBody(req.body, reply);
       if (cfg === undefined) return reply;
-      await upsertMcpServer(name, cfg);
-      await reloadGlobal();
+      await upsertGlobalMcpServer(name, cfg);
       void rebuildTooling();
       return { ok: true };
     },
@@ -277,7 +337,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
     "/mcp/servers/:name",
     {
       schema: {
-        description: "Remove a global MCP server entry.",
+        description: "Remove a global MCP server entry from SDK mcp.json.",
         tags: ["config"],
         params: {
           type: "object",
@@ -295,9 +355,8 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req) => {
-      const removed = await deleteMcpServer(req.params.name);
+      const removed = await deleteGlobalMcpServer(req.params.name);
       if (removed) {
-        await reloadGlobal();
         void rebuildTooling();
       }
       return { removed };
@@ -308,7 +367,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
     "/mcp/servers/:name/probe",
     {
       schema: {
-        description: "Force a reconnect for the named server.",
+        description: "Rebuild live sessions to reconnect the named MCP server.",
         tags: ["config"],
         params: {
           type: "object",
@@ -333,25 +392,28 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
     async (req, reply) => {
       const { name } = req.params;
       const projectId = req.query.projectId;
+      let projectPath: string | undefined;
       if (projectId !== undefined) {
         const project = await getProject(projectId);
         if (project === undefined) {
           return reply.code(404).send({ error: "project_not_found" });
         }
-        await ensureProjectLoaded(project.id, project.path);
-        const status = await probe({ project: project.id }, name);
-        if (status === undefined) {
-          return reply.code(404).send({ error: "mcp_server_not_found" });
-        }
-        void rebuildTooling(project.id);
-        return { status };
+        projectPath = project.path;
       }
-      const status = await probe("global", name);
-      if (status === undefined) {
+
+      await rebuildTooling(projectId);
+      const { tools, hasLiveSession } = collectLiveMcpTools(projectId);
+      const { status } = buildMcpStatusList({
+        projectId,
+        projectPath,
+        sessionTools: tools,
+        hasLiveSession,
+      });
+      const entry = status.find((s) => s.name === name);
+      if (entry === undefined) {
         return reply.code(404).send({ error: "mcp_server_not_found" });
       }
-      void rebuildTooling();
-      return { status };
+      return { status: entry };
     },
   );
 
@@ -359,7 +421,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
     "/mcp/tools",
     {
       schema: {
-        description: "List every MCP tool available to sessions in the given project.",
+        description: "List every live MCP tool available to sessions in the given project.",
         tags: ["config"],
         querystring: {
           type: "object",
@@ -393,12 +455,10 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
       if (project === undefined) {
         return reply.code(404).send({ error: "project_not_found" });
       }
-      await ensureProjectLoaded(project.id, project.path);
-      const tools = customToolsForProject(project.id).map((t) => ({
-        name: t.name,
-        description: t.description,
-      }));
-      return { tools };
+      const { tools } = collectLiveMcpTools(project.id);
+      return {
+        tools: tools.map((t) => ({ name: t.name, description: t.description ?? "" })),
+      };
     },
   );
 
@@ -432,13 +492,15 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(404).send({ error: "project_not_found" });
       }
       await grantStdioTrust(project.id);
-      await ensureProjectLoaded(project.id, project.path);
-      await reconnectGatedStdioForProject(project.id);
       void rebuildTooling(project.id);
-      return {
-        trusted: true,
-        status: getStatus({ projectId: project.id }),
-      };
+      const { tools, hasLiveSession } = collectLiveMcpTools(project.id);
+      const { status } = buildMcpStatusList({
+        projectId: project.id,
+        projectPath: project.path,
+        sessionTools: tools,
+        hasLiveSession,
+      });
+      return { trusted: true, status };
     },
   );
 
@@ -469,7 +531,6 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(404).send({ error: "project_not_found" });
       }
       await revokeStdioTrust(project.id);
-      await unloadProject(project.id);
       void rebuildTooling(project.id);
       return { trusted: false };
     },

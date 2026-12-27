@@ -529,21 +529,16 @@ export const controlRoutes: FastifyPluginAsync = async (fastify) => {
       try {
         const allSessions = listSessions();
 
-        // 1. Reload MCP configs (re-reads settings + re-launches servers).
-        //    This is outside the SDK's resource loader, so we do it first.
-        const { loadGlobal: reloadMcp } = await import("../mcp/manager.js");
-        await reloadMcp();
-
-        // 2. Clear extension discovery caches so /extensions and /config/tools
+        // 1. Clear extension discovery caches so /extensions and /config/tools
         //    return fresh data on the next fetch.
         const { clearExtensionCache } = await import("../extension-manager.js");
         clearExtensionCache();
         const { clearExtensionScannerCache } = await import("../extension-scanner.js");
         clearExtensionScannerCache();
 
-        // 3. Rebuild all live sessions (builds a fresh DefaultResourceLoader
-        //    + AgentSession, re-reading settings/extensions/skills/prompts/
-        //    themes/customTools, and emits custom_tools_changed over SSE).
+        // 2. Rebuild all live sessions (builds a fresh DefaultResourceLoader
+        //    + AgentSession, re-reading settings/extensions/mcp.json/skills/
+        //    prompts/themes/customTools, and emits custom_tools_changed over SSE).
         //    Avoids a redundant session.reload() immediately before disposal.
         const rebuildResults = await Promise.allSettled(
           allSessions.map((s) => rebuildSessionTools(s.sessionId)),
