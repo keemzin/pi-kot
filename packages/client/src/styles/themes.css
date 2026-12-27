@@ -14833,5 +14833,314 @@ strong {
   }
 }
 
+/* ═══ Composer Status Bar (project picker, git branch, pending repo changes) ═══ */
+.composer-status-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto 4px;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
+
+.composer-status-left,
+.composer-status-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composer-status-left {
+  flex: 1 1 auto;
+}
+
+.composer-status-right {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+}
+
+.composer-status-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.composer-status-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 7px;
+  border-radius: var(--radius-sm, 6px);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.composer-status-btn:hover,
+.composer-status-btn.is-open {
+  background: var(--bg-glass-hover);
+  color: var(--text-primary);
+}
+
+.composer-status-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.composer-status-btn.is-changes {
+  color: var(--text-secondary);
+}
+
+.composer-status-icon {
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.composer-status-caret {
+  color: var(--text-dim);
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.composer-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.composer-status-monogram {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.composer-status-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.composer-status-delta.is-row {
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.composer-status-delta .is-add {
+  color: var(--success, var(--git-add-color, #16a34a));
+}
+
+.composer-status-delta .is-del {
+  color: var(--error, var(--git-del-color, #dc2626));
+}
+
+.composer-status-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  z-index: 80;
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 4px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid color-mix(in srgb, var(--border-bright, var(--border)) 82%, transparent);
+  background: color-mix(in srgb, var(--bg-solid) 96%, transparent);
+  -webkit-backdrop-filter: blur(var(--blur, 16px));
+  backdrop-filter: blur(var(--blur, 16px));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.16);
+  display: flex;
+  flex-direction: column;
+  animation: lightboxIn 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.composer-status-popover.align-start {
+  left: 0;
+}
+
+.composer-status-popover.align-end {
+  right: 0;
+}
+
+.composer-status-popover.is-wide {
+  min-width: 270px;
+  max-width: min(380px, calc(100vw - 24px));
+}
+
+.composer-status-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.composer-status-popover-count {
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.composer-status-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.composer-status-row {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm, 6px);
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease);
+}
+
+.composer-status-row:hover {
+  background: var(--bg-glass-hover);
+}
+
+.composer-status-row.is-active {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.composer-status-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.composer-status-row-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.composer-status-row-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.composer-status-row-sub {
+  font-size: 10.5px;
+  font-family: var(--font-mono, monospace);
+  color: var(--text-dim);
+}
+
+.composer-status-row-path {
+  font-size: 12px;
+  font-family: var(--font-mono, monospace);
+  color: var(--text-primary);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.composer-status-check {
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.composer-status-empty {
+  padding: 8px 10px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.composer-status-popover-footer {
+  appearance: none;
+  border: none;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  margin-top: 3px;
+  padding: 6px 8px 5px;
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  cursor: pointer;
+  border-radius: 0 0 var(--radius-sm, 6px) var(--radius-sm, 6px);
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.composer-status-popover-footer:hover {
+  background: var(--bg-glass-hover);
+  color: var(--text-primary);
+}
+
+@media (max-width: 600px) {
+  .composer-status-bar {
+    padding: 0 2px;
+    margin-bottom: 4px;
+  }
+  .composer-status-anchor {
+    position: static;
+  }
+  .composer-status-btn {
+    padding: 4px 5px;
+    font-size: 11.5px;
+  }
+  .composer-status-popover,
+  .composer-status-popover.is-wide {
+    left: 0;
+    right: 0;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-status-popover {
+    animation: none;
+  }
+}
+
 
 

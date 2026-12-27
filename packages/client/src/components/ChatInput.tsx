@@ -9,6 +9,7 @@ import { useExtensionUIStore } from "../stores/extension-ui-store";
 import type { ImageContent } from "../lib/api-client";
 import { fetchSessionExtensions, execCommand, execCommandStream, completeFiles } from "../lib/api-client";
 import { ModelDropdown } from "./ModelDropdown";
+import { ComposerStatusBar } from "./ComposerStatusBar";
 import { getSessionModel, setSessionThinking } from "../lib/api-client";
 import { useSelectionBridge } from "../stores/selection-bridge";
 import { useLayoutStore } from "../stores/layout-store";
@@ -932,6 +933,7 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
       onDrop={handleDrop}
       className="ti-area"
     >
+      <ComposerStatusBar sessionId={sessionId} />
 
       <div className={`ti-container${isDragOver ? " is-drag-over" : ""}`}>
         {/* Inline status message */}
