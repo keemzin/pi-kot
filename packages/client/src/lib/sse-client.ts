@@ -6,12 +6,26 @@ import { clearStoredToken, getStoredToken } from "./api-client";
  */
 
 const MAX_BACKOFF_MS = 30_000;
+/** Longer cap while tab is hidden or browser is offline to save battery/logs. */
+const HIDDEN_OR_OFFLINE_MAX_BACKOFF_MS = 120_000;
 /** Server emits `: keepalive` every 15s; treat 45s of silence as a dead socket. */
 const STALE_STREAM_MS = 45_000;
 const TERMINAL_STATUS = new Set([401, 404, 409]);
 
-function backoffDelay(attempt: number): number {
-  return Math.min(2 ** attempt * 1000, MAX_BACKOFF_MS);
+export function computeBackoffDelay(
+  attempt: number,
+  hiddenOrOffline: boolean,
+): number {
+  const cap = hiddenOrOffline ? HIDDEN_OR_OFFLINE_MAX_BACKOFF_MS : MAX_BACKOFF_MS;
+  return Math.min(2 ** attempt * 1000, cap);
+}
+
+function isHiddenOrOffline(): boolean {
+  const hidden =
+    typeof document !== "undefined" && document.visibilityState === "hidden";
+  const offline =
+    typeof navigator !== "undefined" && navigator.onLine === false;
+  return hidden || offline;
 }
 
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -158,7 +172,7 @@ export function streamSessionSSE(
         if (closed || signal?.aborted) break;
         if (forcedReconnect) continue;
         reconnectAttempt++;
-        const delay = backoffDelay(reconnectAttempt);
+        const delay = computeBackoffDelay(reconnectAttempt, isHiddenOrOffline());
         onReconnect?.({ attempt: reconnectAttempt, delayMs: delay, reason: "stream_closed" });
         isSleeping = true;
         try {
@@ -185,7 +199,7 @@ export function streamSessionSSE(
         reconnectAttempt++;
         if (maxReconnects > 0 && reconnectAttempt > maxReconnects) break;
 
-        const delay = backoffDelay(reconnectAttempt);
+        const delay = computeBackoffDelay(reconnectAttempt, isHiddenOrOffline());
         onReconnect?.({
           attempt: reconnectAttempt,
           delayMs: delay,

@@ -598,6 +598,48 @@ export function getToolIcon(name: string): string {
  * in the tool entry header. Reads from `details` or `input` since the
  * SDK stores it on different fields depending on the tool and version.
  */
+/** Nested tool call emitted on SDK `codemode` tool result details. */
+export interface CodemodeNestedCall {
+	id: string;
+	name: string;
+	args: string;
+	status: "running" | "ok" | "error" | "cancelled";
+	durationMs?: number;
+	error?: string;
+	cost?: number;
+}
+
+/** Extract validated nested call records from a `codemode` tool result. */
+export function extractCodemodeCalls(
+	result: PairableMessage | undefined,
+): CodemodeNestedCall[] {
+	const details = result?.details as { calls?: unknown } | undefined;
+	if (!Array.isArray(details?.calls)) return [];
+	const out: CodemodeNestedCall[] = [];
+	for (const entry of details.calls) {
+		if (typeof entry !== "object" || entry === null) continue;
+		const c = entry as Record<string, unknown>;
+		if (typeof c.id !== "string" || typeof c.name !== "string") continue;
+		const status =
+			c.status === "running" ||
+			c.status === "ok" ||
+			c.status === "error" ||
+			c.status === "cancelled"
+				? c.status
+				: "ok";
+		out.push({
+			id: c.id,
+			name: c.name,
+			args: typeof c.args === "string" ? c.args : "",
+			status,
+			...(typeof c.durationMs === "number" ? { durationMs: c.durationMs } : {}),
+			...(typeof c.error === "string" ? { error: c.error } : {}),
+			...(typeof c.cost === "number" ? { cost: c.cost } : {}),
+		});
+	}
+	return out;
+}
+
 export function extractFilename(
 	message: Record<string, unknown>,
 ): string | undefined {
@@ -727,8 +769,16 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 		.map((c) => c.text)
 		.join("\n");
 
+	const codemodeCalls = name === "codemode" ? extractCodemodeCalls(result) : [];
+	const codemodePreview =
+		codemodeCalls.length > 0
+			? `${codemodeCalls.length} ${codemodeCalls.length === 1 ? "call" : "calls"}: ${codemodeCalls
+					.slice(0, 3)
+					.map((c) => c.name.replace(/^mcp__/, "").replace(/__/g, "."))
+					.join(", ")}${codemodeCalls.length > 3 ? "…" : ""}`
+			: undefined;
 	// Smart disclosure: clean human-friendly preview without raw JSON leaks
-	const outputPreview = formatToolOutputPreview(outputText);
+	const outputPreview = codemodePreview ?? formatToolOutputPreview(outputText);
 
 	const preview =
 		previewOverride ?? getToolDescription(name, args as Record<string, unknown>) ?? undefined;
@@ -750,7 +800,7 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 			: undefined;
 	const editStats =
 		editDiff !== undefined ? countDiffLines(editDiff) : undefined;
-	const hasDetails = argsText.length > 2 || outputText.length > 0;
+	const hasDetails = argsText.length > 2 || outputText.length > 0 || codemodeCalls.length > 0;
 
 	return (
 		<div
@@ -816,6 +866,52 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 								<pre className="tool-timeline-code" ref={argsPreRef}>
 									{argsText}
 								</pre>
+							</div>
+						)}
+						{codemodeCalls.length > 0 && (
+							<div className="codemode-nested-calls">
+								<div className="tool-timeline-section-label">
+									nested calls ({codemodeCalls.length})
+								</div>
+								<div className="codemode-nested-list">
+									{codemodeCalls.map((nc) => {
+										const shortName = nc.name
+											.replace(/^mcp__/, "")
+											.replace(/__/g, ".");
+										const statusSymbol =
+											nc.status === "ok"
+												? "✓"
+												: nc.status === "error" || nc.status === "cancelled"
+													? "✕"
+													: "…";
+										return (
+											<div
+												key={nc.id}
+												className={`codemode-nested-row is-${nc.status}`}
+											>
+												<span className="codemode-nested-status">{statusSymbol}</span>
+												<span className="codemode-nested-name" title={nc.name}>
+													{shortName}
+												</span>
+												{nc.args && (
+													<span className="codemode-nested-args" title={nc.args}>
+														{nc.args}
+													</span>
+												)}
+												{nc.durationMs !== undefined && (
+													<span className="codemode-nested-dur">
+														{nc.durationMs >= 1000
+															? `${(nc.durationMs / 1000).toFixed(1)}s`
+															: `${Math.round(nc.durationMs)}ms`}
+													</span>
+												)}
+												{nc.error && (
+													<div className="codemode-nested-error">{nc.error}</div>
+												)}
+											</div>
+										);
+									})}
+								</div>
 							</div>
 						)}
 						{editDiff !== undefined && editStats !== undefined ? (

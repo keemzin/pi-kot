@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
 	buildGroupedTurn,
+	extractCodemodeCalls,
 	getToolDisplayName,
 	getToolDescription,
 	getSyntheticChunkTitle,
@@ -501,6 +502,53 @@ describe("unified trail milestones and lifecycle events", () => {
 			"event",
 			"tool",
 		]);
+	});
+});
+
+describe("extractCodemodeCalls", () => {
+	it("extracts valid nested call records from codemode toolResult details", () => {
+		const calls = extractCodemodeCalls({
+			role: "toolResult",
+			details: {
+				calls: [
+					{
+						id: "call_1/1",
+						name: "mcp__hound__search",
+						args: '{"q":"auth"}',
+						status: "ok",
+						durationMs: 142,
+					},
+					{
+						id: "call_1/2",
+						name: "mcp__hound__get",
+						args: '{"id":"42"}',
+						status: "error",
+						error: "timeout",
+					},
+					{ bad: true },
+				],
+			},
+		});
+		expect(calls).toHaveLength(2);
+		expect(calls[0]).toEqual({
+			id: "call_1/1",
+			name: "mcp__hound__search",
+			args: '{"q":"auth"}',
+			status: "ok",
+			durationMs: 142,
+		});
+		expect(calls[1]).toEqual({
+			id: "call_1/2",
+			name: "mcp__hound__get",
+			args: '{"id":"42"}',
+			status: "error",
+			error: "timeout",
+		});
+	});
+
+	it("returns empty array when details.calls is missing", () => {
+		expect(extractCodemodeCalls(undefined)).toEqual([]);
+		expect(extractCodemodeCalls({ role: "toolResult", details: {} })).toEqual([]);
 	});
 });
 

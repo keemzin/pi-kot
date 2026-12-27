@@ -6076,6 +6076,74 @@ strong {
 	font-family: var(--font-mono);
 }
 
+/* ── Nested codemode tool calls ─────────────────────── */
+
+.codemode-nested-calls {
+	padding: 0 12px 6px;
+}
+
+.codemode-nested-list {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.codemode-nested-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 4px 8px;
+	border-radius: var(--radius-sm);
+	background: var(--surface-2);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	min-width: 0;
+}
+
+.codemode-nested-status {
+	flex-shrink: 0;
+	font-weight: 700;
+	color: var(--success, var(--accent));
+}
+
+.codemode-nested-row.is-error .codemode-nested-status,
+.codemode-nested-row.is-cancelled .codemode-nested-status {
+	color: var(--error);
+}
+
+.codemode-nested-row.is-running .codemode-nested-status {
+	color: var(--warning);
+}
+
+.codemode-nested-name {
+	font-weight: 600;
+	color: var(--text-primary);
+	flex-shrink: 0;
+}
+
+.codemode-nested-args {
+	color: var(--text-dim);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	flex: 1;
+	min-width: 0;
+}
+
+.codemode-nested-dur {
+	color: var(--text-dim);
+	font-size: 10px;
+	flex-shrink: 0;
+}
+
+.codemode-nested-error {
+	width: 100%;
+	color: var(--error);
+	font-size: 10px;
+	overflow-wrap: anywhere;
+}
+
 /* ── Steer / Queued messages ──────────────────────────── */
 
 .steer-tag {

@@ -61,12 +61,16 @@ async function maybeSaveImagesToFiles(
 async function preflight(
   req: FastifyRequest,
   reply: FastifyReply,
+  options?: { skipModelCheck?: boolean },
 ): Promise<Awaited<ReturnType<typeof getSession>> | undefined> {
   const sessionId = (req.params as { id: string }).id;
   const live = getSession(sessionId);
   if (live === undefined) {
     await reply.code(404).send({ error: "session_not_found", message: "no live session with that id" });
     return undefined;
+  }
+  if (options?.skipModelCheck) {
+    return live;
   }
   const model = live.session.model;
   if (model === undefined) {
@@ -154,7 +158,9 @@ export const promptRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const live = await preflight(req, reply);
+      const isSlashInput =
+        typeof req.body?.text === "string" && req.body.text.trimStart().startsWith("/");
+      const live = await preflight(req, reply, { skipModelCheck: isSlashInput });
       if (live === undefined) return reply;
 
       let { text, streamingBehavior, images } = req.body;

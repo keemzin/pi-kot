@@ -756,6 +756,20 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     const text = el.value.trim();
     if (text.length === 0 && images.length === 0) return;
 
+    // Bare `/mcp` opens the native web MCPPanel GUI directly instead of
+    // falling through to the SDK's headless status toast. Subcommands like
+    // `/mcp reconnect <server>` or `/mcp login <server>` still go to the SDK.
+    if (text.trim().toLowerCase() === "/mcp") {
+      el.value = "";
+      el.style.height = "auto";
+      setSlashSuggestions([]);
+      setSlashDismissed(false);
+      acClose();
+      syncChips();
+      useLayoutStore.getState().setShowMCP(true);
+      return;
+    }
+
     // Check if the input matches a local system command (allow /abort even while streaming).
     // Extension commands, /skill:name, and prompt templates fall through to sendPrompt(),
     // where the server passes source: "rpc" so the Pi SDK executes/expands them natively.

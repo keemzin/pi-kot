@@ -117,4 +117,28 @@ describe("plan-review-store & state differentiation", () => {
     expect(state.planModeActive).toBe(false);
     expect(state.activeReview?.requestId).toBeUndefined();
   });
+
+  it("preserves existing requestId in openFileReview when getPendingPlanReviews fails", async () => {
+    usePlanReviewStore.setState({
+      activeReview: {
+        requestId: "live-req-9",
+        sessionId: "sess-1",
+        planFilePath: "PLAN.md",
+        planContent: "# Existing Plan",
+      },
+    });
+
+    vi.spyOn(apiClient, "getPendingPlanReviews").mockRejectedValue(new Error("network down"));
+    vi.spyOn(apiClient, "getPlanModeStatus").mockResolvedValue({
+      planModeActive: true,
+      phase: "planning",
+    });
+    vi.spyOn(apiClient, "filesRead").mockResolvedValue({
+      content: "# Existing Plan",
+    } as never);
+
+    await usePlanReviewStore.getState().openFileReview("PLAN.md", "sess-1");
+
+    expect(usePlanReviewStore.getState().activeReview?.requestId).toBe("live-req-9");
+  });
 });

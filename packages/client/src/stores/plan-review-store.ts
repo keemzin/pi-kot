@@ -112,7 +112,7 @@ export const usePlanReviewStore = create<PlanReviewState>((set, get) => ({
     if (sid) {
       try {
         const [pendingRes, modeRes] = await Promise.all([
-          getPendingPlanReviews(sid).catch(() => []),
+          getPendingPlanReviews(sid).catch(() => null),
           getPlanModeStatus(sid).catch(() => null),
         ]);
 
@@ -120,7 +120,12 @@ export const usePlanReviewStore = create<PlanReviewState>((set, get) => ({
           set({ planModeActive: modeRes.planModeActive });
         }
 
-        if (Array.isArray(pendingRes) && pendingRes.length > 0) {
+        if (pendingRes === null) {
+          // Fetch failed — failure is not empty; preserve existing pending review metadata.
+          if (current?.requestId && current.planFilePath === filePath) {
+            pendingRequestId = current.requestId;
+          }
+        } else if (Array.isArray(pendingRes) && pendingRes.length > 0) {
           const match = pendingRes.find((p) => {
             if (p.planFilePath === filePath) return true;
             const pNorm = p.planFilePath.replace(/\\/g, "/");
