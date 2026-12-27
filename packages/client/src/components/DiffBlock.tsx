@@ -257,18 +257,26 @@ function FileDiff({
               // them from showing through during scroll.
               out.push(
                 <Decoration key={`dec-${hunk.content}`}>
-                  <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", borderBottom: "1px solid var(--border)", borderTop: "1px solid var(--border)", background: "var(--bg-glass)", padding: "1px 0", lineHeight: 1.5 }}>
-                    <span style={{ position: "sticky", left: 0, zIndex: 10, background: "var(--bg-glass)", padding: "0 8px", fontSize: "9px", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--accent-text)" }}>
+                  <div className="pi-diff-hunk-bar pi-diff-hunk-action-bar">
+                    <span className="pi-diff-hunk-label">
                       Hunk {idx + 1}
                     </span>
                     <button
                       type="button"
                       onClick={() => onHunkAction(idx)}
                       disabled={hunkActionDisabled === true}
-                      style={{ position: "sticky", right: 4, zIndex: 10, borderRadius: "var(--radius-sm)", border: "1px solid var(--accent-text)", background: "var(--accent-subtle)", padding: "2px 6px", fontSize: "10px", color: "var(--accent-text)", cursor: hunkActionDisabled ? "not-allowed" : "pointer", opacity: hunkActionDisabled ? 0.5 : 1 }}
+                      className="pi-diff-hunk-action-btn"
                     >
                       {hunkActionLabel ?? "Apply hunk"}
                     </button>
+                  </div>
+                </Decoration>,
+              );
+            } else if (idx > 0) {
+              out.push(
+                <Decoration key={`sep-${hunk.content}`}>
+                  <div className="pi-diff-hunk-bar">
+                    <span className="pi-diff-hunk-sep-text">{hunk.content}</span>
                   </div>
                 </Decoration>,
               );
@@ -488,18 +496,29 @@ function FallbackDiff({ diff }: { diff: string }) {
 
 function lineStyle(line: string): React.CSSProperties {
   // Order matters: check `+++` / `---` BEFORE `+` / `-`.
-  // Uses CSS variables from themes.css so colors adapt to dark/light.
+  // Uses semantic CSS variables from themes.css so colors adapt cleanly to dark/light.
   if (line.startsWith("+++") || line.startsWith("---")) {
     return { color: "var(--text-dim)" };
   }
   if (line.startsWith("@@")) {
-    return { background: "var(--bg-glass)", color: "var(--accent-text)" };
+    return {
+      background: "var(--bg-glass)",
+      color: "var(--text-secondary)",
+      padding: "1px 6px",
+      margin: "2px 0",
+    };
   }
   if (line.startsWith("+")) {
-    return { background: "rgba(52, 211, 153, 0.12)", color: "var(--success)" };
+    return {
+      background: "color-mix(in srgb, var(--git-add-color, #16a34a) 9%, transparent)",
+      color: "var(--text-primary)",
+    };
   }
   if (line.startsWith("-")) {
-    return { background: "rgba(248, 113, 113, 0.12)", color: "var(--error)" };
+    return {
+      background: "color-mix(in srgb, var(--git-del-color, #dc2626) 9%, transparent)",
+      color: "var(--text-primary)",
+    };
   }
-  return { color: "var(--text-dim)" };
+  return { color: "var(--text-secondary)" };
 }

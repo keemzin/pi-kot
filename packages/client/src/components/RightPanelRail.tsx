@@ -11,12 +11,14 @@ import {
 	Settings,
 	LogOut,
 } from "lucide-react";
-import type { ExplorerTab } from "../stores/layout-store";
+import { getStoredToken } from "../lib/api-client";
+import { useLayoutStore, type ExplorerTab } from "../stores/layout-store";
 import type { SessionContextResponse } from "../lib/api-client/types";
 import { ContextInspectPopover } from "./ContextBar";
 import { useI18n } from "../hooks/useI18n";
 
 interface RightPanelRailProps {
+	activeProjectId: string | undefined;
 	activeSessionId: string | undefined;
 	contextData: SessionContextResponse | undefined;
 	inspectData: SessionContextResponse | undefined;
@@ -35,6 +37,59 @@ interface RightPanelRailProps {
 	onSignOut: () => void;
 }
 
+function useGitChangedCount(projectId: string | undefined): number {
+	const fileChangeTick = useLayoutStore((s) => s.fileChangeTick);
+	const [count, setCount] = useState(0);
+
+	useEffect(() => {
+		if (!projectId) {
+			setCount(0);
+			return;
+		}
+		let cancelled = false;
+		let controller: AbortController | undefined;
+
+		const fetchCount = async () => {
+			if (document.hidden) return;
+			controller?.abort();
+			controller = new AbortController();
+			try {
+				const token = getStoredToken();
+				const headers: Record<string, string> = {};
+				if (token !== undefined) headers["Authorization"] = `Bearer ${token}`;
+				const qs = new URLSearchParams({ projectId });
+				const res = await fetch(`/api/v1/git/status?${qs}`, {
+					headers,
+					signal: controller.signal,
+				});
+				if (!res.ok) return;
+				const data = (await res.json()) as { isGitRepo?: boolean; files?: unknown[] };
+				if (!cancelled) {
+					setCount(data.isGitRepo && Array.isArray(data.files) ? data.files.length : 0);
+				}
+			} catch {
+				// Ignore abort/network errors — badge simply keeps previous count.
+			}
+		};
+
+		void fetchCount();
+		const interval = window.setInterval(() => { void fetchCount(); }, 20_000);
+		const onFocus = () => { void fetchCount(); };
+		window.addEventListener("focus", onFocus);
+		document.addEventListener("visibilitychange", onFocus);
+
+		return () => {
+			cancelled = true;
+			controller?.abort();
+			window.clearInterval(interval);
+			window.removeEventListener("focus", onFocus);
+			document.removeEventListener("visibilitychange", onFocus);
+		};
+	}, [projectId, fileChangeTick]);
+
+	return count;
+}
+
 function contextToneClass(data: SessionContextResponse | undefined): string {
 	const pct = data?.contextUsage?.percent;
 	if (typeof pct !== "number") return "";
@@ -43,12 +98,18 @@ function contextToneClass(data: SessionContextResponse | undefined): string {
 	return "";
 }
 
+function formatBadgeCount(count: number): string {
+	return count > 99 ? "99+" : String(count);
+}
+
 function RailItem({
 	id,
 	title,
 	description,
 	active,
 	toneClass = "",
+	badgeCount,
+	badgeTone = "default",
 	dot,
 	hoveredId,
 	onHover,
@@ -60,13 +121,16 @@ function RailItem({
 	description: string;
 	active?: boolean;
 	toneClass?: string;
-	dot?: "running" | "subtle";
+	badgeCount?: number;
+	badgeTone?: "default" | "running";
+	dot?: "running" | "subtle" | "warn" | "crit";
 	hoveredId: string | null;
 	onHover: (id: string | null) => void;
 	onClick: () => void;
 	children: React.ReactNode;
 }) {
 	const showTooltip = hoveredId === id;
+	const showBadge = typeof badgeCount === "number" && badgeCount > 0;
 	return (
 		<div
 			className="right-rail-item"
@@ -81,12 +145,19 @@ function RailItem({
 				aria-pressed={active}
 			>
 				{children}
-				{dot === "running" && (
-					<span className="right-rail-dot is-running" aria-hidden="true" />
-				)}
-				{dot === "subtle" && (
-					<span className="right-rail-dot" aria-hidden="true" />
-				)}
+				{showBadge ? (
+					<span
+						className={`right-rail-badge${badgeTone === "running" ? " is-running" : ""}${active ? " is-active" : ""}`}
+						aria-hidden="true"
+					>
+						{formatBadgeCount(badgeCount)}
+					</span>
+				) : dot ? (
+					<span
+						className={`right-rail-dot${dot !== "subtle" ? ` is-${dot}` : ""}`}
+						aria-hidden="true"
+					/>
+				) : null}
 			</button>
 			{showTooltip && (
 				<div className="right-rail-tooltip" role="tooltip">
@@ -103,6 +174,7 @@ function RailItem({
  * Shows clean panel icons with rich frosted hover cards on mouseover.
  */
 export function RightPanelRail({
+	activeProjectId,
 	activeSessionId,
 	contextData,
 	inspectData,
@@ -122,6 +194,7 @@ export function RightPanelRail({
 }: RightPanelRailProps) {
 	const { t } = useI18n();
 	const [hoveredId, setHoveredId] = useState<string | null>(null);
+	const gitChangedCount = useGitChangedCount(activeProjectId);
 
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
@@ -161,10 +234,19 @@ export function RightPanelRail({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [onToggleInspect, onToggleExplorerTab, onToggleTerminal]);
 
+	const ctxPctNum = contextData?.contextUsage?.percent;
 	const ctxPct =
-		typeof contextData?.contextUsage?.percent === "number"
-			? `${Math.round(contextData.contextUsage.percent)}% used`
+		typeof ctxPctNum === "number"
+			? `${Math.round(ctxPctNum)}% used`
 			: "Token usage & compaction";
+	const ctxDot =
+		inspectData !== undefined
+			? undefined
+			: typeof ctxPctNum === "number" && ctxPctNum >= 85
+				? "crit"
+				: typeof ctxPctNum === "number" && ctxPctNum >= 65
+					? "warn"
+					: undefined;
 
 	return (
 		<aside className="right-panel-rail" aria-label="Workspace panels">
@@ -176,6 +258,7 @@ export function RightPanelRail({
 						description={ctxPct}
 						active={inspectData !== undefined}
 						toneClass={contextToneClass(contextData)}
+						dot={ctxDot}
 						hoveredId={inspectData !== undefined ? null : hoveredId}
 						onHover={setHoveredId}
 						onClick={onToggleInspect}
@@ -206,8 +289,13 @@ export function RightPanelRail({
 				<RailItem
 					id="git"
 					title="Git"
-					description="Changes, diffs & history"
+					description={
+						gitChangedCount > 0
+							? `${gitChangedCount} changed file${gitChangedCount === 1 ? "" : "s"}`
+							: "Changes, diffs & history"
+					}
 					active={explorerTab === "git"}
+					badgeCount={gitChangedCount}
 					hoveredId={hoveredId}
 					onHover={setHoveredId}
 					onClick={() => onToggleExplorerTab("git")}
@@ -236,7 +324,8 @@ export function RightPanelRail({
 							: "Background jobs & logs"
 					}
 					active={explorerTab === "processes"}
-					dot={runningProcessesCount > 0 ? "running" : undefined}
+					badgeCount={runningProcessesCount}
+					badgeTone="running"
 					hoveredId={hoveredId}
 					onHover={setHoveredId}
 					onClick={() => onToggleExplorerTab("processes")}

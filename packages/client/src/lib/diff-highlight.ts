@@ -128,12 +128,14 @@ export function tokenizeHunksWithSyntax(
       highlight: isSupported && lang !== "plaintext",
       refractor: prismRefractor,
       language: isSupported ? lang : "javascript",
-      enhancers: [markEdits(hunks)],
+      // Use line-by-line pairing so pure added/deleted blocks stay flat instead
+      // of getting smeared with intraline edit marks against an unrelated line.
+      enhancers: [markEdits(hunks, { type: "line" })],
     });
   } catch {
     try {
       return tokenize(hunks, {
-        enhancers: [markEdits(hunks)],
+        enhancers: [markEdits(hunks, { type: "line" })],
       });
     } catch {
       return undefined;

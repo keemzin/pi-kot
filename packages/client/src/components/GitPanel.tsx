@@ -15,6 +15,8 @@ import {
 import { getStoredToken } from "../lib/api-client";
 import { useLayoutStore } from "../stores/layout-store";
 import { DiffBlock } from "./DiffBlock";
+import { getFileTypeIcon } from "./FileIcon";
+import { ToolPath } from "./ToolPath";
 
 /** Wrapper around fetch that includes the auth token when available. */
 async function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -638,7 +640,7 @@ export function GitPanel({ projectId }: Props) {
         </div>
       )}
       {opResult && (
-        <div style={{ padding: "4px 12px", fontSize: "10px", color: "var(--accent-text)", background: "rgba(152,195,121,0.08)", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ padding: "5px 12px", fontSize: "11px", color: "var(--git-add-color, #16a34a)", background: "color-mix(in srgb, var(--git-add-color, #16a34a) 9%, transparent)", borderBottom: "1px solid var(--border)" }}>
           {opResult}
         </div>
       )}
@@ -1007,68 +1009,45 @@ export function GitPanel({ projectId }: Props) {
       </div>
 
       {/* ── Fixed footer: Commit + Push/Pull ── */}
-      <div style={{ flexShrink: 0, borderTop: "1px solid var(--border)", background: "var(--bg-solid)" }}>
-        <div style={{ padding: "10px 12px 8px" }}>
-          <textarea
-            value={commitMessage}
-            onChange={(e) => setCommitMessage(e.target.value)}
-            placeholder="Commit message…"
-            rows={3}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commit();
-            }}
-            style={{
-              width: "100%", resize: "none", fontSize: "12px",
-              background: "var(--bg-glass)", border: "1px solid var(--border)",
-              borderRadius: "var(--radius-sm)", padding: "8px 10px",
-              color: "var(--text-primary)", outline: "none", fontFamily: "inherit",
-              lineHeight: 1.5,
-              transition: "border-color 0.12s ease",
-            }}
-            onFocus={(e) => { e.target.style.borderColor = "var(--border-bright)"; }}
-            onBlur={(e) => { e.target.style.borderColor = "var(--border)"; }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "6px" }}>
-            <span style={{ fontSize: "11px", color: "var(--text-dim)" }}>
-              {stagedFiles.length > 0
-                ? <span style={{ color: "var(--accent-text)" }}>{stagedFiles.length} staged</span>
-                : <span>0 staged</span>
-              }
-              <span style={{ opacity: 0.5, marginLeft: "4px", fontSize: "10px" }}>⌘↵ to commit</span>
-            </span>
-            <button
-              onClick={commit}
-              disabled={busy || stagedFiles.length === 0 || !commitMessage.trim()}
-              className={`git-action-btn git-commit-btn ${stagedFiles.length > 0 && commitMessage.trim() ? "ready" : "disabled"}`}
-              type="button"
-            >
-              Commit
-            </button>
-          </div>
+      <div className="git-commit-footer">
+        <div className="git-commit-heading">
+          <span className="git-commit-title">Commit</span>
+          <span className="git-commit-hint">
+            {stagedFiles.length > 0
+              ? `${stagedFiles.length} file${stagedFiles.length === 1 ? "" : "s"} staged · ⌘↵`
+              : "Stage files to enable commit."}
+          </span>
         </div>
-        {/* Fetch / Pull / Push — button group */}
-        <div style={{ padding: "0 12px 10px" }}>
-          <div className="git-remote-group">
-            <button onClick={doFetch} disabled={busy} className="git-remote-group-btn" type="button" title="Fetch from remote">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: "4px" }}>
-                <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
-              </svg>
+        <textarea
+          value={commitMessage}
+          onChange={(e) => setCommitMessage(e.target.value)}
+          placeholder="Commit message"
+          rows={2}
+          className="git-commit-input"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commit();
+          }}
+        />
+        <div className="git-commit-bar">
+          <div className="git-sync-pills">
+            <button onClick={doFetch} disabled={busy} className="git-sync-pill" type="button" title="Fetch from remote">
               Fetch
             </button>
-            <button onClick={doPull} disabled={busy} className="git-remote-group-btn" type="button" title="Pull from remote">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: "4px" }}>
-                <line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>
-              </svg>
+            <button onClick={doPull} disabled={busy} className="git-sync-pill" type="button" title="Pull from remote">
               Pull
             </button>
-            <button onClick={doPush} disabled={busy} className="git-remote-group-btn" type="button" title="Push to remote">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: "4px" }}>
-                <line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>
-              </svg>
+            <button onClick={doPush} disabled={busy} className="git-sync-pill" type="button" title="Push to remote">
               Push
             </button>
           </div>
+          <button
+            onClick={commit}
+            disabled={busy || stagedFiles.length === 0 || !commitMessage.trim()}
+            className={`git-action-btn git-commit-btn ${stagedFiles.length > 0 && commitMessage.trim() ? "ready" : "disabled"}`}
+            type="button"
+          >
+            Commit
+          </button>
         </div>
       </div>
     </div>
@@ -1126,64 +1105,39 @@ function FileGroup(props: FileGroupProps) {
           {props.groupActionLabel}
         </button>
       </div>
-      <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+      <ul style={{ listStyle: "none", padding: "2px 0", margin: 0 }}>
         {props.files.map((f) => {
-          const { fileName, dirPath } = splitPath(f.path);
+          const { fileName } = splitPath(f.path);
           const stats = getStatsForFile(f, props.staged, props.diffStats);
           const diffVirtualPath = `git-diff://${props.staged ? "staged" : "unstaged"}/${f.path}`;
           const isFileActive = props.activeDiffPath === diffVirtualPath;
           const isLoadingThis = props.loadingDiffPath === `${f.path}|${props.staged ? "staged" : "unstaged"}`;
 
           return (
-            <li key={f.path} style={{ borderBottom: "1px solid var(--border)" }}>
+            <li key={f.path}>
               <div
                 className={`git-file-row${isFileActive ? " active" : ""}`}
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "6px 12px",
-                  background: isFileActive ? "var(--accent-subtle)" : undefined,
-                  borderLeft: isFileActive ? "3px solid var(--accent)" : "3px solid transparent",
-                  transition: "background 0.15s ease",
+                  borderLeft: isFileActive ? "2px solid var(--accent)" : "2px solid transparent",
+                  background: isFileActive ? "color-mix(in srgb, var(--accent) 10%, transparent)" : undefined,
                 }}
               >
-                {/* Badge */}
+                {/* Status letter (semantic color, no heavy box) */}
                 <span
-                  style={{
-                    width: "18px",
-                    height: "18px",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: "var(--radius-xs, 3px)",
-                    fontSize: "10px",
-                    fontFamily: "monospace",
-                    fontWeight: 700,
-                    flexShrink: 0,
-                    color: kindColor(f.kind),
-                    background: kindBg(f.kind),
-                  }}
+                  className="git-status-letter"
+                  style={{ color: kindColor(f.kind) }}
                   title={f.kind}
                 >
                   {kindBadge(f.kind)}
                 </span>
 
-                {/* File info (click to open diff in editor) */}
+                {/* File type icon + smart single-line middle-truncated path */}
                 <div
+                  className="git-file-main"
                   onClick={() => props.onClickFile(f)}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "1px",
-                    cursor: "pointer",
-                    padding: "2px 0",
-                  }}
                   role="button"
                   tabIndex={0}
-                  title={`View diff in editor: ${f.path}`}
+                  title={`${f.path}${props.staged ? " (staged)" : " (not staged)"} — click for diff`}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
@@ -1191,64 +1145,28 @@ function FileGroup(props: FileGroupProps) {
                     }
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-                    <span
-                      style={{
-                        fontWeight: isFileActive ? 700 : 600,
-                        fontSize: "12px",
-                        color: isFileActive ? "var(--accent-text)" : "var(--text-primary)",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {fileName}
-                    </span>
-                    {/* Diff stats (+/-) */}
-                    {stats && (stats.additions > 0 || stats.deletions > 0) && (
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "3px",
-                          fontSize: "10px",
-                          fontFamily: "monospace",
-                          flexShrink: 0,
-                        }}
-                      >
-                        {stats.additions > 0 && (
-                          <span style={{ color: "var(--accent-text, #4ade80)" }}>
-                            +{stats.additions}
-                          </span>
-                        )}
-                        {stats.deletions > 0 && (
-                          <span style={{ color: "var(--error, #f87171)" }}>
-                            -{stats.deletions}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                  {dirPath && (
-                    <span
-                      style={{
-                        fontSize: "10px",
-                        color: "var(--text-dim)",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        fontFamily: "monospace",
-                      }}
-                      title={f.path}
-                    >
-                      {dirPath}
-                    </span>
-                  )}
+                  <span className="git-file-icon" aria-hidden="true">
+                    {getFileTypeIcon(fileName, 13)}
+                  </span>
+                  <span className={`git-file-path${isFileActive ? " is-active" : ""}`}>
+                    <ToolPath value={f.path} />
+                  </span>
                 </div>
 
-                {/* Hover icon actions */}
+                {/* Semantic diff stats (+/-) */}
+                {stats && (stats.additions > 0 || stats.deletions > 0) && (
+                  <span className="git-file-stats">
+                    {stats.additions > 0 && (
+                      <span className="git-stat-add">+{stats.additions}</span>
+                    )}
+                    {stats.deletions > 0 && (
+                      <span className="git-stat-del">-{stats.deletions}</span>
+                    )}
+                  </span>
+                )}
+
+                {/* Compact hover icon actions */}
                 <div className={`git-file-actions${props.pendingRevert === f.path ? " has-pending" : ""}`}>
-                  {/* Open working file in Editor button */}
                   {props.onOpenFile && (
                     <button
                       onClick={(e) => {
@@ -1256,14 +1174,13 @@ function FileGroup(props: FileGroupProps) {
                         props.onOpenFile!(f.path, fileName);
                       }}
                       className="git-icon-btn"
-                      title="Open working file in editor"
+                      title="Open file in editor"
                       type="button"
                     >
                       <FileText size={12} />
                     </button>
                   )}
 
-                  {/* Revert / Discard button */}
                   {props.onRevert && (
                     <button
                       onClick={(e) => {
@@ -1278,10 +1195,9 @@ function FileGroup(props: FileGroupProps) {
                               width: "auto",
                               padding: "2px 6px",
                               fontSize: "10px",
-                              color: "var(--error)",
+                              color: "var(--git-del-color, #dc2626)",
                               fontWeight: 600,
-                              background: "rgba(248, 113, 113, 0.15)",
-                              borderColor: "rgba(248, 113, 113, 0.3)",
+                              background: "color-mix(in srgb, var(--git-del-color, #dc2626) 14%, transparent)",
                             }
                           : undefined
                       }
@@ -1291,7 +1207,6 @@ function FileGroup(props: FileGroupProps) {
                     </button>
                   )}
 
-                  {/* Stage / Unstage icon button */}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1304,7 +1219,6 @@ function FileGroup(props: FileGroupProps) {
                     {props.staged ? <Minus size={13} /> : <Plus size={13} />}
                   </button>
 
-                  {/* Open Diff in Editor button */}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1317,7 +1231,7 @@ function FileGroup(props: FileGroupProps) {
                     {isLoadingThis ? (
                       <RefreshCw size={12} style={{ animation: "spin 1s linear infinite" }} />
                     ) : (
-                      <FileDiff size={13} style={{ color: isFileActive ? "var(--accent)" : undefined }} />
+                      <FileDiff size={12} style={{ color: isFileActive ? "var(--accent)" : undefined }} />
                     )}
                   </button>
                 </div>
@@ -1380,11 +1294,12 @@ function kindBadge(kind: FileStatusKind): string {
 
 function kindColor(kind: FileStatusKind): string {
   switch (kind) {
-    case "modified": return "var(--accent-text, #e5c07b)";
-    case "added": return "#98c379";
-    case "deleted": return "var(--error, #e06c75)";
-    case "untracked": return "#61afef";
-    case "conflicted": return "var(--error, #e06c75)";
+    case "modified": return "var(--git-mod-color, #d97706)";
+    case "added": return "var(--git-add-color, #16a34a)";
+    case "deleted": return "var(--git-del-color, #dc2626)";
+    case "untracked": return "var(--git-add-color, #16a34a)";
+    case "renamed": return "#2563eb";
+    case "conflicted": return "var(--git-del-color, #dc2626)";
     default: return "var(--text-dim)";
   }
 }

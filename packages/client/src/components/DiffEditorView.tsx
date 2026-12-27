@@ -3,18 +3,17 @@ import {
   Check,
   Columns2,
   Copy,
-  ExternalLink,
   FileCode2,
-  FileDiff,
   Minus,
   Plus,
-  RefreshCw,
   RotateCcw,
   Rows2,
 } from "lucide-react";
 import { getStoredToken } from "../lib/api-client";
 import { useLayoutStore, type ViewerTab } from "../stores/layout-store";
 import { DiffBlock } from "./DiffBlock";
+import { getFileTypeIcon } from "./FileIcon";
+import { ToolPath } from "./ToolPath";
 
 async function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const token = getStoredToken();
@@ -66,7 +65,7 @@ export function DiffEditorView({
   const closeFileViewerTab = useLayoutStore((s) => s.closeFileViewerTab);
 
   const rawPath = tab.originalPath ?? tab.name;
-  const { dir, name } = splitPath(rawPath);
+  const { name } = splitPath(rawPath);
   const stats = tab.diff ? parseStatsFromDiff(tab.diff) : { additions: 0, deletions: 0 };
 
   const handleCopy = () => {
@@ -139,103 +138,46 @@ export function DiffEditorView({
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", overflow: "hidden", background: "var(--bg-solid)" }}>
       {/* ── Top Diff Toolbar ── */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "6px 14px",
-          borderBottom: "1px solid var(--border)",
-          background: "var(--bg-subtle)",
-          gap: "8px",
-          flexShrink: 0,
-        }}
-      >
-        {/* Left: icon, breadcrumbs, badges, stats */}
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, overflow: "hidden" }}>
-          <FileDiff size={15} style={{ color: "var(--accent)", flexShrink: 0 }} />
-          <div style={{ display: "flex", alignItems: "baseline", gap: "2px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {dir && <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono, monospace)", fontSize: "11px" }}>{dir}</span>}
-            <span style={{ color: "var(--text-primary)", fontFamily: "var(--font-mono, monospace)", fontWeight: 600, fontSize: "12px" }}>{name}</span>
-          </div>
+      <div className="diff-editor-toolbar">
+        {/* Left: file icon, smart middle-truncated path, subtle badge, stats */}
+        <div className="diff-editor-toolbar-left">
+          <span className="diff-editor-file-icon" aria-hidden="true">
+            {getFileTypeIcon(name, 14)}
+          </span>
+          <span className="diff-editor-path" title={rawPath}>
+            <ToolPath value={rawPath} />
+          </span>
 
           {/* Badges */}
           {tab.commitHash ? (
-            <span
-              style={{
-                borderRadius: "4px",
-                background: "rgba(168, 85, 247, 0.15)",
-                border: "1px solid rgba(168, 85, 247, 0.3)",
-                color: "#c084fc",
-                padding: "1px 6px",
-                fontSize: "10px",
-                fontFamily: "monospace",
-                flexShrink: 0,
-              }}
-            >
-              commit {tab.commitHash.slice(0, 7)}
+            <span className="diff-editor-badge diff-editor-badge-commit">
+              {tab.commitHash.slice(0, 7)}
             </span>
           ) : tab.staged ? (
-            <span
-              style={{
-                borderRadius: "4px",
-                background: "rgba(34, 197, 94, 0.15)",
-                border: "1px solid rgba(34, 197, 94, 0.3)",
-                color: "var(--success, #22c55e)",
-                padding: "1px 6px",
-                fontSize: "10px",
-                fontWeight: 600,
-                letterSpacing: "0.04em",
-                textTransform: "uppercase",
-                flexShrink: 0,
-              }}
-            >
-              staged
+            <span className="diff-editor-badge diff-editor-badge-staged">
+              Staged
             </span>
           ) : (
-            <span
-              style={{
-                borderRadius: "4px",
-                background: "rgba(245, 158, 11, 0.15)",
-                border: "1px solid rgba(245, 158, 11, 0.3)",
-                color: "#f59e0b",
-                padding: "1px 6px",
-                fontSize: "10px",
-                fontWeight: 600,
-                letterSpacing: "0.04em",
-                textTransform: "uppercase",
-                flexShrink: 0,
-              }}
-            >
-              working tree
+            <span className="diff-editor-badge diff-editor-badge-working">
+              Working
             </span>
           )}
 
-          {/* Stats pill */}
+          {/* Stats */}
           {(stats.additions > 0 || stats.deletions > 0) && (
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-                fontFamily: "var(--font-mono, monospace)",
-                fontSize: "11px",
-                fontVariantNumeric: "tabular-nums",
-                flexShrink: 0,
-              }}
-            >
+            <div className="diff-editor-stats">
               {stats.additions > 0 && (
-                <span style={{ color: "var(--success, #22c55e)", fontWeight: 600 }}>+{stats.additions}</span>
+                <span className="git-stat-add">+{stats.additions}</span>
               )}
               {stats.deletions > 0 && (
-                <span style={{ color: "var(--error, #ef4444)", fontWeight: 600 }}>−{stats.deletions}</span>
+                <span className="git-stat-del">−{stats.deletions}</span>
               )}
             </div>
           )}
         </div>
 
         {/* Right: Actions and Unified/Split switcher */}
-        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+        <div className="diff-editor-toolbar-right">
           {/* Copy path */}
           <button
             type="button"

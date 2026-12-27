@@ -217,6 +217,7 @@ export function App() {
 
   const contextData = useContextData(activeSessionId);
   const runningProcessesCount = useProcessesStore((s) => selectRunningCount(s, activeSessionId));
+  const hasArtifacts = useLayoutStore((s) => s.artifactItems.length > 0);
 
   const {
     sidebarCollapsed, showTreePanel, showSettings, showOrch, showMCP, showTerminal,
@@ -1322,6 +1323,7 @@ export function App() {
           {/* Desktop vertical right-edge panel rail (below top header) */}
           {!isMobile && (
             <RightPanelRail
+              activeProjectId={activeProjectId}
               activeSessionId={activeSessionId}
               contextData={contextData ?? undefined}
               inspectData={inspectData}
@@ -1340,7 +1342,7 @@ export function App() {
                 }
               }}
               runningProcessesCount={runningProcessesCount}
-              hasArtifacts={useLayoutStore.getState().artifactItems.length > 0}
+              hasArtifacts={hasArtifacts}
               showMCP={showMCP}
               onOpenMCP={() => setShowMCP(true)}
               showSettings={showSettings}
