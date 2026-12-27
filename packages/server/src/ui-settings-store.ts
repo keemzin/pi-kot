@@ -38,9 +38,6 @@ export type UiSettings = {
 	userBubbleColor?: string | null;
 	userBubbleTextColor?: string | null;
 	userBubbleBorderColor?: string | null;
-	/** Split-flap departure board on the empty chat state (PI-KOT → PI-SDK). */
-	emptyFlapEnabled: boolean;
-	emptyFlapWords: string[];
 	/** Color inline code snippets with the theme accent color. */
 	accentInlineCode: boolean;
 	/** Starred / favorited session IDs. */
@@ -67,8 +64,6 @@ const DEFAULTS: UiSettings = {
 	userBubbleColor: null,
 	userBubbleTextColor: null,
 	userBubbleBorderColor: null,
-	emptyFlapEnabled: true,
-	emptyFlapWords: ["PI-KOT 1.2.3", "PI-SDK 1.7.0"],
 	accentInlineCode: false,
 	favoriteSessions: [],
 };
@@ -124,17 +119,6 @@ function normalize(value: unknown): UiSettings {
 		typeof v.userBubbleBorderColor === "string"
 	)
 		settings.userBubbleBorderColor = v.userBubbleBorderColor;
-	// Split-flap board: sanitize phrases (uppercased at render, capped length/count)
-	if (typeof v.emptyFlapEnabled === "boolean")
-		settings.emptyFlapEnabled = v.emptyFlapEnabled;
-	if (Array.isArray(v.emptyFlapWords)) {
-		const words = v.emptyFlapWords
-			.map((w) => (typeof w === "string" ? w.trim() : ""))
-			.filter((w) => w.length > 0)
-			.slice(0, 8)
-			.map((w) => w.slice(0, 32));
-		if (words.length > 0) settings.emptyFlapWords = words;
-	}
 	if (typeof v.accentInlineCode === "boolean")
 		settings.accentInlineCode = v.accentInlineCode;
 	if (Array.isArray(v.favoriteSessions)) {

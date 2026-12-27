@@ -9,12 +9,7 @@ const LS_GROUPED_TOOL_DISPLAY = "pi-kot/grouped-tool-display";
 const LS_TRAIL_DEFAULT_VIEW = "pi-kot/trail-default-view";
 const LS_SHOW_TURN_FILES = "pi-kot/show-turn-files";
 const LS_SWIPE_TO_OPEN_SIDEBAR = "pi-kot/swipe-to-open-sidebar";
-const LS_EMPTY_FLAP_ENABLED = "pi-kot/empty-flap-enabled";
-const LS_EMPTY_FLAP_WORDS = "pi-kot/empty-flap-words";
-const LS_EMPTY_FLAP_SIZE = "pi-kot/empty-flap-size";
 const LS_ACCENT_INLINE_CODE = "pi-kot/accent-inline-code";
-
-const DEFAULT_EMPTY_FLAP_WORDS = ["PI-KOT 1.2.3", "PI-SDK 1.7.0"];
 
 function loadAccentInlineCode(): boolean {
 	if (typeof window === "undefined") return false;
@@ -123,34 +118,6 @@ function loadSwipeToOpenSidebar(): boolean {
 	}
 }
 
-function loadEmptyFlapEnabled(): boolean {
-	if (typeof window === "undefined") return true;
-	try {
-		const v = localStorage.getItem(LS_EMPTY_FLAP_ENABLED);
-		return v === null ? true : v === "true";
-	} catch {
-		return true;
-	}
-}
-
-function loadEmptyFlapWords(): string[] {
-	if (typeof window === "undefined") return DEFAULT_EMPTY_FLAP_WORDS;
-	try {
-		const raw = localStorage.getItem(LS_EMPTY_FLAP_WORDS);
-		if (!raw) return DEFAULT_EMPTY_FLAP_WORDS;
-		const parsed: unknown = JSON.parse(raw);
-		if (!Array.isArray(parsed)) return DEFAULT_EMPTY_FLAP_WORDS;
-		const words = parsed
-			.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
-			.map((w) => w.trim())
-			.slice(0, 8)
-			.map((w) => w.slice(0, 32));
-		return words.length > 0 ? words : DEFAULT_EMPTY_FLAP_WORDS;
-	} catch {
-		return DEFAULT_EMPTY_FLAP_WORDS;
-	}
-}
-
 export interface PreferencesState {
 	stickyUserHeader: boolean;
 	setStickyUserHeader: (enabled: boolean) => void;
@@ -176,11 +143,6 @@ export interface PreferencesState {
 	/** Horizontal swipe (left/right) on touch screens opens/collapses the sidebar. */
 	swipeToOpenSidebar: boolean;
 	setSwipeToOpenSidebar: (enabled: boolean) => void;
-	/** Split-flap departure board on the empty chat state. */
-	emptyFlapEnabled: boolean;
-	setEmptyFlapEnabled: (enabled: boolean) => void;
-	emptyFlapWords: string[];
-	setEmptyFlapWords: (words: string[]) => void;
 	/** Color inline code snippets with the theme accent color. */
 	accentInlineCode: boolean;
 	setAccentInlineCode: (enabled: boolean) => void;
@@ -274,8 +236,6 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
 	},
 
 	swipeToOpenSidebar: loadSwipeToOpenSidebar(),
-	emptyFlapEnabled: loadEmptyFlapEnabled(),
-	emptyFlapWords: loadEmptyFlapWords(),
 
 	setSwipeToOpenSidebar: (enabled) => {
 		try {
@@ -284,33 +244,6 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
 			// private mode
 		}
 		set({ swipeToOpenSidebar: enabled });
-	},
-
-	setEmptyFlapEnabled: (enabled) => {
-		try {
-			localStorage.setItem(LS_EMPTY_FLAP_ENABLED, String(enabled));
-		} catch {
-			// private mode
-		}
-		set({ emptyFlapEnabled: enabled });
-	},
-
-	setEmptyFlapWords: (words) => {
-		const cleaned = Array.isArray(words)
-			? words
-					.map((w) => String(w).trim())
-					.filter((w) => w.length > 0)
-					.slice(0, 8)
-					.map((w) => w.slice(0, 32))
-			: [...DEFAULT_EMPTY_FLAP_WORDS];
-		try {
-			localStorage.setItem(LS_EMPTY_FLAP_WORDS, JSON.stringify(cleaned));
-		} catch {
-			// private mode
-		}
-		set({
-			emptyFlapWords: cleaned.length > 0 ? cleaned : DEFAULT_EMPTY_FLAP_WORDS,
-		});
 	},
 
 	accentInlineCode: loadAccentInlineCode(),

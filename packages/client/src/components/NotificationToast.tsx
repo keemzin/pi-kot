@@ -81,6 +81,18 @@ export function NotificationToast() {
 
         <div className="toast-card-body">
           <div className="toast-card-message">{message}</div>
+          {liveNotification.action && (
+            <button
+              type="button"
+              className="toast-card-action-btn"
+              onClick={() => {
+                liveNotification.action?.onClick();
+                handleDismiss();
+              }}
+            >
+              {liveNotification.action.label}
+            </button>
+          )}
         </div>
 
         {/* Animated countdown progress bar */}

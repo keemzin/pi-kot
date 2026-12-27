@@ -6,6 +6,7 @@ import { usePreferencesStore } from "../stores/preferences-store";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { ToolPath } from "./ToolPath";
+import { ElapsedTimer } from "./ElapsedTimer";
 import { useI18n } from "../hooks/useI18n";
 
 /* ── Types ─────────────────────────────────────────────────────────────── */
@@ -643,10 +644,26 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 	const [localExpanded, setLocalExpanded] = useState<boolean | undefined>();
 	const [detailsOpen, setDetailsOpen] = useState(initialExpanded);
 	const [justCompleted, setJustCompleted] = useState(false);
+	const [minShimmerActive, setMinShimmerActive] = useState(false);
 	const wasRunning = useRef(result === undefined);
+	const startedAtRef = useRef<number | null>(
+		result === undefined && !suppressRunning ? Date.now() : null,
+	);
+	const settledDurationRef = useRef<number | undefined>(undefined);
 	const argsPreRef = useRef<HTMLPreElement>(null);
 	useEffect(() => {
+		if (result === undefined && !suppressRunning) {
+			if (startedAtRef.current === null) startedAtRef.current = Date.now();
+			setMinShimmerActive(true);
+			const floor = window.setTimeout(() => setMinShimmerActive(false), 300);
+			return () => window.clearTimeout(floor);
+		}
+	}, [result, suppressRunning]);
+	useEffect(() => {
 		if (wasRunning.current && result !== undefined) {
+			if (startedAtRef.current !== null) {
+				settledDurationRef.current = Math.max(100, Date.now() - startedAtRef.current);
+			}
 			setJustCompleted(true);
 			const t = setTimeout(() => setJustCompleted(false), 600);
 			return () => clearTimeout(t);
@@ -716,7 +733,7 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 			</span>
 			<div className="tool-timeline-content">
 				<div 
-					className={`tool-timeline-row ${hasDetails ? "clickable" : ""}`}
+					className={`tool-timeline-row ${hasDetails ? "clickable" : ""}${isRunning || minShimmerActive ? " is-shimmering" : ""}`}
 					onClick={hasDetails ? () => setDetailsOpen(o => !o) : undefined}
 					role={hasDetails ? "button" : undefined}
 					tabIndex={hasDetails ? 0 : undefined}
@@ -743,6 +760,15 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 							<span className="tool-timeline-pulse-dot" />
 							{t("chat.running")}
 						</span>
+					)}
+					{(isRunning || settledDurationRef.current !== undefined) && (
+						<ElapsedTimer
+							running={isRunning}
+							startedAt={startedAtRef.current}
+							durationMs={settledDurationRef.current}
+							intervalMs={250}
+							className="tool-timeline-duration"
+						/>
 					)}
 					{hasDetails && (
 						<span className={`tool-timeline-chevron-toggle ${detailsOpen ? "open" : ""}`}>

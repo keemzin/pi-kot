@@ -40,6 +40,8 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSend = useSelectionBridge((s) => s.pendingSend);
   const consumeSend = useSelectionBridge((s) => s.consumeSend);
+  const pendingInsert = useSelectionBridge((s) => s.pendingInsert);
+  const consumeInsert = useSelectionBridge((s) => s.consumeInsert);
   const isStreaming = useSessionStore((s) => s.streamState.isStreaming);
   const activeToolName = useSessionStore((s) => s.streamState.activeToolName);
   const planModeActive = usePlanReviewStore((s) => s.planModeActive);
@@ -417,6 +419,21 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     }
     consumeSend();
   }, [pendingSend, syncChips]);
+
+  // ── Starter chip → composer: populate prompt without auto-sending ──
+  useEffect(() => {
+    if (pendingInsert === undefined) return;
+    const el = textareaRef.current;
+    if (el !== null) {
+      el.value = pendingInsert.text;
+      el.setSelectionRange(pendingInsert.text.length, pendingInsert.text.length);
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+      el.focus();
+      syncChips();
+    }
+    consumeInsert();
+  }, [pendingInsert, consumeInsert, syncChips]);
 
   // ── @-autocomplete logic ──
 

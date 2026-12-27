@@ -10,9 +10,8 @@ import {
 } from "../../lib/theme";
 import { getUiSettings, updateUiSettings } from "../../lib/api-client";
 import { usePreferencesStore } from "../../stores/preferences-store";
-import { SplitFlapText } from "../SplitFlapText";
 import { useI18n } from "../../hooks/useI18n";
-import { Palette, MessageSquare, Sliders, Sparkles, RotateCcw, MessageCircle } from "lucide-react";
+import { Palette, MessageSquare, Sliders, RotateCcw, MessageCircle } from "lucide-react";
 import { SettingCard, SettingRow, SettingToggle, SettingDivider } from "./shared";
 
 type UiSettings = {
@@ -30,8 +29,6 @@ type UiSettings = {
 	userBubbleColor?: string | null;
 	userBubbleTextColor?: string | null;
 	userBubbleBorderColor?: string | null;
-	emptyFlapEnabled?: boolean;
-	emptyFlapWords?: string[];
 	accentInlineCode?: boolean;
 };
 
@@ -117,10 +114,6 @@ export function AppearanceTab() {
 	const zSetTrailView = usePreferencesStore((s) => s.setTrailDefaultView);
 	const zSetTurnFiles = usePreferencesStore((s) => s.setShowTurnFiles);
 	const zSetSwipeSidebar = usePreferencesStore((s) => s.setSwipeToOpenSidebar);
-	const zFlapEnabled = usePreferencesStore((s) => s.emptyFlapEnabled);
-	const zFlapWords = usePreferencesStore((s) => s.emptyFlapWords);
-	const zSetFlapEnabled = usePreferencesStore((s) => s.setEmptyFlapEnabled);
-	const zSetFlapWords = usePreferencesStore((s) => s.setEmptyFlapWords);
 	const zAccentInline = usePreferencesStore((s) => s.accentInlineCode);
 	const zSetAccentInline = usePreferencesStore((s) => s.setAccentInlineCode);
 
@@ -133,9 +126,6 @@ export function AppearanceTab() {
 	const [trailView, setTrailView] = useState<"full" | "justify">(zTrailView);
 	const [showTurnFiles, setShowTurnFiles] = useState(zTurnFiles);
 	const [swipeToOpenSidebar, setSwipeToOpenSidebar] = useState(zSwipeSidebar);
-	const [flapEnabled, setFlapEnabled] = useState(zFlapEnabled);
-	const [flapWords, setFlapWords] = useState(zFlapWords);
-	const [flapWordsDraft, setFlapWordsDraft] = useState(zFlapWords.join(", "));
 	const [accentInlineCode, setAccentInlineCode] = useState(zAccentInline);
 
 	// ── User bubble (use ref to avoid stale closure in updateBubbleColor) ──
@@ -233,15 +223,6 @@ export function AppearanceTab() {
 				if (typeof server.swipeToOpenSidebar === "boolean") {
 					setSwipeToOpenSidebar(server.swipeToOpenSidebar);
 					zSetSwipeSidebar(server.swipeToOpenSidebar);
-				}
-				if (typeof server.emptyFlapEnabled === "boolean") {
-					setFlapEnabled(server.emptyFlapEnabled);
-					zSetFlapEnabled(server.emptyFlapEnabled);
-				}
-				if (Array.isArray(server.emptyFlapWords)) {
-					setFlapWords(server.emptyFlapWords);
-					setFlapWordsDraft(server.emptyFlapWords.join(", "));
-					zSetFlapWords(server.emptyFlapWords);
 				}
 				if (typeof server.accentInlineCode === "boolean") {
 					setAccentInlineCode(server.accentInlineCode);
@@ -352,36 +333,10 @@ export function AppearanceTab() {
 		persist({ swipeToOpenSidebar: val });
 	};
 
-	// ── Split-flap empty state ──
-	const toggleFlapEnabled = (val: boolean) => {
-		setFlapEnabled(val);
-		zSetFlapEnabled(val);
-		persist({ emptyFlapEnabled: val });
-	};
-
 	const toggleAccentInlineCode = (val: boolean) => {
 		setAccentInlineCode(val);
 		zSetAccentInline(val);
 		persist({ accentInlineCode: val });
-	};
-
-	const saveFlapWords = (raw: string) => {
-		const words = raw
-			.split(",")
-			.map((w) => w.trim())
-			.filter((w) => w.length > 0)
-			.slice(0, 8)
-			.map((w) => w.slice(0, 32));
-		const cleaned =
-			words.length > 0
-				? words
-				: flapWords.length > 0
-					? flapWords
-					: ["PI-KOT 1.2.3", "PI-SDK 1.7.0"];
-		setFlapWords(cleaned);
-		setFlapWordsDraft(cleaned.join(", "));
-		zSetFlapWords(cleaned);
-		persist({ emptyFlapWords: cleaned });
 	};
 
 	const selectBubblePreset = (idx: number) => {
@@ -920,76 +875,6 @@ export function AppearanceTab() {
 						ariaLabel={t("settings.appearance.swipeSidebar")}
 					/>
 				</SettingRow>
-			</SettingCard>
-
-			{/* Card 5: Empty State Welcome */}
-			<SettingCard
-				icon={<Sparkles size={15} />}
-				title={t("settings.appearance.emptyState")}
-				subtitle="Interactive greeting board for newly created chat sessions"
-			>
-				<SettingRow
-					label={t("settings.appearance.splitFlap")}
-					hint={t("settings.appearance.splitFlapHint")}
-				>
-					<SettingToggle
-						checked={flapEnabled}
-						onChange={toggleFlapEnabled}
-						ariaLabel={t("settings.appearance.splitFlap")}
-					/>
-				</SettingRow>
-
-				{flapEnabled && (
-					<>
-						<SettingDivider />
-						<div className="settings-item-row stacked">
-							<div className="settings-item-info">
-								<div className="settings-item-label">
-									{t("settings.appearance.splitFlapPhrases")}
-								</div>
-								<div className="settings-item-desc">
-									{t("settings.appearance.splitFlapPhrasesHint")}
-								</div>
-							</div>
-							<input
-								value={flapWordsDraft}
-								onChange={(e) => setFlapWordsDraft(e.target.value)}
-								onBlur={() => saveFlapWords(flapWordsDraft)}
-								onKeyDown={(e) => {
-									if (e.key === "Enter") saveFlapWords(flapWordsDraft);
-								}}
-								className="settings-input"
-								placeholder="PI-KOT 1.2.3, PI-SDK 1.7.0"
-							/>
-						</div>
-
-						{/* Live departure board preview */}
-						<div
-							style={{
-								marginTop: 4,
-								padding: "16px 12px",
-								borderRadius: "var(--radius-md)",
-								border: "1px solid var(--border)",
-								background: "var(--bg-glass-strong)",
-								display: "flex",
-								justifyContent: "center",
-								overflow: "hidden",
-								maxWidth: "100%",
-							}}
-						>
-							<SplitFlapText
-								words={flapWords}
-								flipDuration={0.12}
-								stagger={0.05}
-								cycleDelay={2600}
-								flipsPerChar={7}
-								gap={4}
-								tileRadius={6}
-								fontSize={14}
-							/>
-						</div>
-					</>
-				)}
 			</SettingCard>
 		</div>
 	);

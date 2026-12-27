@@ -1,8 +1,9 @@
-import { useState, useMemo } from "react";
-import { Star, Archive, Plus, Search, ChevronRight, ChevronDown } from "lucide-react";
-import type { SessionSummary } from "../lib/api-client";
+import { useState, useMemo, useEffect } from "react";
+import { Star, Archive, Trash2, Plus, Search, ChevronRight, ChevronDown } from "lucide-react";
+import { deleteSession, type SessionSummary } from "../lib/api-client";
 import { useSessionStore } from "../stores/session-store";
 import { useFavoriteStore } from "../stores/favorite-store";
+import { useExtensionUIStore } from "../stores/extension-ui-store";
 import { confirmDialog } from "../stores/dialog-store";
 import { useI18n } from "../hooks/useI18n";
 
@@ -68,6 +69,25 @@ export function SessionList({
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [favoritesCollapsed, setFavoritesCollapsed] = useState(false);
+  const [shiftHeld, setShiftHeld] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Shift") setShiftHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Shift") setShiftHeld(false);
+    };
+    const onBlur = () => setShiftHeld(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   const supervisors = useMemo(() => sessions.filter((s) => !s.supervisorId), [sessions]);
   const workers = useMemo(() => sessions.filter((s) => s.supervisorId), [sessions]);
@@ -125,6 +145,7 @@ export function SessionList({
     const childWorkers = workers.filter((w) => w.supervisorId === supervisor.sessionId);
     const isExpandedGroup = expandedWorkerGroups.has(supervisor.sessionId);
     const isActive = activeSessionId === supervisor.sessionId;
+    const isWorking = isStreaming && isActive;
     const displayName = supervisor.name ?? `Session ${supervisor.sessionId.slice(0, 8)}`;
     const isFav = isFavorite(supervisor.sessionId);
     const relativeTime = formatRelativeTime(supervisor.lastActivityAt || supervisor.createdAt);
@@ -137,7 +158,7 @@ export function SessionList({
             e.stopPropagation();
             onSelect(supervisor.sessionId);
           }}
-          className={`session-item${isActive ? " active" : ""}`}
+          className={`session-item${isActive ? " active" : ""}${isWorking ? " is-working" : ""}`}
           onDoubleClick={(e) => {
             e.stopPropagation();
             onRenameStart(supervisor.sessionId, displayName);
@@ -170,14 +191,23 @@ export function SessionList({
               <span className="session-name" title={displayName}>{displayName}</span>
 
               <div className="session-item-meta">
-                {isFav && (
-                  <span className="session-fav-indicator" title="Favorited">
-                    <Star size={11} fill="currentColor" />
-                  </span>
-                )}
-                {relativeTime && <span className="session-time">{relativeTime}</span>}
+                <div className="session-item-status">
+                  {isWorking ? (
+                    <span className="session-working-dot" aria-label="Working" title="Working" />
+                  ) : (
+                    <>
+                      {isFav && (
+                        <span className="session-fav-indicator" title="Favorited">
+                          <Star size={11} fill="currentColor" />
+                        </span>
+                      )}
+                      {relativeTime && <span className="session-time">{relativeTime}</span>}
+                    </>
+                  )}
+                </div>
                 <div className="session-actions">
                   <button
+                    type="button"
                     className={`session-action-btn session-fav-btn${isFav ? " favorited" : ""}`}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -188,24 +218,46 @@ export function SessionList({
                     <Star size={12} fill={isFav ? "currentColor" : "none"} />
                   </button>
                   <button
-                    className="session-action-btn session-archive-btn"
-                    title="Archive session"
+                    type="button"
+                    className={`session-action-btn session-archive-btn${shiftHeld ? " is-danger" : ""}`}
+                    title={shiftHeld ? "Delete session" : "Archive session (hold Shift to delete)"}
                     onClick={async (e) => {
                       e.stopPropagation();
-                      const ok = await confirmDialog({
-                        title: "Archive Session",
-                        message: `Archive "${displayName}"?`,
-                        detail: "This session will be moved to the archive list. You can restore it anytime.",
-                        confirmText: "Archive",
-                        tone: "warning",
-                      });
-                      if (ok) {
-                        unfavoriteFav(supervisor.sessionId);
-                        useSessionStore.getState().archiveSession(supervisor.sessionId);
+                      const sessionId = supervisor.sessionId;
+                      if (e.shiftKey || shiftHeld) {
+                        const ok = await confirmDialog({
+                          title: "Delete Session",
+                          message: `Delete "${displayName}" permanently?`,
+                          detail: "This removes the session and cannot be undone.",
+                          confirmText: "Delete",
+                          tone: "danger",
+                        });
+                        if (ok) {
+                          unfavoriteFav(sessionId);
+                          await deleteSession(sessionId).catch(() => {});
+                          await useSessionStore.getState().refreshSessions();
+                        }
+                        return;
                       }
+                      const wasFav = isFav;
+                      unfavoriteFav(sessionId);
+                      await useSessionStore.getState().archiveSession(sessionId);
+                      useExtensionUIStore.getState().pushNotification({
+                        message: `Archived "${displayName}"`,
+                        type: "info",
+                        action: {
+                          label: "Undo",
+                          onClick: () => {
+                            if (wasFav) toggleFav(sessionId);
+                            void useSessionStore
+                              .getState()
+                              .unarchiveSession(sessionId, projectId);
+                          },
+                        },
+                      });
                     }}
                   >
-                    <Archive size={12} />
+                    {shiftHeld ? <Trash2 size={12} /> : <Archive size={12} />}
                   </button>
                 </div>
               </div>

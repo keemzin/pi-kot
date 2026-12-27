@@ -77,6 +77,11 @@ export interface ExtensionUINotification {
   type: "info" | "warning" | "error";
   /** ISO timestamp when the notification was created. */
   createdAt: number;
+  /** Optional quick action button (e.g. Undo). */
+  action?: {
+    label: string;
+    onClick: () => void;
+  };
 }
 
 // ── State ───────────────────────────────────────────────────────────
@@ -101,6 +106,13 @@ interface ExtensionUIActions {
   cancelCommand: () => void;
   /** Dismiss a notification by id. */
   dismissNotification: (id: string) => void;
+  /** Push a local UI notification toast (optionally with an action button). */
+  pushNotification: (input: {
+    message: string;
+    type?: "info" | "warning" | "error";
+    action?: { label: string; onClick: () => void };
+    ttlMs?: number;
+  }) => string;
 }
 
 type ExtensionUIStore = ExtensionUIState & ExtensionUIActions;
@@ -219,5 +231,25 @@ export const useExtensionUIStore = create<ExtensionUIStore>((set) => ({
     set((state) => ({
       notifications: state.notifications.filter((n) => n.id !== id),
     }));
+  },
+
+  pushNotification: ({ message, type = "info", action, ttlMs = 6000 }) => {
+    const id = `ui-notif-${++_notifCounter}`;
+    const notif: ExtensionUINotification = {
+      id,
+      message,
+      type,
+      createdAt: Date.now(),
+      action,
+    };
+    set((state) => ({
+      notifications: [...state.notifications, notif],
+    }));
+    window.setTimeout(() => {
+      set((state) => ({
+        notifications: state.notifications.filter((n) => n.id !== id),
+      }));
+    }, ttlMs);
+    return id;
   },
 }));

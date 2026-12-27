@@ -29,10 +29,12 @@ import type { ActiveCompaction } from "../stores/session-store";
 import { ChatDiffViewProvider } from "./ChatEditDiff";
 import { toolRegistry } from "../lib/tool-registry";
 import { ReplSandbox } from "./ReplSandbox";
-import { SplitFlapText } from "./SplitFlapText";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { ShimmerGlint } from "./ShimmerGlint";
+import { ElapsedTimer } from "./ElapsedTimer";
+import { AmbientWallpaper, type WallpaperPattern } from "./AmbientWallpaper";
+import { useSelectionBridge } from "../stores/selection-bridge";
 import { useScrollShadow } from "./ScrollShadow";
 import { ScrollToBottomButton } from "./ScrollToBottomButton";
 import { PromptNavigatorRail, type PromptNavItem } from "./PromptNavigatorRail";
@@ -1164,13 +1166,14 @@ function ModelBadge({
 /** The "thinking…" placeholder shown while a part streams in. */
 function StreamingHint({ label }: { label?: string }) {
 	const { t } = useI18n();
+	const text = label ?? t("chat.waitingForModel");
 	return (
-		<span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-dim)' }}>
-			<ThinkingIndicator style={{ width: '14px', height: '14px', color: 'var(--text-primary)' }} />
-			<ShimmerGlint
-				text={label ?? t("chat.waitingForModel")}
-				style={{ fontSize: '14px' }}
-			/>
+		<span className="streaming-hint">
+			<ThinkingIndicator style={{ width: "14px", height: "14px", color: "var(--text-primary)" }} />
+			<span key={text} className="phase-label-enter">
+				<ShimmerGlint text={text} style={{ fontSize: "14px" }} />
+			</span>
+			<ElapsedTimer running className="streaming-hint-timer" />
 		</span>
 	);
 }
@@ -1199,7 +1202,7 @@ function renderStreamingContent(msg: Record<string, unknown>): React.ReactNode {
 					(chunk.type === "thinking" || chunk.type === "reasoning") &&
 					typeof chunk.thinking === "string"
 				) {
-					return <ThinkingBlock key={i} text={chunk.thinking} />;
+					return <ThinkingBlock key={i} text={chunk.thinking} isStreaming />;
 				}
 				return null;
 			})}
@@ -1214,7 +1217,41 @@ function renderStreamingContent(msg: Record<string, unknown>): React.ReactNode {
 
 const MAX_TOOL_BATCH_TOOLS = 100;
 
+const WALLPAPER_STORAGE_KEY = "pi-kot/welcome-wallpaper";
+const WALLPAPER_OPTIONS: { id: WallpaperPattern; label: string }[] = [
+	{ id: "dither", label: "Dither" },
+	{ id: "ascii", label: "ASCII" },
+	{ id: "halftone", label: "Halftone" },
+	{ id: "strands", label: "Strands" },
+	{ id: "grain", label: "Grain" },
+	{ id: "none", label: "Off" },
+];
+
+const STARTER_PROMPTS: { label: string; prompt: string }[] = [
+	{ label: "Explain this repo", prompt: "Give me a concise architectural overview of this repository." },
+	{ label: "Review git diff", prompt: "Review my current uncommitted git changes and flag any risks or bugs." },
+	{ label: "Find likely bugs", prompt: "Scan the main source files for subtle bugs or edge cases." },
+	{ label: "Plan a feature", prompt: "Help me design a plan before editing any code for: " },
+];
+
+function loadWallpaperPattern(): WallpaperPattern {
+	try {
+		const raw = localStorage.getItem(WALLPAPER_STORAGE_KEY);
+		if (WALLPAPER_OPTIONS.some((o) => o.id === raw)) {
+			return raw as WallpaperPattern;
+		}
+	} catch {}
+	return "halftone";
+}
+
 export function ChatView({ sessionId, modelName, providerName }: Props) {
+	const [wallpaper, setWallpaper] = useState<WallpaperPattern>(loadWallpaperPattern);
+	const handleSelectWallpaper = useCallback((next: WallpaperPattern) => {
+		setWallpaper(next);
+		try {
+			localStorage.setItem(WALLPAPER_STORAGE_KEY, next);
+		} catch {}
+	}, []);
 	const { t } = useI18n();
 	const messages = useSessionStore((s) => s.messages);
 	const streamingMessage = useSessionStore((s) => s.streamingMessage);
@@ -1240,8 +1277,6 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 	const showTokenUsage = usePreferencesStore((s) => s.showTokenUsage);
 	const groupedToolDisplay = usePreferencesStore((s) => s.groupedToolDisplay);
 	const showTurnFiles = usePreferencesStore((s) => s.showTurnFiles);
-	const emptyFlapEnabled = usePreferencesStore((s) => s.emptyFlapEnabled);
-	const emptyFlapWords = usePreferencesStore((s) => s.emptyFlapWords);
 
 	// Build tool-result lookup at render time from messages (SDK has separate toolResult messages)
 	const buildToolResultMap = (
@@ -2544,28 +2579,38 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 
 					{rawMessages.length === 0 && !isStreaming ? (
 						<div className="welcome">
-							{emptyFlapEnabled ? (
-								<SplitFlapText
-									words={emptyFlapWords.map((w) => w.toUpperCase())}
-									flipDuration={0.12}
-									stagger={0.05}
-									cycleDelay={2800}
-									flipsPerChar={7}
-									gap={5}
-									tileRadius={6}
-									charset="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-/"
-									fontSize={`min(64px, calc((100cqi - ${(Math.max(12, ...emptyFlapWords.map(w => w.length)) - 1) * 5}px) / ${Math.max(12, ...emptyFlapWords.map(w => w.length)) * 0.78}))`}
-									className="welcome-flap"
-								/>
-							) : (
-								<>
-									<div className="welcome-icon">💬</div>
-									<div className="welcome-text">
-										{t("chat.startChatting")}
-									</div>
-								</>
-							)}
-							<div className="welcome-hint">{t("chat.emptyState")}</div>
+							<AmbientWallpaper pattern={wallpaper} />
+							<div className="welcome-content">
+								<div className="welcome-icon">💬</div>
+								<div className="welcome-text">
+									{t("chat.startChatting")}
+								</div>
+								<div className="welcome-hint">{t("chat.emptyState")}</div>
+								<div className="welcome-starter-chips">
+									{STARTER_PROMPTS.map((chip) => (
+										<button
+											key={chip.label}
+											type="button"
+											className="welcome-starter-chip"
+											onClick={() => useSelectionBridge.getState().insertPrompt(chip.prompt)}
+										>
+											{chip.label}
+										</button>
+									))}
+								</div>
+							</div>
+							<div className="welcome-wallpaper-picker" role="group" aria-label="Welcome background pattern">
+								{WALLPAPER_OPTIONS.map((opt) => (
+									<button
+										key={opt.id}
+										type="button"
+										className={`welcome-wallpaper-btn${wallpaper === opt.id ? " is-active" : ""}`}
+										onClick={() => handleSelectWallpaper(opt.id)}
+									>
+										{opt.label}
+									</button>
+								))}
+							</div>
 						</div>
 					) : (
 						<div
