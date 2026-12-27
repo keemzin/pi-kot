@@ -88,7 +88,7 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
     const inter = useExtensionUIStore.getState().activeInteraction;
     if (inter && 'requestId' in inter) {
       const reqId = (inter as { requestId: string }).requestId;
-      respondExtensionUI(sessionId, reqId, "").catch(() => {});
+      respondExtensionUI(sessionId, reqId, null).catch(() => {});
     }
     clearInteraction();
     cancelCommand();
@@ -126,10 +126,8 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
     return null;
   }
 
-  // ── Handle select — server sends prefixed type "extension_ui_select"
-  //    (store stores original prefixed type; TS type has short name — cast at runtime)
-  const evType = (activeInteraction as { type: string } | undefined)?.type ?? "";
-  if (evType === "extension_ui_select") { 
+  // ── Handle select (store strips the "extension_ui_" prefix) ──
+  if (normalizedType === "select") {
     const ev = activeInteraction as ExtensionUIEvent & {
       type: string;
       requestId: string;
@@ -287,7 +285,7 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
   }
 
   // ── Handle confirm ──
-  if (evType === "extension_ui_confirm") {
+  if (normalizedType === "confirm") {
     const ev = activeInteraction as ExtensionUIEvent & {
       type: string;
       requestId: string;
@@ -400,7 +398,7 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
   }
 
   // ── Handle input ──
-  if (evType === "extension_ui_input") {
+  if (normalizedType === "input") {
     const ev = activeInteraction as ExtensionUIEvent & {
       type: string;
       requestId: string;

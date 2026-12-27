@@ -29,6 +29,15 @@ const EMPTY: ExtensionState = {
 let cached: ExtensionState | null = null;
 let fetchPromise: Promise<void> | null = null;
 
+/**
+ * Clear the cached extension detection state so the next mount or refresh
+ * picks up newly installed, removed, or toggled extensions.
+ */
+export function invalidateExtensionsCache(): void {
+  cached = null;
+  fetchPromise = null;
+}
+
 export function useExtensions(): ExtensionState {
   const [state, setState] = useState<ExtensionState>(cached ?? EMPTY);
   const mounted = useRef(true);

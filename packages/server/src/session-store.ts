@@ -103,7 +103,11 @@ import {
 } from "./mcp/manager.js";
 import { filterEnabledTools, readToolOverrides, isToolEffective } from "./tool-policy.js";
 import { readSkillOverrides, isSkillEffective } from "./skill-policy.js";
-import { createBridgeUIContext } from "./extension-ui-bridge.js";
+import {
+  cancelPendingRequestsForSession,
+  clearSessionStatuses,
+  createBridgeUIContext,
+} from "./extension-ui-bridge.js";
 
 /**
  * Build the ExtensionBindings for a session with real command context
@@ -879,6 +883,8 @@ export async function disposeSession(sessionId: string): Promise<boolean> {
   }
 
   registry.delete(live.sessionId);
+  clearSessionStatuses(live.sessionId);
+  cancelPendingRequestsForSession(live.sessionId);
   // Clean up orchestration dedupe state for this session
   notifySupervisorDisposed(live.sessionId);
   await processManager.disposeSession(live.sessionId);

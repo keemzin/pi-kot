@@ -683,6 +683,8 @@ export function PackagesTab({ onError, projectPath }: Props) {
       const isLocal = effectiveScope === "project" && projectPath !== undefined;
       await installSdkPackage(source, isLocal, isLocal ? projectPath : undefined);
       setInstallSource("");
+      const { invalidateExtensionsCache } = await import("../hooks/use-extensions");
+      invalidateExtensionsCache();
       await loadSdk();
     } catch (err) {
       onError(`Install failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -692,7 +694,11 @@ export function PackagesTab({ onError, projectPath }: Props) {
   };
 
   const handleManualInstall = async () => {
-    const spec = manualInput.trim();
+    const spec = manualInput
+      .trim()
+      .replace(/^pi\s+install\s+/i, "")
+      .replace(/^pi\s+/i, "")
+      .trim();
     if (!spec) return;
     // Use regular install endpoint — it handles npm:, git:, etc.
     await handleInstall(spec);
@@ -713,6 +719,8 @@ export function PackagesTab({ onError, projectPath }: Props) {
     try {
       const isLocal = pkg.scope === "project" && projectPath !== undefined;
       await removeSdkPackage(pkg.source, isLocal, isLocal ? projectPath : undefined);
+      const { invalidateExtensionsCache } = await import("../hooks/use-extensions");
+      invalidateExtensionsCache();
       await loadSdk();
     } catch (err) {
       onError(`Uninstall failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -727,6 +735,8 @@ export function PackagesTab({ onError, projectPath }: Props) {
     try {
       const isLocal = pkg.scope === "project" && projectPath !== undefined;
       await toggleSdkPackage(pkg.source, pkg.scope, !pkg.disabled, isLocal ? projectPath : undefined);
+      const { invalidateExtensionsCache } = await import("../hooks/use-extensions");
+      invalidateExtensionsCache();
       await loadSdk();
     } catch (err) {
       onError(`Toggle failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -959,7 +969,10 @@ export function PackagesTab({ onError, projectPath }: Props) {
                     key={`${pkg.scope}\0${pkg.source}`}
                     pkg={pkg}
                     expanded={expanded.has(`${pkg.scope}\0${pkg.source}`)}
-                    pkgUpdate={updateMap.get(pkg.packageName ?? pkg.source)}
+                    pkgUpdate={
+                      updateMap.get(pkg.packageName ?? pkg.source.replace(/^npm:/, "")) ??
+                      updateMap.get(pkg.source)
+                    }
                     busy={busy}
                     installing={installing}
                     uninstalling={uninstalling}
@@ -989,7 +1002,10 @@ export function PackagesTab({ onError, projectPath }: Props) {
                     key={`${pkg.scope}\0${pkg.source}`}
                     pkg={pkg}
                     expanded={expanded.has(`${pkg.scope}\0${pkg.source}`)}
-                    pkgUpdate={updateMap.get(pkg.packageName ?? pkg.source)}
+                    pkgUpdate={
+                      updateMap.get(pkg.packageName ?? pkg.source.replace(/^npm:/, "")) ??
+                      updateMap.get(pkg.source)
+                    }
                     busy={busy}
                     installing={installing}
                     uninstalling={uninstalling}

@@ -146,6 +146,8 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     return () => clearTimeout(id);
   }, [compactMessage]);
 
+  const toolsRevision = useSessionStore((s) => s.toolsRevisionBySession[sessionId] ?? 0);
+
   // Fetch extension commands from the session's ExtensionRunner
   useEffect(() => {
     if (!sessionId) return;
@@ -172,7 +174,7 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, toolsRevision]);
 
   // Build the full slash command list from builtins + extension commands
   const handleTogglePlanMode = useCallback(async () => {
@@ -718,8 +720,8 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     const text = el.value.trim();
     if (text.length === 0 && images.length === 0) return;
 
-    // Check if the input is a slash command
-    if (text.startsWith("/") && !isStreaming) {
+    // Check if the input is a slash command (allow /abort even while streaming)
+    if (text.startsWith("/") && (!isStreaming || text.toLowerCase() === "/abort")) {
       // Split typed text into command-name token + trailing args.
       // e.g. "/vision config provider openai" → name="/vision", args="config provider openai"
       // Also support multi-word builtin names like "/compact with summary".
@@ -907,9 +909,12 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     // Read args BEFORE clearing the input — the user may have typed
     // "/vision config" and clicked the suggestion, so args = "config".
     const typedText = el.value.trim();
-    const args = typedText.toLowerCase().startsWith(cmd.name.toLowerCase())
-      ? typedText.slice(cmd.name.length).trim()
-      : "";
+    const typedLower = typedText.toLowerCase();
+    const cmdLower = cmd.name.toLowerCase();
+    const args =
+      typedLower === cmdLower || typedLower.startsWith(`${cmdLower} `)
+        ? typedText.slice(cmd.name.length).trim()
+        : "";
     el.value = "";
     el.style.height = "auto";
     setSlashSuggestions([]);

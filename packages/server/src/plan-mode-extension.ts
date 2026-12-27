@@ -80,7 +80,20 @@ export const planModeExtension: ExtensionFactory = (pi) => {
           active: nextActive,
           phase: nextActive ? "planning" : "idle",
         });
-        setSessionStatus(sessionId, "plan-mode", nextActive ? "📋 Plan Mode" : undefined);
+        const statusText = nextActive ? "📋 Plan Mode" : undefined;
+        setSessionStatus(sessionId, "plan-mode", statusText);
+        for (const client of live.clients) {
+          try {
+            client.send({
+              type: "extension_ui_status",
+              sessionId,
+              key: "plan-mode",
+              status: statusText ?? "",
+            });
+          } catch {
+            live.clients.delete(client);
+          }
+        }
       }
     },
   });

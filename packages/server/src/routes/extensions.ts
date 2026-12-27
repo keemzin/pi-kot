@@ -38,7 +38,6 @@ export const extensionRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get(
     "/extensions",
     {
-      config: { public: true },
       schema: {
         description: "List all detected and recommended extensions",
         tags: ["extensions"],
@@ -298,7 +297,6 @@ export const extensionRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get(
     "/extensions/vision-config",
     {
-      config: { public: true },
       schema: {
         description: "Get pi-vision-tool configuration (only meaningful when the extension is installed)",
         tags: ["extensions"],

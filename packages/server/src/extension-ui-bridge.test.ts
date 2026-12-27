@@ -133,4 +133,66 @@ describe("extension-ui-bridge", () => {
     controller.abort();
     await expect(confirmPromise).rejects.toThrow("aborted");
   });
+
+  it("isolates pending requests by session and rejects cross-session resolution", async () => {
+    const {
+      createBridgeUIContext,
+      resolveExtensionUIRequest,
+      cancelPendingRequestsForSession,
+      getPendingExtensionUIForSession,
+    } = await import("./extension-ui-bridge.js");
+
+    const eventsA: any[] = [];
+    const eventsB: any[] = [];
+    const uiA = createBridgeUIContext(
+      new Set<any>([{ send: (p: any) => eventsA.push(p) }]),
+      "sess-a",
+    );
+    const uiB = createBridgeUIContext(
+      new Set<any>([{ send: (p: any) => eventsB.push(p) }]),
+      "sess-b",
+    );
+
+    const pA = uiA.select("Pick A", ["x", "y"]);
+    const pB = uiB.confirm("Confirm B?", "msg");
+
+    const reqA = eventsA[0].requestId;
+    const reqB = eventsB[0].requestId;
+
+    // Cross-session resolve fails and keeps both pending
+    expect(resolveExtensionUIRequest(reqA, "x", "sess-b")).toBe(false);
+    expect(getPendingExtensionUIForSession("sess-a")).toHaveLength(1);
+    expect(getPendingExtensionUIForSession("sess-b")).toHaveLength(1);
+
+    // Cancelling sess-a leaves sess-b untouched
+    cancelPendingRequestsForSession("sess-a");
+    await expect(pA).rejects.toThrow("cancelled");
+    expect(getPendingExtensionUIForSession("sess-a")).toHaveLength(0);
+    expect(getPendingExtensionUIForSession("sess-b")).toHaveLength(1);
+
+    // Matching session resolve clears replay list
+    expect(resolveExtensionUIRequest(reqB, null, "sess-b")).toBe(true);
+    await expect(pB).resolves.toBe(false);
+    expect(getPendingExtensionUIForSession("sess-b")).toHaveLength(0);
+  });
+
+  it("resolves select and input to undefined on null cancel", async () => {
+    const { createBridgeUIContext, resolveExtensionUIRequest } = await import(
+      "./extension-ui-bridge.js"
+    );
+
+    const events: any[] = [];
+    const ui = createBridgeUIContext(
+      new Set<any>([{ send: (p: any) => events.push(p) }]),
+      "cancel-null-session",
+    );
+
+    const sel = ui.select("Pick", ["a", "b", "c", "d", "e"]);
+    expect(resolveExtensionUIRequest(events[0].requestId, null, "cancel-null-session")).toBe(true);
+    await expect(sel).resolves.toBeUndefined();
+
+    const inp = ui.input("Enter name", "placeholder");
+    expect(resolveExtensionUIRequest(events[2].requestId, null, "cancel-null-session")).toBe(true);
+    await expect(inp).resolves.toBeUndefined();
+  });
 });

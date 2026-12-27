@@ -26,9 +26,12 @@ import type { SSEClient } from "./session-store.js";
 
 interface PendingRequest<T> {
   requestId: string;
+  sessionId: string;
+  replayEvent: { type: string; [k: string]: unknown };
   resolve: (value: T) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  cleanupAbort?: () => void;
   onDismiss?: () => void;
 }
 
@@ -38,65 +41,119 @@ const pendingInputs = new Map<string, PendingRequest<string | undefined>>();
 
 const REQUEST_TIMEOUT_MS = 120_000; // 2 minutes
 
+function finishPending<T>(req: PendingRequest<T>): void {
+  clearTimeout(req.timer);
+  req.cleanupAbort?.();
+  req.onDismiss?.();
+}
+
 /**
  * Resolve a pending select/confirm/input request.
  * Called from `POST /api/v1/sessions/:id/extension-ui/respond`.
+ * When `sessionId` is provided, rejects cross-session resolution.
  */
 export function resolveExtensionUIRequest(
   requestId: string,
   value: unknown,
+  sessionId?: string,
 ): boolean {
   // Try select
   const sel = pendingSelects.get(requestId);
   if (sel !== undefined) {
-    clearTimeout(sel.timer);
-    sel.onDismiss?.();
-    sel.resolve(typeof value === "string" ? value : undefined);
+    if (sessionId !== undefined && sel.sessionId !== sessionId) return false;
     pendingSelects.delete(requestId);
+    finishPending(sel);
+    sel.resolve(typeof value === "string" ? value : undefined);
     return true;
   }
   // Try confirm
   const con = pendingConfirms.get(requestId);
   if (con !== undefined) {
-    clearTimeout(con.timer);
-    con.onDismiss?.();
-    con.resolve(value === true || value === "true" || value === "yes");
+    if (sessionId !== undefined && con.sessionId !== sessionId) return false;
     pendingConfirms.delete(requestId);
+    finishPending(con);
+    con.resolve(value === true || value === "true" || value === "yes");
     return true;
   }
   // Try input
   const inp = pendingInputs.get(requestId);
   if (inp !== undefined) {
-    clearTimeout(inp.timer);
-    inp.onDismiss?.();
-    inp.resolve(typeof value === "string" ? value : undefined);
+    if (sessionId !== undefined && inp.sessionId !== sessionId) return false;
     pendingInputs.delete(requestId);
+    finishPending(inp);
+    inp.resolve(typeof value === "string" ? value : undefined);
     return true;
   }
   return false;
 }
 
 /**
- * Cancel all pending requests (e.g., when the command is aborted or session
- * is disposed). Each pending promise rejects so the extension handler sees
- * a cancelled/interrupted state.
+ * Return pending interactive UI events for a session so SSE reconnects
+ * can replay dialogs that are still awaiting a response.
+ */
+export function getPendingExtensionUIForSession(
+  sessionId: string,
+): Array<{ type: string; [k: string]: unknown }> {
+  const events: Array<{ type: string; [k: string]: unknown }> = [];
+  for (const req of pendingSelects.values()) {
+    if (req.sessionId === sessionId) events.push(req.replayEvent);
+  }
+  for (const req of pendingConfirms.values()) {
+    if (req.sessionId === sessionId) events.push(req.replayEvent);
+  }
+  for (const req of pendingInputs.values()) {
+    if (req.sessionId === sessionId) events.push(req.replayEvent);
+  }
+  return events;
+}
+
+/**
+ * Cancel pending interactive UI requests for a single session.
+ */
+export function cancelPendingRequestsForSession(sessionId: string): void {
+  const err = new Error("Extension UI request cancelled");
+  for (const [id, req] of pendingSelects) {
+    if (req.sessionId !== sessionId) continue;
+    pendingSelects.delete(id);
+    finishPending(req);
+    req.reject(err);
+  }
+  for (const [id, req] of pendingConfirms) {
+    if (req.sessionId !== sessionId) continue;
+    pendingConfirms.delete(id);
+    finishPending(req);
+    req.reject(err);
+  }
+  for (const [id, req] of pendingInputs) {
+    if (req.sessionId !== sessionId) continue;
+    pendingInputs.delete(id);
+    finishPending(req);
+    req.reject(err);
+  }
+}
+
+/**
+ * Cancel all pending requests across all sessions (shutdown / tests).
  */
 export function cancelAllPendingRequests(): void {
   const err = new Error("Extension UI request cancelled");
   for (const [id, req] of pendingSelects) {
-    clearTimeout(req.timer);
-    req.reject(err);
     pendingSelects.delete(id);
+    clearTimeout(req.timer);
+    req.cleanupAbort?.();
+    req.reject(err);
   }
   for (const [id, req] of pendingConfirms) {
-    clearTimeout(req.timer);
-    req.reject(err);
     pendingConfirms.delete(id);
+    clearTimeout(req.timer);
+    req.cleanupAbort?.();
+    req.reject(err);
   }
   for (const [id, req] of pendingInputs) {
-    clearTimeout(req.timer);
-    req.reject(err);
     pendingInputs.delete(id);
+    clearTimeout(req.timer);
+    req.cleanupAbort?.();
+    req.reject(err);
   }
 }
 
@@ -175,31 +232,43 @@ export function createBridgeUIContext(
         const blockedKind = opts?.blockedKind ?? "question";
         const timeoutMs =
           typeof opts?.timeout === "number" && opts.timeout > 0 ? opts.timeout : REQUEST_TIMEOUT_MS;
-        send("extension_ui_select", { requestId, title, options, blockedKind, timeout: opts?.timeout });
+        const extra = { requestId, title, options, blockedKind, timeout: opts?.timeout };
+        const replayEvent = { type: "extension_ui_select", sessionId, ...extra };
+        send("extension_ui_select", extra);
         const onDismiss = () => send("extension_ui_dismiss", { requestId });
         if (opts?.signal?.aborted) {
           onDismiss();
           reject(new Error(`Extension UI select aborted: ${title}`));
           return;
         }
+        let cleanupAbort: (() => void) | undefined;
         const timer = setTimeout(() => {
           pendingSelects.delete(requestId);
+          cleanupAbort?.();
           onDismiss();
           resolve(undefined);
         }, timeoutMs);
         if (opts?.signal) {
-          opts.signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              pendingSelects.delete(requestId);
-              onDismiss();
-              reject(new Error(`Extension UI select aborted: ${title}`));
-            },
-            { once: true },
-          );
+          const signal = opts.signal;
+          const onAbort = () => {
+            clearTimeout(timer);
+            pendingSelects.delete(requestId);
+            onDismiss();
+            reject(new Error(`Extension UI select aborted: ${title}`));
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          cleanupAbort = () => signal.removeEventListener("abort", onAbort);
         }
-        pendingSelects.set(requestId, { requestId, resolve, reject, timer, onDismiss });
+        pendingSelects.set(requestId, {
+          requestId,
+          sessionId,
+          replayEvent,
+          resolve,
+          reject,
+          timer,
+          cleanupAbort,
+          onDismiss,
+        });
       });
     },
 
@@ -209,31 +278,43 @@ export function createBridgeUIContext(
         const blockedKind = opts?.blockedKind ?? "permission";
         const timeoutMs =
           typeof opts?.timeout === "number" && opts.timeout > 0 ? opts.timeout : REQUEST_TIMEOUT_MS;
-        send("extension_ui_confirm", { requestId, title, message, blockedKind, timeout: opts?.timeout });
+        const extra = { requestId, title, message, blockedKind, timeout: opts?.timeout };
+        const replayEvent = { type: "extension_ui_confirm", sessionId, ...extra };
+        send("extension_ui_confirm", extra);
         const onDismiss = () => send("extension_ui_dismiss", { requestId });
         if (opts?.signal?.aborted) {
           onDismiss();
           reject(new Error(`Extension UI confirm aborted: ${title}`));
           return;
         }
+        let cleanupAbort: (() => void) | undefined;
         const timer = setTimeout(() => {
           pendingConfirms.delete(requestId);
+          cleanupAbort?.();
           onDismiss();
           resolve(false);
         }, timeoutMs);
         if (opts?.signal) {
-          opts.signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              pendingConfirms.delete(requestId);
-              onDismiss();
-              reject(new Error(`Extension UI confirm aborted: ${title}`));
-            },
-            { once: true },
-          );
+          const signal = opts.signal;
+          const onAbort = () => {
+            clearTimeout(timer);
+            pendingConfirms.delete(requestId);
+            onDismiss();
+            reject(new Error(`Extension UI confirm aborted: ${title}`));
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          cleanupAbort = () => signal.removeEventListener("abort", onAbort);
         }
-        pendingConfirms.set(requestId, { requestId, resolve, reject, timer, onDismiss });
+        pendingConfirms.set(requestId, {
+          requestId,
+          sessionId,
+          replayEvent,
+          resolve,
+          reject,
+          timer,
+          cleanupAbort,
+          onDismiss,
+        });
       });
     },
 
@@ -243,37 +324,49 @@ export function createBridgeUIContext(
         const blockedKind = opts?.blockedKind ?? "question";
         const timeoutMs =
           typeof opts?.timeout === "number" && opts.timeout > 0 ? opts.timeout : REQUEST_TIMEOUT_MS;
-        send("extension_ui_input", {
+        const extra = {
           requestId,
           title,
           placeholder: placeholder ?? "",
           blockedKind,
           timeout: opts?.timeout,
-        });
+        };
+        const replayEvent = { type: "extension_ui_input", sessionId, ...extra };
+        send("extension_ui_input", extra);
         const onDismiss = () => send("extension_ui_dismiss", { requestId });
         if (opts?.signal?.aborted) {
           onDismiss();
           reject(new Error(`Extension UI input aborted: ${title}`));
           return;
         }
+        let cleanupAbort: (() => void) | undefined;
         const timer = setTimeout(() => {
           pendingInputs.delete(requestId);
+          cleanupAbort?.();
           onDismiss();
           resolve(undefined);
         }, timeoutMs);
         if (opts?.signal) {
-          opts.signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              pendingInputs.delete(requestId);
-              onDismiss();
-              reject(new Error(`Extension UI input aborted: ${title}`));
-            },
-            { once: true },
-          );
+          const signal = opts.signal;
+          const onAbort = () => {
+            clearTimeout(timer);
+            pendingInputs.delete(requestId);
+            onDismiss();
+            reject(new Error(`Extension UI input aborted: ${title}`));
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          cleanupAbort = () => signal.removeEventListener("abort", onAbort);
         }
-        pendingInputs.set(requestId, { requestId, resolve, reject, timer, onDismiss });
+        pendingInputs.set(requestId, {
+          requestId,
+          sessionId,
+          replayEvent,
+          resolve,
+          reject,
+          timer,
+          cleanupAbort,
+          onDismiss,
+        });
       });
     },
 

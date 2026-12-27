@@ -4,7 +4,11 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { LiveSession, SSEClient } from "./session-store.js";
 import { getPendingForSession } from "./ask-user-question/registry.js";
 import { getPendingPlanReviewsForSession } from "./ask-user-question/plan-review-registry.js";
-import { getSessionStatuses, setSessionStatus } from "./extension-ui-bridge.js";
+import {
+  getPendingExtensionUIForSession,
+  getSessionStatuses,
+  setSessionStatus,
+} from "./extension-ui-bridge.js";
 import { processManager } from "./processes/manager.js";
 import { buildDisplayMessages } from "./display-messages.js";
 
@@ -178,6 +182,12 @@ export function createSSEClient(reply: FastifyReply, live: LiveSession): SSEClie
           questions: pending.questions,
         } as unknown as { type: string; [k: string]: unknown }),
       );
+    }
+
+    // Re-emit any pending extension UI dialogs (select/confirm/input)
+    // so reconnecting clients can still answer them.
+    for (const pendingUI of getPendingExtensionUIForSession(live.sessionId)) {
+      raw.write(serializeSSE(pendingUI));
     }
 
     // Re-emit any pending plan review events for this session

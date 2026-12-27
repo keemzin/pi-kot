@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import type { PackageSource } from "@earendil-works/pi-coding-agent";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { config } from "./config.js";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -78,8 +78,8 @@ export interface AgentDef {
 // ── Path helpers ────────────────────────────────────────────────────
 
 function piAgentDir(): string {
-  // getAgentDir in pi SDK defaults to ~/.pi/agent
-  return join(homedir(), ".pi", "agent");
+  // Respect PI_CONFIG_DIR / PIKOT_MODE (defaults to ~/.pi/agent)
+  return config.piConfigDir;
 }
 
 function extensionsDir(): string {
@@ -381,7 +381,7 @@ export async function uninstallExtension(
     try {
       const pkgName = findInstalledPackageName(packageName);
       if (pkgName) {
-        execSync(`npm uninstall ${pkgName}`, {
+        execFileSync("npm", ["uninstall", pkgName], {
           cwd: npmDir,
           stdio: "pipe",
           timeout: 60_000,
@@ -424,7 +424,7 @@ export async function installExtension(
 
     // Install via npm in the agent dir
     const npmDir = join(piAgentDir(), "npm");
-    execSync(`npm install ${npmName}`, {
+    execFileSync("npm", ["install", npmName], {
       cwd: npmDir,
       stdio: "pipe",
       timeout: 180_000,
@@ -574,7 +574,7 @@ export async function installManualExtension(
 
     // Install via npm in the agent dir
     const npmDir = join(piAgentDir(), "npm");
-    execSync(`npm install ${npmRef}`, {
+    execFileSync("npm", ["install", npmRef], {
       cwd: npmDir,
       stdio: "pipe",
       timeout: 180_000,
@@ -666,7 +666,7 @@ export async function updateExtension(
   try {
     const npmName = packageName.replace(/^npm:/, "");
     const npmDir = join(piAgentDir(), "npm");
-    execSync(`npm install ${npmName}@latest`, {
+    execFileSync("npm", ["install", `${npmName}@latest`], {
       cwd: npmDir,
       stdio: "pipe",
       timeout: 180_000,

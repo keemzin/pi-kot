@@ -21,8 +21,23 @@ import {
   type PackageSource,
 } from "@earendil-works/pi-coding-agent";
 import type { ResolvedPaths, ResolvedResource } from "@earendil-works/pi-coding-agent";
+import { resolve } from "node:path";
 import { config } from "../config.js";
 import { listSessions, rebuildSessionTools } from "../session-store.js";
+import { readProjects } from "../workspace-store.js";
+
+async function resolveAllowedCwd(requested?: string): Promise<string | undefined> {
+  if (!requested) return homedir();
+  const target = resolve(requested);
+  if (target === resolve(homedir()) || target === resolve(config.workspacePath)) {
+    return target;
+  }
+  const projects = await readProjects();
+  if (projects.some((p) => resolve(p.path) === target)) {
+    return target;
+  }
+  return undefined;
+}
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative } from "node:path";
@@ -213,12 +228,31 @@ export const extensionPackagesRoutes: FastifyPluginAsync = async (fastify) => {
     },
   };
 
+  const packagesResponseSchema = {
+    type: "object",
+    required: ["packages", "totals"],
+    properties: {
+      packages: {
+        type: "array",
+        items: packageInfoSchema,
+      },
+      totals: {
+        type: "object",
+        properties: {
+          extensions: { type: "integer" },
+          skills: { type: "integer" },
+          prompts: { type: "integer" },
+          themes: { type: "integer" },
+        },
+      },
+    },
+  };
+
   // ── GET /api/v1/extensions/sdk-packages ──────────────────────────────
 
   fastify.get(
     "/extensions/sdk-packages",
     {
-      config: { public: true },
       schema: {
         description: "List all configured extension packages with resource details (SDK-powered)",
         tags: ["extensions"],
@@ -229,25 +263,7 @@ export const extensionPackagesRoutes: FastifyPluginAsync = async (fastify) => {
           },
         },
         response: {
-          200: {
-            type: "object",
-            required: ["packages", "totals"],
-            properties: {
-              packages: {
-                type: "array",
-                items: packageInfoSchema,
-              },
-              totals: {
-                type: "object",
-                properties: {
-                  extensions: { type: "integer" },
-                  skills: { type: "integer" },
-                  prompts: { type: "integer" },
-                  themes: { type: "integer" },
-                },
-              },
-            },
-          },
+          200: packagesResponseSchema,
           ...autoError,
         },
       },
@@ -255,7 +271,10 @@ export const extensionPackagesRoutes: FastifyPluginAsync = async (fastify) => {
     async (req, reply) => {
       try {
         const query = req.query as { cwd?: string };
-        const cwd = query.cwd || homedir();
+        const cwd = await resolveAllowedCwd(query.cwd);
+        if (cwd === undefined) {
+          return reply.status(400).send({ error: "Unregistered project path" });
+        }
         const result = await readPackages(cwd);
         return reply.send(result);
       } catch (err) {
@@ -282,7 +301,7 @@ export const extensionPackagesRoutes: FastifyPluginAsync = async (fastify) => {
             cwd: { type: "string", description: "Working directory for project-local installs (defaults to ~)" },
           },
         },
-        response: { 200: packageInfoSchema, ...autoError },
+        response: { 200: packagesResponseSchema, ...autoError },
       },
     },
     async (req, reply) => {
@@ -293,7 +312,10 @@ export const extensionPackagesRoutes: FastifyPluginAsync = async (fastify) => {
         const normalized = source.startsWith("npm:") || source.startsWith("git:") || source.startsWith("/") || source.startsWith(".") || source.includes("://")
           ? source
           : `npm:${source}`;
-        const cwd = bodyCwd || homedir();
+        const cwd = await resolveAllowedCwd(bodyCwd);
+        if (cwd === undefined) {
+          return reply.status(400).send({ error: "Unregistered project path" });
+        }
         const settingsManager = SettingsManager.create(cwd, config.piConfigDir);
         const packageManager = new DefaultPackageManager({
           cwd,
@@ -329,13 +351,16 @@ export const extensionPackagesRoutes: FastifyPluginAsync = async (fastify) => {
             cwd: { type: "string", description: "Working directory for project-local removals (defaults to ~)" },
           },
         },
-        response: { 200: packageInfoSchema, ...autoError },
+        response: { 200: packagesResponseSchema, ...autoError },
       },
     },
     async (req, reply) => {
       try {
         const { source, local, cwd: bodyCwd } = req.body as { source: string; local?: boolean; cwd?: string };
-        const cwd = bodyCwd || homedir();
+        const cwd = await resolveAllowedCwd(bodyCwd);
+        if (cwd === undefined) {
+          return reply.status(400).send({ error: "Unregistered project path" });
+        }
         const agentDir = config.piConfigDir;
         const settingsManager = SettingsManager.create(cwd, agentDir);
         const packageManager = new DefaultPackageManager({
@@ -389,7 +414,7 @@ export const extensionPackagesRoutes: FastifyPluginAsync = async (fastify) => {
             cwd: { type: "string", description: "Working directory for project-local toggles (defaults to ~)" },
           },
         },
-        response: { 200: packageInfoSchema, ...autoError },
+        response: { 200: packagesResponseSchema, ...autoError },
       },
     },
     async (req, reply) => {
@@ -400,7 +425,10 @@ export const extensionPackagesRoutes: FastifyPluginAsync = async (fastify) => {
           scope: "user" | "project";
           cwd?: string;
         };
-        const cwd = bodyCwd || homedir();
+        const cwd = await resolveAllowedCwd(bodyCwd);
+        if (cwd === undefined) {
+          return reply.status(400).send({ error: "Unregistered project path" });
+        }
         const settingsManager = SettingsManager.create(cwd, config.piConfigDir);
         setPackageDisabled(settingsManager, source, scope, disabled);
         await settingsManager.flush();
@@ -512,7 +540,15 @@ function setPackageDisabled(
         themes: [],
       };
     }
-    return getPackageSource(entry);
+    if (typeof entry === "string") return entry;
+    // Only collapse back to bare source if all four filter arrays were emptied
+    // by disabling; otherwise preserve the user's custom resource filters.
+    const allEmpty =
+      Array.isArray(entry.extensions) && entry.extensions.length === 0 &&
+      Array.isArray(entry.skills) && entry.skills.length === 0 &&
+      Array.isArray(entry.prompts) && entry.prompts.length === 0 &&
+      Array.isArray(entry.themes) && entry.themes.length === 0;
+    return allEmpty ? getPackageSource(entry) : entry;
   });
   if (scope === "project") settingsManager.setProjectPackages(next);
   else settingsManager.setPackages(next);
@@ -528,22 +564,13 @@ async function sessionReload(logger: {
   const sessions = listSessions();
   for (const live of sessions) {
     try {
-      // session.reload() re-reads settings from disk, re-discovers resources,
-      // and rebuilds the extension runtime — exactly what we need after a
-      // package enable/disable/install/remove.
-      await live.session.reload();
-      logger.info({ sessionId: live.sessionId }, "Session reloaded after package change");
-    } catch (err) {
-      logger.error({ err, sessionId: live.sessionId }, "Failed to reload session after package change");
-    }
-    try {
-      // rebuildSessionTools re-wires customTools (ask-user-question, plan-mode
-      // question, etc.) so that newly enabled/disabled extensions are picked up
-      // immediately — without a server restart.
+      // rebuildSessionTools builds a fresh DefaultResourceLoader + AgentSession
+      // (re-reading settings.json, extensions, skills, prompts, themes, and customTools)
+      // and emits custom_tools_changed over SSE — no separate session.reload() needed.
       await rebuildSessionTools(live.sessionId);
-      logger.info({ sessionId: live.sessionId }, "Session tools rebuilt after package change");
+      logger.info({ sessionId: live.sessionId }, "Session rebuilt after package change");
     } catch (err) {
-      logger.error({ err, sessionId: live.sessionId }, "Failed to rebuild session tools after package change");
+      logger.error({ err, sessionId: live.sessionId }, "Failed to rebuild session after package change");
     }
   }
 }

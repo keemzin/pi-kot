@@ -23,7 +23,7 @@ import { getSession } from "../session-store.js";
 import {
   createBridgeUIContext,
   resolveExtensionUIRequest,
-  cancelAllPendingRequests,
+  cancelPendingRequestsForSession,
 } from "../extension-ui-bridge.js";
 import { buildSnapshot } from "../event-stream.js";
 
@@ -146,7 +146,7 @@ export const extensionCommandRoutes: FastifyPluginAsync = async (fastify) => {
           sendDone({ status: "error", message: msg });
         } finally {
           runner.setUIContext(originalUI);
-          cancelAllPendingRequests();
+          cancelPendingRequestsForSession(sessionId);
         }
       })();
     },
@@ -174,10 +174,10 @@ export const extensionCommandRoutes: FastifyPluginAsync = async (fastify) => {
         },
         body: {
           type: "object",
-          required: ["requestId", "value"],
+          required: ["requestId"],
           properties: {
             requestId: { type: "string" },
-            value: { type: ["string", "boolean", "number"] },
+            value: { type: ["string", "boolean", "number", "null"] },
           },
         },
         response: {
@@ -194,7 +194,7 @@ export const extensionCommandRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (req, reply) => {
       const { requestId, value } = req.body;
-      const resolved = resolveExtensionUIRequest(requestId, value);
+      const resolved = resolveExtensionUIRequest(requestId, value, req.params.id);
       if (!resolved) {
         return reply.code(404).send({ error: "request_not_found_or_expired" });
       }

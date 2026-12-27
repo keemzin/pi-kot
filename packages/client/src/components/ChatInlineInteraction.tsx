@@ -114,7 +114,7 @@ function InlineCard({
         if (prev === undefined || prev <= 1) {
           clearInterval(interval);
           // Timed out: auto-deny
-          handleRespond(eventType === "confirm" ? false : undefined);
+          handleRespond(eventType === "confirm" ? false : null);
           return 0;
         }
         return prev - 1;
@@ -128,7 +128,15 @@ function InlineCard({
     if (eventType !== "confirm") return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "BUTTON" ||
+          target.tagName === "A" ||
+          target.isContentEditable)
+      ) {
         return;
       }
       if (e.key === "Enter" || e.key === "y" || e.key === "Y") {

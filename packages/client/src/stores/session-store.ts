@@ -99,6 +99,7 @@ interface SessionState {
 	messages: unknown[];
 	compactionsBySession: Record<string, CompactionEvent[]>;
 	compactionEndCountBySession: Record<string, number>;
+	toolsRevisionBySession: Record<string, number>;
 	activeCompaction: ActiveCompaction | null;
 	queuedBySession: Record<
 		string,
@@ -173,6 +174,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 	messages: [],
 	compactionsBySession: {},
 	compactionEndCountBySession: {},
+	toolsRevisionBySession: {},
 	queuedBySession: {},
 	thinkingBySession: {},
 	streamState: { text: "", activeToolName: undefined, isStreaming: false },
@@ -822,6 +824,18 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 					}
 					case "auto_retry_end": {
 						set({ error: undefined });
+						break;
+					}
+					case "custom_tools_changed": {
+						import("../hooks/use-extensions").then(({ invalidateExtensionsCache }) => {
+							invalidateExtensionsCache();
+						});
+						set((s) => ({
+							toolsRevisionBySession: {
+								...s.toolsRevisionBySession,
+								[sessionId]: (s.toolsRevisionBySession[sessionId] ?? 0) + 1,
+							},
+						}));
 						break;
 					}
 					// ── Extension UI bridge events ──
