@@ -104,6 +104,10 @@ interface SessionState {
 		string,
 		{ steering: string[]; followUp: string[] } | undefined
 	>;
+	thinkingBySession: Record<
+		string,
+		{ thinkingLevel: string; availableThinkingLevels: string[] } | undefined
+	>;
 	streamState: StreamState;
 	/** Raw streaming SDK message (from message_update). Rendered directly by ChatView. */
 	streamingMessage: Record<string, unknown> | undefined;
@@ -170,6 +174,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 	compactionsBySession: {},
 	compactionEndCountBySession: {},
 	queuedBySession: {},
+	thinkingBySession: {},
 	streamState: { text: "", activeToolName: undefined, isStreaming: false },
 	activeCompaction: null,
 	streamingMessage: undefined,
@@ -309,6 +314,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 			streamingMessage: undefined,
 			isStreaming: false,
 			queuedBySession: {},
+	thinkingBySession: {},
 			error: undefined,
 		});
 
@@ -681,6 +687,30 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 								set({ activeCompaction: null });
 							}
 						}, 5000);
+						break;
+					}
+					case "thinking_level_changed": {
+						const ev = event as {
+							thinkingLevel?: unknown;
+							availableThinkingLevels?: unknown;
+						};
+						if (typeof ev.thinkingLevel !== "string") break;
+						const nextLevel = ev.thinkingLevel;
+						const levels = Array.isArray(ev.availableThinkingLevels)
+							? (ev.availableThinkingLevels as unknown[]).filter(
+									(v): v is string => typeof v === "string",
+								)
+							: undefined;
+						set((s) => ({
+							thinkingBySession: {
+								...s.thinkingBySession,
+								[sessionId]: {
+									thinkingLevel: nextLevel,
+									availableThinkingLevels:
+										levels ?? s.thinkingBySession[sessionId]?.availableThinkingLevels ?? [],
+								},
+							},
+						}));
 						break;
 					}
 					case "queue_update":

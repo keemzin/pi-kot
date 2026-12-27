@@ -13773,9 +13773,70 @@ strong {
 
 @media (prefers-reduced-motion: reduce) {
   .right-rail-dot.is-running,
-  .right-rail-tooltip {
+  .right-rail-tooltip,
+  .ti-thinking-popover {
     animation: none;
   }
+}
+
+/* ═══ Thinking Level Popover Picker ═══ */
+.ti-thinking-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ti-thinking-btn.is-open {
+  color: var(--text-primary);
+  background: var(--bg-glass-active);
+}
+
+.ti-thinking-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  min-width: 128px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--border-bright) 75%, transparent);
+  background: color-mix(in srgb, var(--bg-solid) 95%, transparent);
+  -webkit-backdrop-filter: blur(var(--blur));
+  backdrop-filter: blur(var(--blur));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.26);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  animation: lightboxIn 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ti-thinking-option {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: capitalize;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.ti-thinking-option:hover {
+  background: var(--bg-glass-hover);
+  color: var(--text-primary);
+}
+
+.ti-thinking-option.is-active {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
 }
 
 .toast-card-action-btn:hover {

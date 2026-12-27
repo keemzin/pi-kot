@@ -88,6 +88,38 @@ function mapSdkError(reply: import("fastify").FastifyReply, err: unknown): impor
   return reply.code(500).send({ error: "internal_error" });
 }
 
+const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+
+function clampThinkingLevel(available: string[], requested: string): string | undefined {
+  if (available.length === 0) return undefined;
+  if (available.includes(requested)) return requested;
+  const reqIdx = THINKING_ORDER.indexOf(requested as (typeof THINKING_ORDER)[number]);
+  if (reqIdx === -1) return undefined;
+  // Prefer highest supported level <= requested; otherwise lowest supported level.
+  for (let i = reqIdx - 1; i >= 0; i--) {
+    if (available.includes(THINKING_ORDER[i]!)) return THINKING_ORDER[i]!;
+  }
+  for (let i = reqIdx + 1; i < THINKING_ORDER.length; i++) {
+    if (available.includes(THINKING_ORDER[i]!)) return THINKING_ORDER[i]!;
+  }
+  return available[0];
+}
+
+function broadcastThinkingLevel(live: { session: { thinkingLevel: string; getAvailableThinkingLevels: () => string[] }; clients: Set<{ send: (e: { type: string; [k: string]: unknown }) => void }> }): void {
+  const payload = {
+    type: "thinking_level_changed",
+    thinkingLevel: live.session.thinkingLevel,
+    availableThinkingLevels: live.session.getAvailableThinkingLevels(),
+  };
+  for (const client of live.clients) {
+    try {
+      client.send(payload);
+    } catch {
+      live.clients.delete(client);
+    }
+  }
+}
+
 export const controlRoutes: FastifyPluginAsync = async (fastify) => {
   // ── POST /sessions/:id/model — set per-session model (+ optional thinking level) ──
   fastify.post<{
@@ -249,14 +281,15 @@ export const controlRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(result.status).send(result.body);
       }
 
-      // Apply thinking level after model change (level must be clamped to new model)
+      // Apply thinking level after model change (clamped cleanly to new model)
       if (thinkingLevel !== undefined) {
         const available = live.session.getAvailableThinkingLevels();
-        if (available.includes(thinkingLevel as any)) {
-          live.session.setThinkingLevel(thinkingLevel as any);
+        const clamped = clampThinkingLevel(available, thinkingLevel);
+        if (clamped !== undefined) {
+          live.session.setThinkingLevel(clamped as any);
         }
-        // silently ignore invalid levels — the client can re-fetch
       }
+      broadcastThinkingLevel(live);
 
       return {
         provider,
@@ -375,15 +408,17 @@ export const controlRoutes: FastifyPluginAsync = async (fastify) => {
 
       const { thinkingLevel } = req.body;
       const available = live.session.getAvailableThinkingLevels();
+      const clamped = clampThinkingLevel(available, thinkingLevel);
 
-      if (!available.includes(thinkingLevel as any)) {
+      if (clamped === undefined) {
         return reply.code(400).send({
           error: "invalid_thinking_level",
           message: `"${thinkingLevel}" is not available. Available levels: ${available.join(", ")}`,
         });
       }
 
-      live.session.setThinkingLevel(thinkingLevel as any);
+      live.session.setThinkingLevel(clamped as any);
+      broadcastThinkingLevel(live);
 
       return {
         thinkingLevel: live.session.thinkingLevel,

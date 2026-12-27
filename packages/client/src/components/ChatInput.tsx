@@ -1,5 +1,5 @@
 import { type FormEvent, useRef, useEffect, useState, useCallback, type ClipboardEvent } from "react";
-import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle } from "lucide-react";
+import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle, Check } from "lucide-react";
 import { useImagePreviewStore } from "../stores/image-preview-store";
 import { OrchestrationPanel } from "./OrchestrationPanel";
 import { useSessionStore } from "../stores/session-store";
@@ -57,6 +57,9 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
   const [compacting, setCompacting] = useState(false);
   const [thinkingLevel, setThinkingLevel] = useState<string | undefined>(undefined);
   const [availableLevels, setAvailableLevels] = useState<string[]>([]);
+  const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
+  const thinkingAnchorRef = useRef<HTMLDivElement>(null);
+  const liveThinking = useSessionStore((s) => s.thinkingBySession[sessionId]);
   const [compactMessage, setCompactMessage] = useState<string | null>(null);
   const isMobile = useLayoutStore((s) => s.isMobile);
 
@@ -650,7 +653,7 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     el.focus();
   };
 
-  // ── Fetch thinking level when session changes ──
+  // ── Fetch thinking level when session OR selected model changes ──
   useEffect(() => {
     if (!sessionId) return;
     let cancelled = false;
@@ -662,22 +665,48 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
       })
       .catch(() => {/* session not ready */});
     return () => { cancelled = true; };
-  }, [sessionId]);
+  }, [sessionId, selectedModel]);
 
-  // ── Cycle thinking level ──
-  const cycleThinking = useCallback(async () => {
-    if (!sessionId || availableLevels.length === 0) return;
-    const cur = thinkingLevel || "off";
-    const idx = availableLevels.indexOf(cur);
-    const next = availableLevels[(idx + 1) % availableLevels.length];
+  // Keep pill synced when server broadcasts thinking_level_changed via SSE.
+  useEffect(() => {
+    if (!liveThinking) return;
+    setThinkingLevel(liveThinking.thinkingLevel);
+    if (liveThinking.availableThinkingLevels.length > 0) {
+      setAvailableLevels(liveThinking.availableThinkingLevels);
+    }
+  }, [liveThinking]);
+
+  // Close thinking picker on outside click or Escape.
+  useEffect(() => {
+    if (!thinkingMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (!thinkingAnchorRef.current?.contains(e.target as Node)) {
+        setThinkingMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setThinkingMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [thinkingMenuOpen]);
+
+  // ── Apply chosen thinking level ──
+  const selectThinkingLevel = useCallback(async (next: string) => {
+    setThinkingMenuOpen(false);
+    if (!sessionId) return;
     try {
       const res = await setSessionThinking(sessionId, next);
       setThinkingLevel(res.thinkingLevel);
       setAvailableLevels(res.availableThinkingLevels);
     } catch {
-      // silently fail
+      // keep previous authoritative level
     }
-  }, [sessionId, thinkingLevel, availableLevels]);
+  }, [sessionId]);
 
   // ── Submit handler ──
 
@@ -1287,19 +1316,42 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
               />
             )}
             {sessionId !== undefined && availableLevels.length > 0 && (
-              <button
-                type="button"
-                className="ti-thinking-btn"
-                onClick={cycleThinking}
-                tabIndex={-1}
-                title={`Thinking: ${thinkingLevel || "off"} — click to cycle`}
-              >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                  <path d="M12 2a10 10 0 1 0 10 10" />
-                  <path d="M12 6v6l4 2" />
-                </svg>
-                <span className="ti-thinking-label">{thinkingLevel || "off"}</span>
-              </button>
+              <div className="ti-thinking-anchor" ref={thinkingAnchorRef}>
+                <button
+                  type="button"
+                  className={`ti-thinking-btn${thinkingMenuOpen ? " is-open" : ""}`}
+                  onClick={() => setThinkingMenuOpen((o) => !o)}
+                  aria-haspopup="listbox"
+                  aria-expanded={thinkingMenuOpen}
+                  title={`Thinking: ${thinkingLevel || "off"} — click to choose level`}
+                >
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                    <path d="M12 2a10 10 0 1 0 10 10" />
+                    <path d="M12 6v6l4 2" />
+                  </svg>
+                  <span className="ti-thinking-label">{thinkingLevel || "off"}</span>
+                </button>
+                {thinkingMenuOpen && (
+                  <div className="ti-thinking-popover" role="listbox" aria-label="Thinking level">
+                    {availableLevels.map((level) => {
+                      const active = (thinkingLevel || "off") === level;
+                      return (
+                        <button
+                          key={level}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          className={`ti-thinking-option${active ? " is-active" : ""}`}
+                          onClick={() => void selectThinkingLevel(level)}
+                        >
+                          <span className="ti-thinking-option-label">{level}</span>
+                          {active && <Check size={12} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
             {/* One button: send (idle) / stop+steer+hold-followUp (streaming) */}
             <button
