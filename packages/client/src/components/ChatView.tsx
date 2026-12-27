@@ -2396,6 +2396,8 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 		let currentUser: Record<string, unknown> | undefined;
 		let currentAssistants: Record<string, unknown>[] = [];
 		let currentTurnStart = -1;
+		let currentOrphans: Record<string, unknown>[] = [];
+		let currentOrphanStart = -1;
 
 		// Index of the newest user message — the fly-to-top anchor attaches to
 		// its turn's first element (the sticky wrapper or the user row).
@@ -2637,6 +2639,27 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			currentAssistants = [];
 		};
 
+		const flushOrphans = (isLive: boolean) => {
+			if (currentOrphans.length === 0) return;
+			const key = `orphan-${currentOrphanStart >= 0 ? currentOrphanStart : turnIdx++}`;
+			if (groupedToolDisplay) {
+				const turn = buildGroupedTurn(
+					currentOrphans,
+					getToolResult,
+					isCustomTool,
+					{
+						getToolPlacement: (name) => toolRegistry.getPlacement(name),
+						isInlineEvent: isInlineLifecycleEvent,
+					},
+				);
+				out.push(...renderGroupedTurn(turn, key, isLive));
+			} else {
+				out.push(...renderAssistantParts(currentOrphans));
+			}
+			currentOrphans = [];
+			currentOrphanStart = -1;
+		};
+
 		// ── Iterate full-branch display messages (pre-compaction history stays inline) ──
 		let msgIdx = 0;
 		for (const msg of rawMessages as Record<string, unknown>[]) {
@@ -2649,6 +2672,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 
 			if (role === "compactionMarker") {
 				flushTurn();
+				flushOrphans(false);
 				const marker: CompactionEvent = {
 					id: typeof msg.id === "string" ? msg.id : `marker-${idx}`,
 					timestamp:
@@ -2673,12 +2697,14 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 
 			if (role === "user" || role === "user-with-attachments") {
 				flushTurn();
+				flushOrphans(false);
 				currentUser = msg;
 				currentTurnStart = idx;
 			} else if (role === "bashExecution") {
 				// User-initiated bash commands (!cmd / !!cmd) render chronologically
 				// as their own rows below preceding agent responses.
 				flushTurn();
+				flushOrphans(false);
 				out.push(
 					<BashExecBubble
 						key={`bash-${String((msg as unknown as BashExecMessage).timestamp ?? `${(msg as unknown as BashExecMessage).command ?? ""}-${idx}`)}`}
@@ -2694,31 +2720,28 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 				// Assistant / branchSummary / custom
 				if (currentUser !== undefined) {
 					currentAssistants.push(msg);
-				} else if (groupedToolDisplay) {
-					const turn = buildGroupedTurn([msg], getToolResult, isCustomTool, {
-						getToolPlacement: (name) => toolRegistry.getPlacement(name),
-						isInlineEvent: isInlineLifecycleEvent,
-					});
-					out.push(...renderGroupedTurn(turn, `orphan-${idx}`, false));
 				} else {
-					out.push(...renderAssistantParts([msg]));
+					if (currentOrphanStart === -1) currentOrphanStart = idx;
+					currentOrphans.push(msg);
 				}
 			}
 		}
 
-		// Inject streaming message into currentAssistants when it has
-		// tool-call content blocks, so they render inside ToolCallBatchCard.
-		if (
-			streamingMessage !== undefined &&
-			currentUser !== undefined &&
-			isStreaming
-		) {
-			currentAssistants.push(
-				streamingMessage as unknown as Record<string, unknown>,
-			);
+		// Inject live streaming message — into currentAssistants when inside a
+		// user turn, or into currentOrphans when continuing after a compaction
+		// marker / bash execution where flushTurn() already cleared currentUser.
+		if (streamingMessage !== undefined && isStreaming) {
+			const streamMsg = streamingMessage as unknown as Record<string, unknown>;
+			if (currentUser !== undefined) {
+				currentAssistants.push(streamMsg);
+			} else {
+				if (currentOrphanStart === -1) currentOrphanStart = rawMessages.length;
+				currentOrphans.push(streamMsg);
+			}
 		}
 
 		flushTurn();
+		flushOrphans(isStreaming);
 
 		return out;
 	}, [
@@ -2800,12 +2823,13 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 								<ChatInlineInteraction sessionId={sessionId} />
 
 								{isStreaming &&
-									streamingMessage !== undefined &&
-									(() => {
-										// Streaming content is always rendered inside renderedRows via
-										// currentAssistants injection. No standalone row needed.
-										return null;
-									})()}
+									streamingMessage === undefined &&
+									activeCompaction === null &&
+									(rawMessages[rawMessages.length - 1] as Record<string, unknown> | undefined)?.role === "compactionMarker" && (
+										<div className="message-row assistant">
+											<StreamingHint label="resuming after compaction…" />
+										</div>
+									)}
 
 								{activeCompaction !== null && (
 									<CompactionNotice compaction={activeCompaction} />
