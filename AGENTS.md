@@ -52,10 +52,10 @@ When in doubt: run code in ctx_execute, print only the answer.
 
 ## 🚫 Working Directory & Path Guards (CRITICAL)
 
-- **Project Root**: `/home/hakeem/pi-kot/`. You MUST stay inside this directory.
+- **Project Root**: Stay inside the active workspace repository root (never wander outside it).
 - **No `cd` Loops**: Never issue a naked `cd` command. Never execute consecutive `cd` steps.
 - **Chained Commands**: Combine directory changes and actions into a single string using `&&` (e.g., `cd packages/ui && npm run build`).
-- **Absolute Paths**: Always prefer absolute paths starting with `/home/hakeem/pi-kot/` for `read`, `write`, `edit`, and `bash` tools to prevent state loss.
+- **Absolute Paths**: Always prefer absolute paths inside the workspace root for `read`, `write`, `edit`, and `bash` tools to prevent state loss.
 - **Subagent Exploration**: For deep codebase exploration, directory analysis, or file auditing, immediately spawn a specialized subagent to keep the main path clean and avoid context bloat.
 - **Circuit Breaker**: If any path change fails or commands repeat sequentially, STOP instantly and print: `[AGENT_LOOP_DETECTED] Interrupted for user guidance.`
 
@@ -337,7 +337,7 @@ UI preferences (theme, toggles) persist on the server:
 - **`packages/server/src/ui-settings-store.ts`** — typed schema (`UiSettings`), atomic writes (`writeFile` + `rename`), cached reads, patch with normalization
 - **`GET/PUT /config/ui-settings`** — Fastify routes for read/patch
 - **`api-client.ts`** — `getUiSettings()` / `updateUiSettings()`
-- Settings saved to `~/.pi/agent/ui-settings.json`; falls back to localStorage when server is unreachable
+- Settings saved to `<piConfigDir>/ui-settings.json` (defaults to `~/.pi/agent/ui-settings.json`, or `~/.pi/agent-dev/ui-settings.json` in `PIKOT_MODE=dev`); falls back to localStorage when server is unreachable
 - Adding a new persisted preference: add property to `UiSettings` type + default in `DEFAULTS` + handler in `normalize()` — no route changes needed
 
 ---
@@ -382,7 +382,7 @@ export function createPlanModeQuestionTool(sessionId: string): ToolDefinition {
 
 - **In-memory registry**: stores pending questions per session
 - **SSE events**: fires `ask_user_question` events → bridged to web UI via `initOrchestrationAskUserQuestionBridge()` in `orchestration/init.ts`
-- **REST endpoint**: `POST /api/v1/sessions/:id/ask-user-question/:requestId/answer` — the web UI calls this to submit answers
+- **REST endpoint**: `POST /api/v1/sessions/:id/ask-user-question/answer` (`requestId` in JSON body) — the web UI calls this to submit answers
 - **Promise resolution**: the tool's `execute()` awaits the result, blocking the LLM until the user answers
 - **Abort support**: pass `signal` from the tool's execute to handle agent abort cleanly
 
@@ -404,7 +404,7 @@ Add the new tool function to ALL 4 arrays. If a session was created before your 
 Update 2 files to show the extension in the web UI:
 
 - `README.md` — add row to the extensions table + mention in tip section
-- `packages/server/src/extension-manager.ts` — add entry to the EXTENSIONS array (category, verified, enablesFeatures, icon)
+- `packages/server/src/extension-manager.ts` — add entry to the `knownExtensions` array (category, verified, enablesFeatures, icon)
 
 ### SSE observation only (don't use as interception)
 

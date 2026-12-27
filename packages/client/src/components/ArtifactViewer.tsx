@@ -65,7 +65,7 @@ function SandboxPreview({
            </head><body>${item.content}</body></html>`
         : item.content;
 
-    const cleanup = displayInSandbox(el, html, "allow-scripts allow-modals", "transparent");
+    const cleanup = displayInSandbox(el, html, "allow-scripts", "transparent");
     return cleanup;
   }, [item, renderKey, canvasTheme]);
 

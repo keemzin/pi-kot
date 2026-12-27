@@ -1,16 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { getSavedTheme, getSavedAccent, applyTheme, THEME_MIGRATIONS } from "./lib/theme";
-
-// ── localStorage keys for bubble color fallback (must match AppearanceTab) ──
-const LS_BUBBLE_BG = "pi-kot/user-bubble-bg";
-const LS_BUBBLE_TEXT = "pi-kot/user-bubble-text";
-const LS_BUBBLE_BORDER = "pi-kot/user-bubble-border";
-
-function loadLocalBubble(key: string): string | null {
-  try { const v = localStorage.getItem(key); return v !== null ? v : null; } catch { return null; }
-}
+import { getSavedTheme, getSavedAccent, applyTheme } from "./lib/theme";
 import { fetchAndApplyUiSettings } from "./lib/apply-ui-settings";
 import { I18nProvider } from "./hooks/useI18n";
 import "./styles/themes.css";

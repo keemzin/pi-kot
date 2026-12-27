@@ -373,49 +373,6 @@ function UserImages({
 	);
 }
 
-/** Archived messages rendered inside a CompactionCard's expand drawer.
- *  Memo'd so it only renders when expanded, not on every ChatView tick. */
-const ArchivedMessages = memo(function ArchivedMessages({
-	messages,
-}: {
-	messages: unknown[];
-}) {
-	return (
-		<>
-			{messages.map((raw, i) => {
-				const m = raw as { role?: string; content?: unknown };
-				const text = extractText(m.content);
-				const imgs = extractImages(m.content);
-				const isUser = m.role === "user";
-				return (
-					<div
-						key={i}
-						style={{
-							borderRadius: "var(--radius-sm)",
-							padding: "8px 10px",
-							fontSize: "12px",
-							lineHeight: "1.5",
-							color: isUser ? "var(--user-bubble-text)" : "var(--text-primary)",
-							background: isUser ? "var(--user-bubble)" : "transparent",
-							border: isUser ? "1px solid var(--user-bubble-border)" : "none",
-							whiteSpace: isUser ? "pre-wrap" : undefined,
-						}}
-					>
-						{isUser ? (
-							<>
-								<UserImages images={imgs} />
-								{renderUserRefs(text)}
-							</>
-						) : (
-							<ChatMarkdown text={text} />
-						)}
-					</div>
-				);
-			})}
-		</>
-	);
-});
-
 /* ── Tool Call Components ── */
 
 /**

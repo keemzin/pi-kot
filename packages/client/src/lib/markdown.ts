@@ -267,3 +267,28 @@ export function normalizeInlineLatexMath(line: string): string {
     (match, math: string) => (math.trim() ? `$${math}$` : match),
   );
 }
+
+/**
+ * Append a closing code fence when markdown ends mid-stream inside an
+ * unclosed fenced block (` ``` ` or `~~~`). Prevents trailing content or
+ * partial blocks from flickering or swallowing prose while streaming.
+ */
+export function closeIncompleteCodeFence(markdown: string): string {
+  const lines = markdown.split(/\r?\n/);
+  let openFence: { marker: string; size: number } | null = null;
+  for (const line of lines) {
+    const match = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (!match) continue;
+    const marker = match[1]![0]!;
+    const size = match[1]!.length;
+    if (!openFence) {
+      openFence = { marker, size };
+    } else if (marker === openFence.marker && size >= openFence.size && line.trim() === match[1]) {
+      openFence = null;
+    }
+  }
+  if (!openFence) return markdown;
+  const lineBreak = markdown.includes("\r\n") ? "\r\n" : "\n";
+  const suffix = markdown.endsWith("\n") ? "" : lineBreak;
+  return `${markdown}${suffix}${openFence.marker.repeat(openFence.size)}`;
+}

@@ -11,7 +11,11 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
-import { normalizeDisplayMath, normalizeInlineLatexMath } from "../lib/markdown";
+import {
+  closeIncompleteCodeFence,
+  normalizeDisplayMath,
+  normalizeInlineLatexMath,
+} from "../lib/markdown";
 import { parseAlert, AlertCard, MarkdownDetails, MarkdownSummary } from "./RenderedView.js";
 import { MermaidBlock } from "./MermaidBlock.js";
 
@@ -409,7 +413,8 @@ export const ChatMarkdown = memo(function ChatMarkdown({ text, chatStyleBreaks }
   const plugins = chatStyleBreaks ? [remarkGfm, remarkMath, remarkBreaks] : [remarkGfm, remarkMath];
 
   const segments = useMemo(() => {
-    const normalizedText = normalizeInlineLatexMath(normalizeDisplayMath(text));
+    const closedText = closeIncompleteCodeFence(text);
+    const normalizedText = normalizeInlineLatexMath(normalizeDisplayMath(closedText));
     return renderSegments(normalizedText);
   }, [text]);
 

@@ -39,6 +39,7 @@ import { NotificationToast } from "./components/NotificationToast";
 import { GlobalConfirmDialog } from "./components/GlobalConfirmDialog";
 import { ImagePreviewModal } from "./components/ImagePreviewModal";
 import { RightPanelRail } from "./components/RightPanelRail";
+import { MobileActionsSheet } from "./components/MobileActionsSheet";
 import { confirmDialog } from "./stores/dialog-store";
 import { SessionList, type ProjectBadgeInfo } from "./components/SessionList";
 import { ThinkingIndicator } from "./components/ThinkingIndicator";
@@ -255,6 +256,7 @@ export function App() {
   }, [projects, projectFilter]);
 
   const [showPrompt, setShowPrompt] = useState(false);
+  const [showMobileActions, setShowMobileActions] = useState(false);
 
   useEffect(() => {
     if (projectToDelete === undefined && !showPrompt) return;
@@ -1321,6 +1323,20 @@ export function App() {
                 />
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShowMobileActions(true)}
+              title="More panels & settings"
+              aria-label="More panels & settings"
+              className="header-btn"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="5" cy="12" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="19" cy="12" r="2" />
+              </svg>
+            </button>
           </div>
         </div>
 
@@ -1597,6 +1613,22 @@ export function App() {
         <ErrorBoundary label="MCPPanel" compact>
           <MCPPanel onClose={() => setShowMCP(false)} />
         </ErrorBoundary>
+      )}
+
+      {isMobile && (
+        <MobileActionsSheet
+          open={showMobileActions}
+          onClose={() => setShowMobileActions(false)}
+          hasProject={activeProjectId !== undefined}
+          hasArtifacts={hasArtifacts}
+          explorerTab={explorerTab}
+          onOpenGit={() => toggleExplorerTab("git")}
+          onOpenArtifacts={() => toggleExplorerTab("artifacts")}
+          onOpenSystemPrompt={() => setShowPrompt(true)}
+          onOpenMCP={() => setShowMCP(true)}
+          onOpenSettings={() => setShowSettings(true)}
+          onSignOut={handleClearToken}
+        />
       )}
 
       {/* Extension UI bridge interactions (select/confirm/input from extension commands) */}

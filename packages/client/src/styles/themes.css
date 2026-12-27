@@ -15142,5 +15142,111 @@ strong {
   }
 }
 
+/* ═══ Mobile Actions Bottom Sheet (parity with desktop RightPanelRail) ═══ */
+.mobile-actions-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  background: rgba(0, 0, 0, 0.48);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.mobile-actions-sheet {
+  width: 100%;
+  max-width: 480px;
+  background: var(--bg-solid);
+  border-top: 1px solid var(--border-bright, var(--border));
+  border-radius: 16px 16px 0 0;
+  padding: 12px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.35);
+  animation: sheetUp 0.2s var(--ease);
+}
+
+.mobile-actions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 10px;
+}
+
+.mobile-actions-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mobile-actions-close {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm, 6px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.mobile-actions-close:hover {
+  background: var(--bg-glass-hover);
+  color: var(--text-primary);
+}
+
+.mobile-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mobile-actions-tile {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg-glass);
+  border-radius: var(--radius-md, 10px);
+  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+}
+
+.mobile-actions-tile:hover,
+.mobile-actions-tile.is-active {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+
+.mobile-actions-tile.is-subtle {
+  color: var(--text-secondary);
+}
+
+.mobile-actions-icon-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.mobile-actions-dot {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 
 
