@@ -1,5 +1,24 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
-import { Search, X, Plus, MoreHorizontal, Trash2, Copy, Check, ChevronUp, ChevronDown } from "lucide-react";
+import {
+  Search,
+  X,
+  Plus,
+  MoreHorizontal,
+  Trash2,
+  Copy,
+  Check,
+  ChevronUp,
+  ChevronDown,
+  SquarePen,
+  PanelLeftClose,
+  FolderPlus,
+  Archive,
+  History,
+  Blocks,
+  Settings,
+  LogOut,
+  RotateCcw,
+} from "lucide-react";
 import { useSessionStore } from "./stores/session-store";
 import { ChatView } from "./components/ChatView";
 import { ChatInput } from "./components/ChatInput";
@@ -21,7 +40,8 @@ import { GlobalConfirmDialog } from "./components/GlobalConfirmDialog";
 import { ImagePreviewModal } from "./components/ImagePreviewModal";
 import { RightPanelRail } from "./components/RightPanelRail";
 import { confirmDialog } from "./stores/dialog-store";
-import { SessionList } from "./components/SessionList";
+import { SessionList, type ProjectBadgeInfo } from "./components/SessionList";
+import { ThinkingIndicator } from "./components/ThinkingIndicator";
 import { AddProjectDialog } from "./components/AddProjectDialog";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
@@ -92,7 +112,9 @@ export function App() {
   const sessions = useSessionStore((s) => s.sessions);
   const projects = useSessionStore((s) => s.projects);
   const projectSessions = useSessionStore((s) => s.projectSessions);
+  const archivedSessions = useSessionStore((s) => s.archivedSessions);
   const loadProjects = useSessionStore((s) => s.loadProjects);
+  const loadProjectSessions = useSessionStore((s) => s.loadProjectSessions);
   const setActiveProject = useSessionStore((s) => s.setActiveProject);
   const createAndActivate = useSessionStore((s) => s.createAndActivate);
   const setActiveSession = useSessionStore((s) => s.setActiveSession);
@@ -125,8 +147,61 @@ export function App() {
   // Project search & filter omnibar
   const [projectFilter, setProjectFilter] = useState("");
   const projectFilterInputRef = useRef<HTMLInputElement | null>(null);
+  const [sidebarScope, setSidebarScope] = useState<"all" | string>("all");
+  const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
   const [activeMenuProjectId, setActiveMenuProjectId] = useState<string | undefined>(undefined);
   const [copiedProjectId, setCopiedProjectId] = useState<string | undefined>(undefined);
+
+  // Load sessions for all projects so "All sessions" shows every workspace's chats.
+  const loadedProjectIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const p of projects) {
+      if (loadedProjectIdsRef.current.has(p.id)) continue;
+      if (projectSessions[p.id] !== undefined) {
+        loadedProjectIdsRef.current.add(p.id);
+        continue;
+      }
+      loadedProjectIdsRef.current.add(p.id);
+      void loadProjectSessions(p.id);
+    }
+  }, [projects, projectSessions, loadProjectSessions]);
+
+  const projectLookup = useMemo(() => {
+    const map = new Map<string, ProjectBadgeInfo>();
+    for (const p of projects) {
+      map.set(p.id, { name: p.name, color: projectColor(p.id) });
+    }
+    return map;
+  }, [projects]);
+
+  const allSessionsSorted = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: SessionSummary[] = [];
+    for (const p of projects) {
+      const list = projectSessions[p.id] ?? [];
+      for (const s of list) {
+        if (seen.has(s.sessionId)) continue;
+        seen.add(s.sessionId);
+        combined.push(s.projectId ? s : { ...s, projectId: p.id });
+      }
+    }
+    combined.sort((a, b) => {
+      const ta = new Date(a.lastActivityAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.lastActivityAt || b.createdAt || 0).getTime();
+      return tb - ta;
+    });
+    return combined;
+  }, [projects, projectSessions]);
+
+  const scopedProjectId =
+    sidebarScope !== "all" && projects.some((p) => p.id === sidebarScope)
+      ? sidebarScope
+      : undefined;
+  const displayedSessions =
+    scopedProjectId !== undefined
+      ? (projectSessions[scopedProjectId] ?? [])
+      : allSessionsSorted;
+  const archiveTargetProjectId = scopedProjectId ?? activeProjectId ?? projects[0]?.id;
 
   // Close project options menu on outside click or Escape
   useEffect(() => {
@@ -150,7 +225,8 @@ export function App() {
         const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
         if (tag !== "input" && tag !== "textarea") {
           e.preventDefault();
-          projectFilterInputRef.current?.focus();
+          setSidebarSearchOpen(true);
+          setTimeout(() => projectFilterInputRef.current?.focus(), 0);
         }
       }
     };
@@ -594,18 +670,30 @@ export function App() {
       )}
       {/* Sidebar — collapsible */}
       <div className={`sidebar${sidebarCollapsed ? " collapsed" : ""}`}>
+        {/* Top bar: New session + connection indicator + collapse */}
         <div className="sidebar-header">
-          <span
-            style={{
-              fontSize: "14px",
-              fontWeight: 700,
-              color: "var(--accent-text)",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
+          <button
+            type="button"
+            className="sidebar-new-session-btn"
+            onClick={() => {
+              const target = scopedProjectId ?? activeProjectId ?? projects[0]?.id;
+              if (target) {
+                setShowArchived(undefined);
+                void createAndActivate(target);
+                closeSidebarOnMobile();
+              } else {
+                setShowAddProjectDialog(true);
+              }
             }}
+            title="New session"
           >
+            <SquarePen size={14} strokeWidth={1.85} />
+            <span>{t("sidebar.newSession")}</span>
+          </button>
+
+          <div className="sidebar-header-right">
             <span
+              className="sidebar-conn-dot"
               title={
                 connectionState === "connected"
                   ? "Connected"
@@ -616,44 +704,285 @@ export function App() {
                       : "Disconnected"
               }
               style={{
-                display: "inline-block",
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
                 background:
                   connectionState === "connected"
-                    ? "#4caf50"
+                    ? "var(--git-add-color, #16a34a)"
                     : connectionState === "connecting"
-                      ? "#f0c040"
+                      ? "var(--git-mod-color, #d97706)"
                       : connectionState === "error"
-                        ? "#e06c75"
-                        : "#666",
-                transition: "all 0.3s",
+                        ? "var(--git-del-color, #dc2626)"
+                        : "var(--text-dim)",
                 animation: connectionState === "connecting"
                   ? "connection-pulse 1.2s ease-in-out infinite"
                   : "none",
               }}
             />
-            pi-kot
-          </span>
+            {!isMobile && (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                className="sidebar-utility-btn"
+                title="Hide sidebar"
+                aria-label="Hide sidebar"
+              >
+                <PanelLeftClose size={15} strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Band 1: Utility bar + All sessions + flat project list */}
+        <div className="sidebar-projects-band">
+          <div className="sidebar-utility-bar">
+            <div className="sidebar-utility-group">
+              <button
+                type="button"
+                className="sidebar-utility-btn"
+                onClick={() => setShowAddProjectDialog(true)}
+                title="Add or open folder (⌘O)"
+                aria-label="Add or open folder"
+              >
+                <FolderPlus size={14} strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                className={`sidebar-utility-btn${showArchived !== undefined ? " is-active" : ""}`}
+                onClick={() => {
+                  const target = archiveTargetProjectId;
+                  if (!target) return;
+                  if (showArchived !== undefined) {
+                    setShowArchived(undefined);
+                  } else {
+                    void useSessionStore.getState().loadArchivedSessions(target);
+                    setShowArchived(target);
+                  }
+                }}
+                title="Archived sessions (30d auto-delete)"
+                aria-label="Archived sessions"
+              >
+                <Archive size={14} strokeWidth={1.75} />
+              </button>
+            </div>
+            <button
+              type="button"
+              className={`sidebar-utility-btn${sidebarSearchOpen ? " is-active" : ""}`}
+              onClick={() => {
+                setSidebarSearchOpen((open) => {
+                  const next = !open;
+                  if (next) setTimeout(() => projectFilterInputRef.current?.focus(), 0);
+                  else setProjectFilter("");
+                  return next;
+                });
+              }}
+              title="Search sessions & folders (/)"
+              aria-label="Search sessions and folders"
+            >
+              <Search size={14} strokeWidth={1.75} />
+            </button>
+          </div>
+
           <button
-            onClick={() => setShowAddProjectDialog(true)}
-            title="Add or open project (⌘O)"
-            className="sidebar-add-project"
-            aria-label="Add or open project (⌘O)"
+            type="button"
+            className={`sidebar-scope-pill${scopedProjectId === undefined && showArchived === undefined ? " is-active" : ""}`}
+            onClick={() => {
+              setShowArchived(undefined);
+              setSidebarScope("all");
+            }}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
+            <History size={14} strokeWidth={1.8} />
+            <span>All sessions</span>
+          </button>
+
+          <div className={`sidebar-project-rows${activeMenuProjectId ? " has-open-menu" : ""}`}>
+            {projects.map((project: Project) => {
+              const isSelectedScope = scopedProjectId === project.id && showArchived === undefined;
+              const pSessions = projectSessions[project.id] ?? [];
+              const isDragging = draggingProjectId === project.id;
+              const isDragOver = dragOverProjectId === project.id;
+              const isDuplicate = (duplicateNameCounts.get(project.name.trim().toLowerCase()) ?? 0) > 1;
+              const parentHint = isDuplicate ? getParentFolderHint(project.path) : "";
+              const isMenuOpen = activeMenuProjectId === project.id;
+              const isProjectStreaming =
+                isStreaming && pSessions.some((s) => s.sessionId === activeSessionId);
+              const color = projectColor(project.id);
+              const initial = project.name.trim().charAt(0).toUpperCase() || "?";
+
+              return (
+                <div
+                  key={project.id}
+                  className={`sidebar-project-row${isSelectedScope ? " is-active" : ""}${isDragOver ? " drag-over" : ""}${isMenuOpen ? " menu-open" : ""}`}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", project.id);
+                    setDraggingProjectId(project.id);
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    if (draggingProjectId !== undefined && draggingProjectId !== project.id) {
+                      setDragOverProjectId(project.id);
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                  }}
+                  onDragEnd={resetDragState}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void handleProjectDrop(project.id);
+                  }}
+                  onClick={() => {
+                    setShowArchived(undefined);
+                    if (scopedProjectId === project.id) {
+                      setSidebarScope("all");
+                    } else {
+                      setSidebarScope(project.id);
+                      if (project.id !== activeProjectId) {
+                        void loadProjectSessions(project.id);
+                      }
+                    }
+                  }}
+                  title={project.path ? `${project.name} (${project.path})` : project.name}
+                  role="button"
+                  tabIndex={0}
+                  style={{ opacity: isDragging ? 0.55 : 1 }}
+                >
+                  <span
+                    className="project-monogram"
+                    style={{
+                      color,
+                      background: `color-mix(in srgb, ${color} 15%, transparent)`,
+                    }}
+                    aria-hidden="true"
+                  >
+                    {initial}
+                  </span>
+
+                  <div className="project-name-wrapper">
+                    <span className="sidebar-project-name">{project.name}</span>
+                    {parentHint && (
+                      <span className="project-path-tag" title={project.path}>
+                        {parentHint}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="sidebar-project-meta" onClick={(e) => e.stopPropagation()}>
+                    <div className="sidebar-project-status">
+                      {isProjectStreaming ? (
+                        <ThinkingIndicator className="session-working-wave" />
+                      ) : pSessions.length > 0 ? (
+                        <span className="sidebar-project-count">{pSessions.length}</span>
+                      ) : null}
+                    </div>
+
+                    <div className="project-actions-group">
+                      <button
+                        type="button"
+                        onClick={() => void moveProject(project.id, "up")}
+                        className="project-action-btn mobile-reorder-btn"
+                        title="Move up"
+                        disabled={projects.indexOf(project) === 0}
+                      >
+                        <ChevronUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void moveProject(project.id, "down")}
+                        className="project-action-btn mobile-reorder-btn"
+                        title="Move down"
+                        disabled={projects.indexOf(project) === projects.length - 1}
+                      >
+                        <ChevronDown size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowArchived(undefined);
+                          void createAndActivate(project.id);
+                          closeSidebarOnMobile();
+                        }}
+                        className="project-action-btn"
+                        title="New session"
+                      >
+                        <Plus size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveMenuProjectId((curr) => curr === project.id ? undefined : project.id)}
+                        className={`project-action-btn${isMenuOpen ? " active" : ""}`}
+                        title="Project options"
+                      >
+                        <MoreHorizontal size={13} />
+                      </button>
+
+                      {isMenuOpen && (
+                        <div className="project-context-menu" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="project-context-menu-item"
+                            onClick={() => {
+                              setShowArchived(undefined);
+                              void createAndActivate(project.id);
+                              setActiveMenuProjectId(undefined);
+                            }}
+                          >
+                            <Plus size={13} />
+                            <span>New session</span>
+                          </button>
+                          {project.path && (
+                            <button
+                              type="button"
+                              className="project-context-menu-item"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(project.path!);
+                                setCopiedProjectId(project.id);
+                                setTimeout(() => setCopiedProjectId(undefined), 1500);
+                                setActiveMenuProjectId(undefined);
+                              }}
+                            >
+                              {copiedProjectId === project.id ? <Check size={13} /> : <Copy size={13} />}
+                              <span>{copiedProjectId === project.id ? "Copied path" : "Copy path"}</span>
+                            </button>
+                          )}
+                          {project.name !== "Default" && (
+                            <button
+                              type="button"
+                              className="project-context-menu-item danger"
+                              onClick={() => {
+                                setActiveMenuProjectId(undefined);
+                                setProjectToDelete(project.id);
+                              }}
+                            >
+                              <Trash2 size={13} />
+                              <span>Remove from sidebar</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            className="sidebar-add-folder-row"
+            onClick={() => setShowAddProjectDialog(true)}
+          >
+            <Plus size={13} strokeWidth={1.9} />
+            <span>Add folder</span>
           </button>
         </div>
 
-        {/* Project search / filter omnibar */}
-        {projects.length > 3 && (
-          <div className="project-filter-container">
-            <div className="project-filter-box">
-              <Search size={13} className="project-filter-icon" />
+        {/* Band 2: Open session list OR Archive list */}
+        <div className="sidebar-sessions-band">
+          {sidebarSearchOpen && showArchived === undefined && (
+            <div className="sidebar-inline-search">
+              <Search size={12} className="session-search-icon" />
               <input
                 ref={projectFilterInputRef}
                 type="text"
@@ -662,16 +991,15 @@ export function App() {
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     setProjectFilter("");
+                    setSidebarSearchOpen(false);
                     e.currentTarget.blur();
-                  } else if (e.key === "Enter" && filteredProjects.length > 0) {
-                    setActiveProject(filteredProjects[0].id);
                   }
                 }}
-                placeholder="Filter projects… (/)"
-                className="project-filter-input"
+                placeholder="Search sessions…"
+                className="session-search-input"
                 spellCheck={false}
               />
-              {projectFilter ? (
+              {projectFilter && (
                 <button
                   type="button"
                   onClick={() => {
@@ -679,416 +1007,185 @@ export function App() {
                     projectFilterInputRef.current?.focus();
                   }}
                   className="project-filter-clear"
-                  title="Clear filter (Esc)"
+                  title="Clear search"
                 >
                   <X size={12} />
                 </button>
-              ) : (
-                <span className="project-filter-kbd">/</span>
               )}
-            </div>
-          </div>
-        )}
-
-        {/* Project list */}
-        <div className="project-list">
-          {filteredProjects.length === 0 && projectFilter && (
-            <div className="project-list-empty">
-              <span>No projects match "{projectFilter}"</span>
-              <button
-                type="button"
-                onClick={() => setProjectFilter("")}
-                className="project-list-empty-clear"
-              >
-                Clear filter
-              </button>
             </div>
           )}
 
-          {filteredProjects.map((project: Project) => {
-            const isActive = project.id === activeProjectId;
-            const isExpanded = expandedProjects.has(project.id);
-            const pSessions = projectSessions[project.id] ?? [];
-            const isDragging = draggingProjectId === project.id;
-            const isDragOver = dragOverProjectId === project.id;
-            const isDuplicate = (duplicateNameCounts.get(project.name.trim().toLowerCase()) ?? 0) > 1;
-            const parentHint = isDuplicate ? getParentFolderHint(project.path) : "";
-            const isMenuOpen = activeMenuProjectId === project.id;
-
-            return (
-              <div
-                key={project.id}
-                className={`project-group${isActive ? " active" : ""}`}
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData("text/plain", project.id);
-                  setDraggingProjectId(project.id);
-                }}
-                onDragEnter={(e) => {
-                  e.preventDefault();
-                  if (draggingProjectId !== undefined && draggingProjectId !== project.id) {
-                    setDragOverProjectId(project.id);
-                  }
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                }}
-                onDragEnd={resetDragState}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  void handleProjectDrop(project.id);
-                }}
-                style={{ opacity: isDragging ? 0.6 : 1 }}
-              >
-                {/* Project header */}
-                <div
-                  className={`project-row${isActive ? " active" : ""}${isDragOver ? " drag-over" : ""}`}
-                  title={project.path ? `${project.name} (${project.path})` : project.name}
-                  onClick={() => {
-                    if (isActive) {
-                      toggleProject(project.id);
-                    } else {
-                      setActiveProject(project.id);
-                    }
-                  }}
-                  role="button"
-                  tabIndex={0}
+          {showArchived !== undefined ? (
+            <div className="sidebar-archive-view">
+              <div className="sidebar-archive-header">
+                <span className="sidebar-archive-title">Archive</span>
+                <span className="sidebar-archive-hint">30d auto-delete</span>
+                <button
+                  type="button"
+                  className="sidebar-utility-btn"
+                  onClick={() => setShowArchived(undefined)}
+                  title="Back to sessions"
+                  aria-label="Back to sessions"
                 >
-                  {/* Drag handle */}
-                  <span
-                    className="project-drag-handle"
-                    title="Drag to reorder projects"
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      cursor: "grab",
-                      color: "var(--text-ghost)",
-                      marginRight: "2px",
-                    }}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="9" cy="5" r="1"/>
-                      <circle cx="15" cy="5" r="1"/>
-                      <circle cx="9" cy="12" r="1"/>
-                      <circle cx="15" cy="12" r="1"/>
-                      <circle cx="9" cy="19" r="1"/>
-                      <circle cx="15" cy="19" r="1"/>
-                    </svg>
-                  </span>
-
-                  {/* Folder icon (default) / arrow (on hover) */}
-                  <span className="project-icon">
-                    <svg
-                      className="project-icon-folder"
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      style={{ color: projectColor(project.id) }}
-                    >
-                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                    </svg>
-                    <svg
-                      className="project-icon-arrow"
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M9 18l6-6-6-6" />
-                    </svg>
-                  </span>
-
-                  {/* Project name with duplicate disambiguation */}
-                  <div className="project-name-wrapper">
-                    <span className="project-name">{project.name.toLowerCase()}</span>
-                    {parentHint && (
-                      <span className="project-path-tag" title={project.path}>
-                        {parentHint}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Session count badge — visible when collapsed */}
-                  {!isExpanded && pSessions.length > 0 && !isMenuOpen && (
-                    <span className="project-session-count">{pSessions.length}</span>
-                  )}
-
-                  {/* Clean project actions group */}
-                  <div className="project-actions-group" onClick={(e) => e.stopPropagation()}>
-                    {/* Mobile reorder buttons */}
-                    <button
-                      type="button"
-                      onClick={() => void moveProject(project.id, "up")}
-                      className="project-action-btn mobile-reorder-btn"
-                      title="Move up"
-                      disabled={projects.indexOf(project) === 0}
-                    >
-                      <ChevronUp size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveProject(project.id, "down")}
-                      className="project-action-btn mobile-reorder-btn"
-                      title="Move down"
-                      disabled={projects.indexOf(project) === projects.length - 1}
-                    >
-                      <ChevronDown size={13} />
-                    </button>
-
-                    {/* New session button */}
-                    <button
-                      type="button"
-                      onClick={() => createAndActivate(project.id)}
-                      className="project-action-btn"
-                      title="New session"
-                    >
-                      <Plus size={14} />
-                    </button>
-
-                    {/* Options / Kebab button (···) */}
-                    <button
-                      type="button"
-                      onClick={() => setActiveMenuProjectId((curr) => curr === project.id ? undefined : project.id)}
-                      className={`project-action-btn${isMenuOpen ? " active" : ""}`}
-                      title="Project options"
-                    >
-                      <MoreHorizontal size={14} />
-                    </button>
-
-                    {/* Dropdown context menu */}
-                    {isMenuOpen && (
-                      <div className="project-context-menu" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className="project-context-menu-item"
-                          onClick={() => {
-                            createAndActivate(project.id);
-                            setActiveMenuProjectId(undefined);
-                          }}
-                        >
-                          <Plus size={13} />
-                          <span>New session</span>
-                        </button>
-                        {project.path && (
-                          <button
-                            type="button"
-                            className="project-context-menu-item"
-                            onClick={() => {
-                              void navigator.clipboard.writeText(project.path!);
-                              setCopiedProjectId(project.id);
-                              setTimeout(() => setCopiedProjectId(undefined), 1500);
-                              setActiveMenuProjectId(undefined);
-                            }}
-                          >
-                            {copiedProjectId === project.id ? <Check size={13} /> : <Copy size={13} />}
-                            <span>{copiedProjectId === project.id ? "Copied path" : "Copy path"}</span>
-                          </button>
-                        )}
-                        {project.name !== "Default" && (
-                          <button
-                            type="button"
-                            className="project-context-menu-item danger"
-                            onClick={() => {
-                              setActiveMenuProjectId(undefined);
-                              setProjectToDelete(project.id);
-                            }}
-                          >
-                            <Trash2 size={13} />
-                            <span>Remove from sidebar</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Session list inside project */}
-                {isExpanded && (
-                  <SessionList
-                    projectId={project.id}
-                    sessions={pSessions}
-                    activeSessionId={activeSessionId}
-                    isStreaming={isStreaming}
-                    renamingSessionId={renamingSessionId}
-                    renameValue={renameValue}
-                    renameInputRef={renameInputRef}
-                    expandedWorkerGroups={expandedWorkerGroups}
-                    onSelect={(sessionId) => {
-                      setActiveSession(sessionId);
-                      closeSidebarOnMobile();
-                    }}
-                    onRenameStart={(sessionId, currentName) => {
-                      setRenamingSessionId(sessionId);
-                      setRenameValue(currentName);
-                      setTimeout(() => renameInputRef.current?.focus(), 50);
-                    }}
-                    onRenameChange={setRenameValue}
-                    onRenameCommit={(sessionId, oldName) => {
-                      const trimmed = renameValue.trim();
-                      if (trimmed.length > 0 && trimmed !== oldName) {
-                        useSessionStore.getState().renameSession(sessionId, trimmed);
-                      }
-                      setRenamingSessionId(undefined);
-                    }}
-                    onRenameCancel={() => setRenamingSessionId(undefined)}
-                    onToggleWorkerGroup={(sessionId) => {
-                      setExpandedWorkerGroups((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(sessionId)) next.delete(sessionId);
-                        else next.add(sessionId);
-                        return next;
-                      });
-                    }}
-                    onNewSession={() => {
-                      createAndActivate(project.id);
-                      closeSidebarOnMobile();
-                    }}
-                  />
-                )}
+                  <X size={13} />
+                </button>
               </div>
-            );
-          })}
+              {(() => {
+                const archived = archivedSessions[showArchived];
+                if (archived === undefined) {
+                  return <div className="archived-status"><LoadingSkeleton variant="list" count={2} /></div>;
+                }
+                if (archived.length === 0) {
+                  return <div className="archived-status">{t("app.noArchived")}</div>;
+                }
+                return (
+                  <div className="session-list archived-list">
+                    {archived.map((s: SessionSummary) => {
+                      const displayName = s.name ?? `Session ${s.sessionId.slice(0, 8)}`;
+                      const isExpiringSoon = typeof s.expiresInDays === "number" && s.expiresInDays <= 3;
+                      return (
+                        <div key={s.sessionId} className="session-item archived">
+                          <span className="session-name" title={displayName}>
+                            {displayName}
+                          </span>
+                          {s.expiresInDays !== undefined && (
+                            <span
+                              className={`session-expiry-badge${isExpiringSoon ? " expiring-soon" : ""}`}
+                              title={`Auto-deletes in ${s.expiresInDays} day${s.expiresInDays === 1 ? "" : "s"} if not restored`}
+                            >
+                              {s.expiresInDays}d left
+                            </span>
+                          )}
+                          <div className="archived-actions">
+                            <button
+                              type="button"
+                              className="session-restore-btn"
+                              title="Restore session to active list"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void useSessionStore.getState().unarchiveSession(s.sessionId, showArchived);
+                              }}
+                            >
+                              <RotateCcw size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className="session-permanent-delete-btn"
+                              title="Permanently delete session now"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                const ok = await confirmDialog({
+                                  title: "Delete Session",
+                                  message: `Permanently delete "${displayName}" now?`,
+                                  detail: "This action cannot be undone. All messages and data will be removed.",
+                                  confirmText: "Delete Permanently",
+                                  tone: "danger",
+                                });
+                                if (ok) {
+                                  void useSessionStore.getState().deleteArchivedSession(s.sessionId, showArchived);
+                                }
+                              }}
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          ) : (
+            <SessionList
+              projectId={scopedProjectId ?? activeProjectId ?? projects[0]?.id ?? "default"}
+              sessions={displayedSessions}
+              activeSessionId={activeSessionId}
+              isStreaming={isStreaming}
+              renamingSessionId={renamingSessionId}
+              renameValue={renameValue}
+              renameInputRef={renameInputRef}
+              expandedWorkerGroups={expandedWorkerGroups}
+              showProjectBadge={scopedProjectId === undefined}
+              projectLookup={projectLookup}
+              externalQuery={projectFilter}
+              hideSearch
+              hideNewSessionRow
+              onSelect={(sessionId, targetProjectId) => {
+                if (targetProjectId && targetProjectId !== activeProjectId) {
+                  try {
+                    localStorage.setItem("pi-kot/active-project-id", targetProjectId);
+                  } catch {
+                    /* private */
+                  }
+                  useSessionStore.setState({
+                    activeProjectId: targetProjectId,
+                    sessions: projectSessions[targetProjectId] ?? [],
+                  });
+                }
+                void setActiveSession(sessionId);
+                closeSidebarOnMobile();
+              }}
+              onRenameStart={(sessionId, currentName) => {
+                setRenamingSessionId(sessionId);
+                setRenameValue(currentName);
+                setTimeout(() => renameInputRef.current?.focus(), 50);
+              }}
+              onRenameChange={setRenameValue}
+              onRenameCommit={(sessionId, oldName) => {
+                const trimmed = renameValue.trim();
+                if (trimmed.length > 0 && trimmed !== oldName) {
+                  void useSessionStore.getState().renameSession(sessionId, trimmed);
+                }
+                setRenamingSessionId(undefined);
+              }}
+              onRenameCancel={() => setRenamingSessionId(undefined)}
+              onToggleWorkerGroup={(sessionId) => {
+                setExpandedWorkerGroups((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(sessionId)) next.delete(sessionId);
+                  else next.add(sessionId);
+                  return next;
+                });
+              }}
+              onNewSession={() => {
+                const target = scopedProjectId ?? activeProjectId ?? projects[0]?.id;
+                if (target) void createAndActivate(target);
+                closeSidebarOnMobile();
+              }}
+            />
+          )}
         </div>
 
-        {/* Archived sessions section */}
-        {activeProjectId !== undefined && (
-          <>
-            <div
-              className="archived-toggle"
-              title="Archived sessions are automatically deleted after 30 days if not restored"
-              onClick={() => {
-                const next = showArchived === activeProjectId ? undefined : activeProjectId;
-                if (next !== undefined) {
-                  useSessionStore.getState().loadArchivedSessions(activeProjectId);
-                }
-                setShowArchived(next);
-              }}
-            >
-              <span className="project-chevron">{showArchived === activeProjectId ? "▾" : "▸"}</span>
-              <span className="project-name" style={{ fontSize: "12px" }}>
-                Archive
-              </span>
-              <span style={{ fontSize: "9px", marginLeft: "auto", opacity: 0.6, textTransform: "none", letterSpacing: "normal" }}>
-                30d auto-delete
-              </span>
-            </div>
-            {showArchived === activeProjectId && (() => {
-              const archived = useSessionStore.getState().archivedSessions[activeProjectId];
-              if (archived === undefined) return <div className="archived-status"><LoadingSkeleton variant="list" count={2} /></div>;
-              return (
-                <div className="sidebar-section-content" style={{ marginTop: 4 }}>
-                  {archived.length === 0 ? (
-                    <div className="archived-status">{t("app.noArchived")}</div>
-                  ) : (
-                    <div className="session-list project-sublist archived-list">
-                      {archived.map((s: SessionSummary) => {
-                        const displayName = s.name ?? `Session ${s.sessionId.slice(0, 8)}`;
-                        const isExpiringSoon = typeof s.expiresInDays === "number" && s.expiresInDays <= 3;
-                        return (
-                          <div key={s.sessionId} className="session-item archived">
-                            <span className="session-name" title={displayName}>
-                              {displayName}
-                            </span>
-                            {s.expiresInDays !== undefined && (
-                              <span
-                                className={`session-expiry-badge${isExpiringSoon ? " expiring-soon" : ""}`}
-                                title={`Auto-deletes in ${s.expiresInDays} day${s.expiresInDays === 1 ? "" : "s"} if not restored`}
-                              >
-                                {s.expiresInDays}d left
-                              </span>
-                            )}
-                            <div className="archived-actions">
-                              <button
-                                className="session-restore-btn"
-                                title="Restore session to active list"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  useSessionStore.getState().unarchiveSession(s.sessionId, activeProjectId);
-                                }}
-                              >
-                                ↻
-                              </button>
-                              <button
-                                className="session-permanent-delete-btn"
-                                title="Permanently delete session now"
-                                onClick={async (e) => {
-                                  e.stopPropagation();
-                                  const ok = await confirmDialog({
-                                    title: "Delete Session",
-                                    message: `Permanently delete "${displayName}" now?`,
-                                    detail: "This action cannot be undone. All messages and data will be removed.",
-                                    confirmText: "Delete Permanently",
-                                    tone: "danger",
-                                  });
-                                  if (ok) {
-                                    useSessionStore.getState().deleteArchivedSession(s.sessionId, activeProjectId);
-                                  }
-                                }}
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-          </>
-        )}
-
-        {/* Sidebar Footer */}
+        {/* Quiet bottom utility icons */}
         <div className="sidebar-footer">
-          <div className="sidebar-nav-items">
-            <button
-              type="button"
-              onClick={() => { setShowMCP(true); setSidebarCollapsed(true); }}
-              className="sidebar-nav-btn"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="sidebar-nav-icon">
-                <path d="M12 2L2 7l10 5 10-5-10-5z" />
-                <path d="M2 17l10 5 10-5" />
-                <path d="M2 12l10 5 10-5" />
-              </svg>
-              <span>{t("sidebar.nav.mcp")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setShowSettings(true); setSidebarCollapsed(true); }}
-              className="sidebar-nav-btn"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="sidebar-nav-icon">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-              <span>{t("sidebar.nav.settings")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { handleClearToken(); setSidebarCollapsed(true); }}
-              className="sidebar-nav-btn sidebar-nav-btn-muted"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="sidebar-nav-icon">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              <span>{t("sidebar.nav.signOut")}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => { setShowSettings(true); setSidebarCollapsed(true); }}
+            className="sidebar-footer-icon-btn"
+            title={t("sidebar.nav.settings")}
+            aria-label={t("sidebar.nav.settings")}
+          >
+            <Settings size={14} strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={() => { setShowMCP(true); setSidebarCollapsed(true); }}
+            className="sidebar-footer-icon-btn"
+            title={t("sidebar.nav.mcp")}
+            aria-label={t("sidebar.nav.mcp")}
+          >
+            <Blocks size={14} strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={() => { handleClearToken(); setSidebarCollapsed(true); }}
+            className="sidebar-footer-icon-btn is-muted"
+            title={t("sidebar.nav.signOut")}
+            aria-label={t("sidebar.nav.signOut")}
+          >
+            <LogOut size={14} strokeWidth={1.75} />
+          </button>
         </div>
       </div>
 
@@ -1100,7 +1197,7 @@ export function App() {
             <button
               type="button"
               onClick={toggleSidebar}
-              className="sidebar-toggle"
+              className={`sidebar-toggle${!sidebarCollapsed ? " is-mobile-only" : ""}`}
               title={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
             >
               {sidebarCollapsed ? (

@@ -6,6 +6,7 @@ import { useFavoriteStore } from "../stores/favorite-store";
 import { useExtensionUIStore } from "../stores/extension-ui-store";
 import { confirmDialog } from "../stores/dialog-store";
 import { useI18n } from "../hooks/useI18n";
+import { ThinkingIndicator } from "./ThinkingIndicator";
 
 const PAGE_SIZE = 8; // sessions shown before "Show more"
 const SEARCH_THRESHOLD = 0; // show search input once a project has this many sessions
@@ -29,6 +30,11 @@ function formatRelativeTime(dateStr?: string): string {
   return `${Math.floor(days / 30)}mo`;
 }
 
+export interface ProjectBadgeInfo {
+  name: string;
+  color: string;
+}
+
 interface Props {
   projectId: string;
   sessions: SessionSummary[];
@@ -39,7 +45,12 @@ interface Props {
   renameInputRef: React.RefObject<HTMLInputElement | null>;
   expandedWorkerGroups: Set<string>;
   pendingRevert?: string;
-  onSelect: (sessionId: string) => void;
+  showProjectBadge?: boolean;
+  projectLookup?: Map<string, ProjectBadgeInfo>;
+  externalQuery?: string;
+  hideSearch?: boolean;
+  hideNewSessionRow?: boolean;
+  onSelect: (sessionId: string, projectId?: string) => void;
   onRenameStart: (sessionId: string, currentName: string) => void;
   onRenameChange: (value: string) => void;
   onRenameCommit: (sessionId: string, oldName: string) => void;
@@ -57,6 +68,11 @@ export function SessionList({
   renameValue,
   renameInputRef,
   expandedWorkerGroups,
+  showProjectBadge = false,
+  projectLookup,
+  externalQuery,
+  hideSearch = false,
+  hideNewSessionRow = false,
   onSelect,
   onRenameStart,
   onRenameChange,
@@ -96,7 +112,8 @@ export function SessionList({
     [workers, supervisors],
   );
 
-  const q = query.trim().toLowerCase();
+  const effectiveQuery = externalQuery !== undefined ? externalQuery : query;
+  const q = effectiveQuery.trim().toLowerCase();
 
   // Filter supervisors by query
   const filteredSupervisors = useMemo(() => {
@@ -139,7 +156,7 @@ export function SessionList({
 
   const hiddenCount = nonFavSupervisors.length - visibleNormalSupervisors.length;
 
-  const showSearch = sessions.length >= SEARCH_THRESHOLD;
+  const showSearch = !hideSearch && sessions.length >= SEARCH_THRESHOLD;
 
   const renderRow = (supervisor: SessionSummary) => {
     const childWorkers = workers.filter((w) => w.supervisorId === supervisor.sessionId);
@@ -149,6 +166,9 @@ export function SessionList({
     const displayName = supervisor.name ?? `Session ${supervisor.sessionId.slice(0, 8)}`;
     const isFav = isFavorite(supervisor.sessionId);
     const relativeTime = formatRelativeTime(supervisor.lastActivityAt || supervisor.createdAt);
+    const rowProjectId = supervisor.projectId ?? projectId;
+    const projectBadge = showProjectBadge ? projectLookup?.get(rowProjectId) : undefined;
+    const projectInitial = projectBadge?.name.trim().charAt(0).toUpperCase() || "?";
 
     return (
       <div key={supervisor.sessionId}>
@@ -156,23 +176,14 @@ export function SessionList({
           onClick={(e) => {
             if (renamingSessionId === supervisor.sessionId) return;
             e.stopPropagation();
-            onSelect(supervisor.sessionId);
+            onSelect(supervisor.sessionId, rowProjectId);
           }}
-          className={`session-item${isActive ? " active" : ""}${isWorking ? " is-working" : ""}`}
+          className={`session-item${showProjectBadge ? " has-subtitle" : ""}${isActive ? " active" : ""}${isWorking ? " is-working" : ""}`}
           onDoubleClick={(e) => {
             e.stopPropagation();
             onRenameStart(supervisor.sessionId, displayName);
           }}
         >
-          {childWorkers.length > 0 && (
-            <span
-              className="project-chevron"
-              onClick={(e) => { e.stopPropagation(); onToggleWorkerGroup(supervisor.sessionId); }}
-              style={{ cursor: "pointer", marginRight: "4px", display: "inline-flex", alignItems: "center" }}
-            >
-              {isExpandedGroup ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-            </span>
-          )}
           {renamingSessionId === supervisor.sessionId ? (
             <input
               ref={renameInputRef}
@@ -187,81 +198,108 @@ export function SessionList({
               onClick={(e) => e.stopPropagation()}
             />
           ) : (
-            <>
-              <span className="session-name" title={displayName}>{displayName}</span>
+            <div className="session-row-content">
+              <div className="session-row-top">
+                {childWorkers.length > 0 && (
+                  <span
+                    className="project-chevron"
+                    onClick={(e) => { e.stopPropagation(); onToggleWorkerGroup(supervisor.sessionId); }}
+                    style={{ cursor: "pointer", marginRight: "2px", display: "inline-flex", alignItems: "center", flexShrink: 0 }}
+                  >
+                    {isExpandedGroup ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                  </span>
+                )}
+                <span className="session-name" title={displayName}>{displayName}</span>
 
-              <div className="session-item-meta">
-                <div className="session-item-status">
-                  {isWorking ? (
-                    <span className="session-working-dot" aria-label="Working" title="Working" />
-                  ) : (
-                    <>
-                      {isFav && (
-                        <span className="session-fav-indicator" title="Favorited">
-                          <Star size={11} fill="currentColor" />
-                        </span>
-                      )}
-                      {relativeTime && <span className="session-time">{relativeTime}</span>}
-                    </>
-                  )}
-                </div>
-                <div className="session-actions">
-                  <button
-                    type="button"
-                    className={`session-action-btn session-fav-btn${isFav ? " favorited" : ""}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFav(supervisor.sessionId);
-                    }}
-                    title={isFav ? "Remove from favorites" : "Add to favorites"}
-                  >
-                    <Star size={12} fill={isFav ? "currentColor" : "none"} />
-                  </button>
-                  <button
-                    type="button"
-                    className={`session-action-btn session-archive-btn${shiftHeld ? " is-danger" : ""}`}
-                    title={shiftHeld ? "Delete session" : "Archive session (hold Shift to delete)"}
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      const sessionId = supervisor.sessionId;
-                      if (e.shiftKey || shiftHeld) {
-                        const ok = await confirmDialog({
-                          title: "Delete Session",
-                          message: `Delete "${displayName}" permanently?`,
-                          detail: "This removes the session and cannot be undone.",
-                          confirmText: "Delete",
-                          tone: "danger",
-                        });
-                        if (ok) {
-                          unfavoriteFav(sessionId);
-                          await deleteSession(sessionId).catch(() => {});
-                          await useSessionStore.getState().refreshSessions();
+                <div className="session-item-meta">
+                  <div className="session-item-status">
+                    {isWorking ? (
+                      <ThinkingIndicator className="session-working-wave" />
+                    ) : (
+                      <>
+                        {isFav && (
+                          <span className="session-fav-indicator" title="Favorited">
+                            <Star size={11} fill="currentColor" />
+                          </span>
+                        )}
+                        {relativeTime && <span className="session-time">{relativeTime}</span>}
+                      </>
+                    )}
+                  </div>
+                  <div className="session-actions">
+                    <button
+                      type="button"
+                      className={`session-action-btn session-fav-btn${isFav ? " favorited" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFav(supervisor.sessionId);
+                      }}
+                      title={isFav ? "Remove from favorites" : "Add to favorites"}
+                    >
+                      <Star size={12} fill={isFav ? "currentColor" : "none"} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`session-action-btn session-archive-btn${shiftHeld ? " is-danger" : ""}`}
+                      title={shiftHeld ? "Delete session" : "Archive session (hold Shift to delete)"}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const sessionId = supervisor.sessionId;
+                        if (e.shiftKey || shiftHeld) {
+                          const ok = await confirmDialog({
+                            title: "Delete Session",
+                            message: `Delete "${displayName}" permanently?`,
+                            detail: "This removes the session and cannot be undone.",
+                            confirmText: "Delete",
+                            tone: "danger",
+                          });
+                          if (ok) {
+                            unfavoriteFav(sessionId);
+                            await deleteSession(sessionId).catch(() => {});
+                            await useSessionStore.getState().loadProjectSessions(rowProjectId);
+                          }
+                          return;
                         }
-                        return;
-                      }
-                      const wasFav = isFav;
-                      unfavoriteFav(sessionId);
-                      await useSessionStore.getState().archiveSession(sessionId);
-                      useExtensionUIStore.getState().pushNotification({
-                        message: `Archived "${displayName}"`,
-                        type: "info",
-                        action: {
-                          label: "Undo",
-                          onClick: () => {
-                            if (wasFav) toggleFav(sessionId);
-                            void useSessionStore
-                              .getState()
-                              .unarchiveSession(sessionId, projectId);
+                        const wasFav = isFav;
+                        unfavoriteFav(sessionId);
+                        await useSessionStore.getState().archiveSession(sessionId);
+                        useExtensionUIStore.getState().pushNotification({
+                          message: `Archived "${displayName}"`,
+                          type: "info",
+                          action: {
+                            label: "Undo",
+                            onClick: () => {
+                              if (wasFav) toggleFav(sessionId);
+                              void useSessionStore
+                                .getState()
+                                .unarchiveSession(sessionId, rowProjectId);
+                            },
                           },
-                        },
-                      });
-                    }}
-                  >
-                    {shiftHeld ? <Trash2 size={12} /> : <Archive size={12} />}
-                  </button>
+                        });
+                      }}
+                    >
+                      {shiftHeld ? <Trash2 size={12} /> : <Archive size={12} />}
+                    </button>
+                  </div>
                 </div>
               </div>
-            </>
+
+              {showProjectBadge && projectBadge && (
+                <div className="session-row-sub">
+                  <span
+                    className="project-monogram is-xs"
+                    style={{
+                      color: projectBadge.color,
+                      background: `color-mix(in srgb, ${projectBadge.color} 15%, transparent)`,
+                    }}
+                    aria-hidden="true"
+                  >
+                    {projectInitial}
+                  </span>
+                  <span className="session-project-label">{projectBadge.name}</span>
+                </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -273,7 +311,7 @@ export function SessionList({
                 worker={worker}
                 isActive={activeSessionId === worker.sessionId}
                 isStreaming={isStreaming && activeSessionId === worker.sessionId}
-                onSelect={onSelect}
+                onSelect={(id) => onSelect(id, worker.projectId ?? rowProjectId)}
               />
             ))}
           </div>
@@ -358,19 +396,21 @@ export function SessionList({
           worker={worker}
           isActive={activeSessionId === worker.sessionId}
           isStreaming={isStreaming && activeSessionId === worker.sessionId}
-          onSelect={onSelect}
+          onSelect={(id) => onSelect(id, worker.projectId ?? projectId)}
         />
       ))}
 
       {/* ── New session ── */}
-      <button
-        className="new-session-row"
-        onClick={(e) => { e.stopPropagation(); onNewSession(); }}
-        type="button"
-      >
-        <Plus size={13} strokeWidth={2.2} />
-        <span>{t("sidebar.newSession")}</span>
-      </button>
+      {!hideNewSessionRow && (
+        <button
+          className="new-session-row"
+          onClick={(e) => { e.stopPropagation(); onNewSession(); }}
+          type="button"
+        >
+          <Plus size={13} strokeWidth={2.2} />
+          <span>{t("sidebar.newSession")}</span>
+        </button>
+      )}
     </div>
   );
 }

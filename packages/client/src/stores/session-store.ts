@@ -238,7 +238,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 			const { sessions } = await listSessions(projectId);
 			set((s) => ({
 				projectSessions: { ...s.projectSessions, [projectId]: sessions },
-				sessions,
+				sessions: s.activeProjectId === projectId ? sessions : s.sessions,
 			}));
 		} catch (err) {
 			set({
