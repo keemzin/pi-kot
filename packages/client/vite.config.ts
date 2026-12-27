@@ -28,6 +28,7 @@ export default defineConfig({
         // Proxy API/SSE/WS requests to the pi-kot backend
         target: `http://localhost:${process.env.VITE_API_PORT ?? "3332"}`,
         changeOrigin: true,
+        ws: true,
       },
     },
   },

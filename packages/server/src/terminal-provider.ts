@@ -18,8 +18,35 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import * as nodePty from "node-pty";
 import { config } from "./config.js";
+
+const require = createRequire(import.meta.url);
+let _spawnHelperChecked = false;
+
+function ensureSpawnHelperExecutable(): void {
+  if (_spawnHelperChecked || process.platform !== "darwin") return;
+  _spawnHelperChecked = true;
+  try {
+    const pkgPath = require.resolve("node-pty/package.json");
+    const helperPath = join(
+      dirname(pkgPath),
+      "prebuilds",
+      `darwin-${process.arch}`,
+      "spawn-helper",
+    );
+    if (!existsSync(helperPath)) return;
+    const mode = statSync(helperPath).mode;
+    if ((mode & 0o111) === 0) {
+      chmodSync(helperPath, mode | 0o755);
+    }
+  } catch {
+    // best-effort; node-pty will report any real spawn error below
+  }
+}
 
 export interface SpawnOptions {
   shell?: string;
@@ -75,6 +102,7 @@ export function spawnPty(opts: SpawnOptions): ManagedPty {
   const rows = opts.rows ?? 24;
   const env = opts.env ?? process.env;
 
+  ensureSpawnHelperExecutable();
   const proc = nodePty.spawn(shell, [], {
     name: "xterm-color",
     cols,

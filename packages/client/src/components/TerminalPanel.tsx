@@ -28,6 +28,97 @@ import { Check, ClipboardPaste, Copy, Trash2 } from "lucide-react";
 import { useTerminalStore, type TerminalTab } from "../stores/terminal-store";
 import { getStoredToken } from "../lib/api-client";
 import { useSessionStore } from "../stores/session-store";
+import {
+  applyTerminalModifier,
+  terminalSequenceForKey,
+  type TerminalModifier,
+  type TerminalQuickKey,
+} from "../lib/terminal-input";
+import { attachTerminalTouchGestures } from "../lib/terminal-touch";
+
+const TERMINAL_FONT_FAMILY =
+  '"JetBrainsMono Nerd Font", "FiraCode Nerd Font", "JetBrainsMonoNL Nerd Font", "Cascadia Code PL", "Fira Code", "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+
+let nerdFontsPromise: Promise<void> | null = null;
+
+function ensureTerminalNerdFonts(): Promise<void> {
+  if (nerdFontsPromise) return nerdFontsPromise;
+  if (typeof document === "undefined" || typeof FontFace === "undefined") {
+    return Promise.resolve();
+  }
+  const fonts = [
+    {
+      name: "JetBrainsMono Nerd Font",
+      url: "https://cdn.jsdelivr.net/gh/mshaugh/nerdfont-webfonts@v3.3.0/build/fonts/JetBrainsMonoNerdFont-Regular.woff2",
+    },
+    {
+      name: "FiraCode Nerd Font",
+      url: "https://cdn.jsdelivr.net/gh/mshaugh/nerdfont-webfonts@v3.3.0/build/fonts/FiraCodeNerdFont-Regular.woff2",
+    },
+  ];
+  const loads = fonts.map((font) => {
+    const face = new FontFace(font.name, `url(${font.url}) format("woff2")`);
+    document.fonts.add(face);
+    return face.load().catch(() => undefined);
+  });
+  nerdFontsPromise = Promise.allSettled(loads).then(() => undefined);
+  return nerdFontsPromise;
+}
+
+function estimateTerminalSize(
+  container: HTMLElement,
+  fontFamily: string,
+  fontSize: number,
+): { cols: number; rows: number } | undefined {
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx || container.clientWidth < 24 || container.clientHeight < 24) return undefined;
+  ctx.font = `${fontSize}px ${fontFamily}`;
+  const metrics = ctx.measureText("M");
+  const height = Math.ceil(
+    (metrics.fontBoundingBoxAscent || fontSize) + (metrics.fontBoundingBoxDescent || 2),
+  );
+  if (!metrics.width || !height) return undefined;
+  return {
+    cols: Math.max(2, Math.floor((container.clientWidth - 15) / metrics.width)),
+    rows: Math.max(1, Math.floor(container.clientHeight / height)),
+  };
+}
+
+function dimHexColor(color: string): string {
+  const hex = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(color.trim());
+  if (!hex) return color;
+  const alpha = hex[2] ? Number.parseInt(hex[2], 16) : 255;
+  return `#${hex[1]}${Math.round(alpha * 0.31).toString(16).padStart(2, "0")}`;
+}
+
+function readTerminalTheme() {
+  const background = cssVar("--bg-solid", "#1e1e2e");
+  const selectionBackground = cssVar("--accent", "#89b4fa");
+  return {
+    background,
+    foreground: cssVar("--text-primary", "#cdd6f4"),
+    cursor: cssVar("--accent-text", "#89b4fa"),
+    cursorAccent: background,
+    selectionBackground,
+    selectionInactiveBackground: dimHexColor(selectionBackground),
+    black: cssVar("--ansi-black", "#45475a"),
+    red: cssVar("--ansi-red", "#f38ba8"),
+    green: cssVar("--ansi-green", "#a6e3a1"),
+    yellow: cssVar("--ansi-yellow", "#f9e2af"),
+    blue: cssVar("--ansi-blue", "#89b4fa"),
+    magenta: cssVar("--ansi-magenta", "#f5c2e7"),
+    cyan: cssVar("--ansi-cyan", "#94e2d5"),
+    white: cssVar("--ansi-white", "#bac2de"),
+    brightBlack: cssVar("--ansi-bright-black", "#585b70"),
+    brightRed: cssVar("--ansi-bright-red", "#f38ba8"),
+    brightGreen: cssVar("--ansi-bright-green", "#a6e3a1"),
+    brightYellow: cssVar("--ansi-bright-yellow", "#f9e2af"),
+    brightBlue: cssVar("--ansi-bright-blue", "#89b4fa"),
+    brightMagenta: cssVar("--ansi-bright-magenta", "#f5c2e7"),
+    brightCyan: cssVar("--ansi-bright-cyan", "#94e2d5"),
+    brightWhite: cssVar("--ansi-bright-white", "#a6adc8"),
+  };
+}
 
 function pasteToTerminal(entry: Live, text: string): void {
   if (!text) return;
@@ -102,7 +193,8 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
   // Track virtual keyboard offset on mobile so the panel sits above it
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
-  const [ctrlActive, setCtrlActive] = useState(false);
+  const [modifier, setModifier] = useState<TerminalModifier | null>(null);
+  const ctrlActive = modifier === "ctrl";
   const [copied, setCopied] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
 
@@ -161,6 +253,15 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
       entry.ws.send(JSON.stringify({ type: "input", data: sequence }));
       entry.term.focus();
     }
+  };
+
+  const sendQuickKey = (key: TerminalQuickKey) => {
+    sendKey(terminalSequenceForKey(key, modifier));
+    if (modifier) setModifier(null);
+  };
+
+  const toggleModifier = (next: TerminalModifier) => {
+    setModifier((cur) => (cur === next ? null : next));
   };
 
   // Reads clipboard and sends text to the active terminal
@@ -393,8 +494,8 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
             key={t.id}
             tab={t}
             visible={t.projectId === projectId && t.id === activeTab?.id}
-            ctrlActive={t.id === activeTab?.id ? ctrlActive : false}
-            setCtrlActive={setCtrlActive}
+            modifier={t.id === activeTab?.id ? modifier : null}
+            setModifier={setModifier}
           />
         ))}
       </div>
@@ -440,24 +541,63 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
             }
           `}</style>
           
-          <button 
-            className={`terminal-quick-key ${ctrlActive ? 'active' : ''}`} 
+          <button
+            type="button"
+            className="terminal-quick-key"
+            onPointerDown={(e) => { e.preventDefault(); sendQuickKey("esc"); }}
+          >
+            Esc
+          </button>
+          <button
+            type="button"
+            className="terminal-quick-key"
+            onPointerDown={(e) => { e.preventDefault(); sendQuickKey("tab"); }}
+          >
+            Tab
+          </button>
+          <button
+            type="button"
+            className={`terminal-quick-key${modifier === "ctrl" ? " active" : ""}`}
+            aria-pressed={ctrlActive}
             onPointerDown={(e) => {
-              e.preventDefault(); // Prevents terminal textarea from losing focus
-              setCtrlActive((v) => !v);
+              e.preventDefault();
+              toggleModifier("ctrl");
             }}
           >
-            CTRL
+            Ctrl
           </button>
-          <button className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendKey("\x03"); }}>^C</button>
-          <button className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendKey("\x1B"); }}>ESC</button>
-          <button className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendKey("\x09"); }}>TAB</button>
-          <button className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); handlePaste(); }}>📋</button>
-          <div style={{ width: 1, height: 20, background: "var(--border-color, #313244)", margin: "0 4px" }} />
-          <button className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendKey("\x1b[A"); }}>↑</button>
-          <button className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendKey("\x1b[B"); }}>↓</button>
-          <button className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendKey("\x1b[D"); }}>←</button>
-          <button className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendKey("\x1b[C"); }}>→</button>
+          <button
+            type="button"
+            className={`terminal-quick-key${modifier === "alt" ? " active" : ""}`}
+            aria-pressed={modifier === "alt"}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              toggleModifier("alt");
+            }}
+          >
+            Alt
+          </button>
+          <button
+            type="button"
+            className="terminal-quick-key"
+            onPointerDown={(e) => { e.preventDefault(); sendKey("\x03"); }}
+          >
+            ^C
+          </button>
+          <button
+            type="button"
+            className="terminal-quick-key"
+            onPointerDown={(e) => { e.preventDefault(); handlePaste(); }}
+            aria-label="Paste"
+          >
+            <ClipboardPaste size={14} />
+          </button>
+          <div style={{ width: 1, height: 20, background: "var(--border-color, #313244)", margin: "0 4px", flexShrink: 0 }} />
+          <button type="button" className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendQuickKey("arrow-up"); }} aria-label="Arrow up">↑</button>
+          <button type="button" className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendQuickKey("arrow-left"); }} aria-label="Arrow left">←</button>
+          <button type="button" className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendQuickKey("arrow-down"); }} aria-label="Arrow down">↓</button>
+          <button type="button" className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendQuickKey("arrow-right"); }} aria-label="Arrow right">→</button>
+          <button type="button" className="terminal-quick-key" onPointerDown={(e) => { e.preventDefault(); sendQuickKey("enter"); }} aria-label="Enter">↵</button>
         </div>
       )}
     </div>
@@ -467,13 +607,13 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
 function TerminalHost({
   tab,
   visible,
-  ctrlActive,
-  setCtrlActive,
+  modifier,
+  setModifier,
 }: {
   tab: TerminalTab;
   visible: boolean;
-  ctrlActive: boolean;
-  setCtrlActive: (v: boolean) => void;
+  modifier: TerminalModifier | null;
+  setModifier: (v: TerminalModifier | null) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [showCopyBtn, setShowCopyBtn] = useState(false);
@@ -484,10 +624,10 @@ function TerminalHost({
     selectedText: string;
   } | null>(null);
 
-  const ctrlActiveRef = useRef(ctrlActive);
+  const modifierRef = useRef<TerminalModifier | null>(modifier);
   useEffect(() => {
-    ctrlActiveRef.current = ctrlActive;
-  }, [ctrlActive]);
+    modifierRef.current = modifier;
+  }, [modifier]);
 
   useEffect(() => {
     if (hostRef.current === null) return undefined;
@@ -539,42 +679,25 @@ function TerminalHost({
       };
     }
 
-    // First mount: create xterm + WS
+    // First mount: create xterm + WS with pre-estimated size and live theme sync
     const isMobileDevice = window.innerWidth <= 600;
+    const fontSize = isMobileDevice ? 12 : 13;
+    const estimate = estimateTerminalSize(host, TERMINAL_FONT_FAMILY, fontSize);
     const term = new Terminal({
-      theme: {
-        background: cssVar("--bg-solid", "#1e1e2e"),
-        foreground: cssVar("--text-primary", "#cdd6f4"),
-        cursor: cssVar("--accent-text", "#89b4fa"),
-        selectionBackground: cssVar("--accent", "#89b4fa"),
-        black: cssVar("--ansi-black", "#45475a"),
-        red: cssVar("--ansi-red", "#f38ba8"),
-        green: cssVar("--ansi-green", "#a6e3a1"),
-        yellow: cssVar("--ansi-yellow", "#f9e2af"),
-        blue: cssVar("--ansi-blue", "#89b4fa"),
-        magenta: cssVar("--ansi-magenta", "#f5c2e7"),
-        cyan: cssVar("--ansi-cyan", "#94e2d5"),
-        white: cssVar("--ansi-white", "#bac2de"),
-        brightBlack: cssVar("--ansi-bright-black", "#585b70"),
-        brightRed: cssVar("--ansi-bright-red", "#f38ba8"),
-        brightGreen: cssVar("--ansi-bright-green", "#a6e3a1"),
-        brightYellow: cssVar("--ansi-bright-yellow", "#f9e2af"),
-        brightBlue: cssVar("--ansi-bright-blue", "#89b4fa"),
-        brightMagenta: cssVar("--ansi-bright-magenta", "#f5c2e7"),
-        brightCyan: cssVar("--ansi-bright-cyan", "#94e2d5"),
-        brightWhite: cssVar("--ansi-bright-white", "#a6adc8"),
-      },
-      fontFamily:
-        'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
-      fontSize: isMobileDevice ? 12 : 13,
+      theme: readTerminalTheme(),
+      fontFamily: TERMINAL_FONT_FAMILY,
+      fontSize,
       cursorBlink: true,
-      cursorStyle: "block",
+      cursorStyle: "bar",
+      cursorInactiveStyle: "none",
+      convertEol: true,
       scrollback: 10000,
-      allowTransparency: true,
+      allowTransparency: false,
       allowProposedApi: true,
       rightClickSelectsWord: true,
       macOptionIsMeta: true,
       smoothScrollDuration: 100,
+      ...estimate,
     });
 
     const fit = new FitAddon();
@@ -585,24 +708,44 @@ function TerminalHost({
     disableBrowserTextAssist(host);
     fit.fit();
 
+    const detachTouch = attachTerminalTouchGestures(host, term);
+
+    void ensureTerminalNerdFonts().then(() => {
+      const entry = live.get(tab.id);
+      if (!entry || entry.disposed) return;
+      // Re-assign fontFamily so xterm clears its glyph atlas and redraws Nerd Font icons.
+      entry.term.options.fontFamily = TERMINAL_FONT_FAMILY;
+      try {
+        fitAndSyncPty(entry);
+        entry.term.refresh(0, Math.max(0, entry.term.rows - 1));
+      } catch {
+        // ignore
+      }
+    });
+
+    const themeObserver = new MutationObserver(() => {
+      term.options.theme = readTerminalTheme();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "data-accent"],
+    });
+
     const initialSize = { cols: term.cols, rows: term.rows };
     const ws = attachWebSocket(tab.id, tab.projectId, term, initialSize, false);
 
     const dataDisposable = term.onData((data) => {
       const sock = live.get(tab.id)?.ws;
       if (sock?.readyState === WebSocket.OPEN) {
-        if (ctrlActiveRef.current && data.length === 1) {
-          // Translate the character to its CTRL equivalent
-          const charCode = data.charCodeAt(0);
-          // If it's a letter, apply bitwise AND 0x1F. e.g. 'c' (99) -> 3 (^C)
-          let ctrlChar = data;
-          if (charCode >= 97 && charCode <= 122) { // a-z
-            ctrlChar = String.fromCharCode(charCode - 96);
-          } else if (charCode >= 65 && charCode <= 90) { // A-Z
-            ctrlChar = String.fromCharCode(charCode - 64);
-          }
-          sock.send(JSON.stringify({ type: "input", data: ctrlChar }));
-          setCtrlActive(false); // Reset after single use
+        const activeMod = modifierRef.current;
+        if (activeMod && data.length === 1) {
+          sock.send(
+            JSON.stringify({
+              type: "input",
+              data: applyTerminalModifier(data, activeMod),
+            }),
+          );
+          setModifier(null);
         } else {
           sock.send(JSON.stringify({ type: "input", data }));
         }
@@ -788,10 +931,6 @@ function TerminalHost({
       });
     };
 
-    host.addEventListener("touchstart", onTouchStart, { passive: false });
-    host.addEventListener("touchmove", onTouchMove, { passive: false });
-    host.addEventListener("touchend", onTouchEnd);
-    host.addEventListener("touchcancel", onTouchCancel);
     host.addEventListener("contextmenu", onContextMenu as EventListener);
 
     live.set(tab.id, {
@@ -809,13 +948,11 @@ function TerminalHost({
     void dataDisposable;
 
     return () => {
-      // Panel hidden: disconnect only the observer. WS + term survive.
+      // Panel hidden: disconnect observers/gestures. WS + term survive.
       try {
         observer.disconnect();
-        host.removeEventListener("touchstart", onTouchStart);
-        host.removeEventListener("touchmove", onTouchMove);
-        host.removeEventListener("touchend", onTouchEnd);
-        host.removeEventListener("touchcancel", onTouchCancel);
+        themeObserver.disconnect();
+        detachTouch();
         host.removeEventListener("contextmenu", onContextMenu as EventListener);
       } catch {
         // ignore
@@ -854,7 +991,7 @@ function TerminalHost({
         visibility: visible ? "visible" : "hidden",
         pointerEvents: visible ? "auto" : "none",
         zIndex: visible ? 1 : 0,
-        padding: "2px 4px 8px 4px",
+        padding: "8px 10px 8px 12px",
         touchAction: "none", // Prevent native browser pinch-zoom/pan inside the terminal area
       }}
     >
@@ -1130,6 +1267,11 @@ function teardown(id: string): void {
     // ignore
   }
   try {
+    // Blur any focused textarea first so mobile WebViews never stall during IME composition.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && entry.term.element?.contains(active)) {
+      active.blur();
+    }
     entry.term.dispose();
   } catch {
     // ignore
