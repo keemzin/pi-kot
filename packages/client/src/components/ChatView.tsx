@@ -14,7 +14,10 @@ import {
 	ImageDown,
 	FileText,
 	XCircle,
+	Paperclip,
+	ChevronDown,
 } from "lucide-react";
+import { useImagePreviewStore } from "../stores/image-preview-store";
 import { useExtensions } from "../hooks/use-extensions";
 import { invokeExtensionCommand, cancelExec } from "../lib/api-client";
 import type { CompactionEvent } from "../lib/api-client";
@@ -196,35 +199,176 @@ function extractImages(
 		}));
 }
 
-/** Render images inline. Used inside user message bubbles. */
+function estimateImageBytes(img: { data: string; __blobUrl?: boolean }): string {
+	if (img.__blobUrl) return "";
+	const bytes = Math.round((img.data.length * 3) / 4);
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Render sent user images cleanly: 1 image shows a clickable thumbnail;
+ *  2+ images collapse into an anchored popover pill with lazy hover previews
+ *  and full-screen lightbox stepping. */
 function UserImages({
 	images,
+	compact = false,
 }: {
 	images: { mimeType: string; data: string; __blobUrl?: boolean }[];
+	/** When true (e.g. collapsed sticky header), render even 1 image as a compact pill. */
+	compact?: boolean;
 }) {
+	const [open, setOpen] = useState(false);
+	const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+	const wrapRef = useRef<HTMLDivElement | null>(null);
+
+	useEffect(() => {
+		if (!open) return;
+		const onDocClick = (e: MouseEvent) => {
+			if (!wrapRef.current?.contains(e.target as Node)) {
+				setOpen(false);
+				setHoveredIdx(null);
+			}
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				setOpen(false);
+				setHoveredIdx(null);
+			}
+		};
+		document.addEventListener("mousedown", onDocClick);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDocClick);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [open]);
+
 	if (images.length === 0) return null;
-	return (
-		<div className="user-images-row">
-			{images.map((img, i) => {
-				// Optimistic entries use a complete data URL stored in img.data.
-				// Canonical entries from the server have raw base64 in img.data.
-				const src = img.__blobUrl
-					? img.data
-					: `data:${img.mimeType};base64,${img.data}`;
-				return (
+
+	const previewItems = images.map((img, i) => {
+		const url = img.__blobUrl
+			? img.data
+			: `data:${img.mimeType};base64,${img.data}`;
+		const ext = img.mimeType.split("/")[1]?.toUpperCase() || "IMG";
+		const size = estimateImageBytes(img);
+		return {
+			url,
+			filename: `Image ${i + 1}`,
+			meta: [ext, size].filter(Boolean).join(" · "),
+		};
+	});
+
+	if (images.length === 1 && !compact) {
+		const item = previewItems[0]!;
+		return (
+			<div className="user-images-row">
+				<button
+					type="button"
+					className="user-image-btn"
+					aria-label={`Preview ${item.filename}`}
+					onClick={() => useImagePreviewStore.getState().open(previewItems, 0)}
+				>
 					<img
-						key={i}
-						src={src}
-						alt={`Attached image ${i + 1}`}
+						src={item.url}
+						alt={item.filename}
 						className="user-image-thumb"
 						loading="lazy"
+						decoding="async"
 						onError={(e) => {
-							// Failed to load — could be blob URL revoked or bad data
 							(e.target as HTMLImageElement).style.display = "none";
 						}}
 					/>
-				);
-			})}
+				</button>
+			</div>
+		);
+	}
+
+	const pillLabel =
+		images.length === 1
+			? `1 image${previewItems[0]?.meta ? ` · ${previewItems[0].meta}` : ""}`
+			: `${images.length} attachments`;
+
+	if (images.length === 1 && compact) {
+		const item = previewItems[0]!;
+		return (
+			<div className="user-attach-wrap" ref={wrapRef}>
+				<button
+					type="button"
+					className="user-attach-pill"
+					title={`Preview ${item.filename}`}
+					onClick={(e) => {
+						e.stopPropagation();
+						useImagePreviewStore.getState().open(previewItems, 0);
+					}}
+				>
+					<Paperclip size={11} />
+					<span>{pillLabel}</span>
+				</button>
+			</div>
+		);
+	}
+
+	return (
+		<div className="user-attach-wrap" ref={wrapRef}>
+			<button
+				type="button"
+				className="user-attach-pill"
+				aria-expanded={open}
+				onClick={(e) => {
+					e.stopPropagation();
+					setOpen((o) => !o);
+				}}
+			>
+				<Paperclip size={12} />
+				<span>{pillLabel}</span>
+				<ChevronDown size={12} className={`user-attach-chevron${open ? " is-open" : ""}`} />
+			</button>
+
+			{open && (
+				<div className="user-attach-popover" role="dialog" aria-label="Message attachments">
+					<div className="user-attach-popover-title">
+						Attachments ({images.length})
+					</div>
+					<div className="user-attach-list">
+						{previewItems.map((item, i) => (
+							<div
+								key={i}
+								className="user-attach-item-wrap"
+								onMouseEnter={() => setHoveredIdx(i)}
+								onMouseLeave={() => setHoveredIdx((cur) => (cur === i ? null : cur))}
+							>
+								<button
+									type="button"
+									className="user-attach-item"
+									onClick={() => {
+										setOpen(false);
+										setHoveredIdx(null);
+										useImagePreviewStore.getState().open(previewItems, i);
+									}}
+								>
+									<span className="user-attach-item-badge">IMG</span>
+									<span className="user-attach-item-info">
+										<span className="user-attach-item-name">{item.filename}</span>
+										<span className="user-attach-item-meta">{item.meta}</span>
+									</span>
+								</button>
+								{hoveredIdx === i && (
+									<div className="user-attach-hover-preview" role="tooltip">
+										<img
+											src={item.url}
+											alt={item.filename}
+											loading="lazy"
+											decoding="async"
+											className="user-attach-hover-img"
+										/>
+									</div>
+								)}
+							</div>
+						))}
+					</div>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -552,14 +696,14 @@ const UserMessageBubble = memo(function UserMessageBubble({
 		return () => ro.disconnect();
 	}, [text, expanded]);
 
+	const hasImages = images !== undefined && images.length > 0;
+	const canToggle = isLong || hasImages;
+
 	return (
 		<div className={`message-row user${animated ? " msg-enter" : ""}`}>
 			<div className="message-bubble user">
 				{isSteer && <span className="steer-tag">{t("chat.steer")}</span>}
 				{isFollowUp && <span className="steer-tag">{t("chat.followUp")}</span>}
-				{images !== undefined && images.length > 0 && (
-					<UserImages images={images} />
-				)}
 				<div
 					ref={textRef}
 					style={
@@ -579,18 +723,23 @@ const UserMessageBubble = memo(function UserMessageBubble({
 				>
 					{renderUserRefs(text)}
 				</div>
-				{isLong && (
-					<div
-						onClick={() => setExpanded((e) => !e)}
-						style={{
-							marginTop: 6,
-							fontSize: 12,
-							color: "var(--accent-text)",
-							cursor: "pointer",
-							userSelect: "none",
-						}}
-					>
-						{expanded ? "▲ Show less" : "▼ Show more"}
+				{hasImages && expanded && (
+					<div className="user-images-below">
+						<UserImages images={images} />
+					</div>
+				)}
+				{(canToggle || hasImages) && (
+					<div className="user-bubble-footer-row">
+						{hasImages && !expanded && <UserImages images={images} compact />}
+						{canToggle && (
+							<button
+								type="button"
+								className="user-show-more-btn"
+								onClick={() => setExpanded((e) => !e)}
+							>
+								{expanded ? "▲ Show less" : "▼ Show more"}
+							</button>
+						)}
 					</div>
 				)}
 			</div>

@@ -1,5 +1,6 @@
 import { type FormEvent, useRef, useEffect, useState, useCallback, type ClipboardEvent } from "react";
-import { FileText, X, ClipboardList, Zap } from "lucide-react";
+import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle } from "lucide-react";
+import { useImagePreviewStore } from "../stores/image-preview-store";
 import { OrchestrationPanel } from "./OrchestrationPanel";
 import { useSessionStore } from "../stores/session-store";
 import { usePreferencesStore } from "../stores/preferences-store";
@@ -251,13 +252,42 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
   ];
   const allSlashCommands = [...builtinCommands, ...extensionCommands];
 
-  // ── Image attachments ──
-  const [images, setImages] = useState<{ file: File; dataUrl: string }[]>([]);
+  // ── Image attachments (prepare-on-attach cards) ──
+  interface DraftImage {
+    id: string;
+    file: File;
+    previewUrl: string;
+    status: "preparing" | "ready" | "error";
+    error?: string;
+    content?: ImageContent;
+    finalSize: number;
+  }
+
+  const formatFileSize = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const getFileExt = (file: File): string => {
+    const dot = file.name.lastIndexOf(".");
+    if (dot >= 0 && dot < file.name.length - 1) {
+      return file.name.slice(dot + 1).toUpperCase();
+    }
+    const slash = file.type.indexOf("/");
+    return slash >= 0 ? file.type.slice(slash + 1).toUpperCase() : "IMG";
+  };
+
+  const [images, setImages] = useState<DraftImage[]>([]);
+  const [hoveredImageId, setHoveredImageId] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const draftIdRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const MAX_IMAGES = 5;
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
   const ACCEPTED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
   const compressImages = usePreferencesStore((s) => s.compressImages);
+  const hasPreparingImages = images.some((i) => i.status === "preparing");
 
   /**
    * Downscale an image to at most 2048px on the longest edge.
@@ -331,24 +361,121 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
       reader.readAsDataURL(file);
     });
 
+  const prepareDraftImage = useCallback(
+    async (id: string, file: File) => {
+      try {
+        const compressed = await compressImage(file);
+        const data = await fileToBase64(compressed);
+        const mimeType = compressed === file ? file.type : "image/jpeg";
+        setImages((cur) =>
+          cur.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: "ready",
+                  error: undefined,
+                  finalSize: compressed.size,
+                  content: { type: "image", data, mimeType },
+                }
+              : item,
+          ),
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to process image";
+        setImages((cur) =>
+          cur.map((item) =>
+            item.id === id ? { ...item, status: "error", error: message } : item,
+          ),
+        );
+      }
+    },
+    [compressImage],
+  );
+
   const addImageFiles = (files: FileList | File[]) => {
-    const next = [...images];
-    for (const f of files) {
-      if (!ACCEPTED_IMAGE_TYPES.includes(f.type)) continue;
-      if (f.size > MAX_IMAGE_BYTES) continue;
-      if (next.length >= MAX_IMAGES) break;
-      const dataUrl = URL.createObjectURL(f);
-      next.push({ file: f, dataUrl });
+    const incoming = Array.from(files);
+    if (incoming.length === 0) return;
+
+    const accepted: DraftImage[] = [];
+    const remainingSlots = Math.max(0, MAX_IMAGES - images.length);
+    let rejectedType = 0;
+    let rejectedSize = 0;
+    let rejectedLimit = 0;
+
+    for (const f of incoming) {
+      if (!ACCEPTED_IMAGE_TYPES.includes(f.type)) {
+        rejectedType++;
+        continue;
+      }
+      if (f.size > MAX_IMAGE_BYTES) {
+        rejectedSize++;
+        continue;
+      }
+      if (accepted.length >= remainingSlots) {
+        rejectedLimit++;
+        continue;
+      }
+      const id = `draft-img-${++draftIdRef.current}`;
+      accepted.push({
+        id,
+        file: f,
+        previewUrl: URL.createObjectURL(f),
+        status: "preparing",
+        finalSize: f.size,
+      });
     }
-    setImages(next);
+
+    if (accepted.length > 0) {
+      setImages((cur) => [...cur, ...accepted]);
+      for (const item of accepted) {
+        void prepareDraftImage(item.id, item.file);
+      }
+    }
+
+    const notify = useExtensionUIStore.getState().pushNotification;
+    if (rejectedType > 0) {
+      notify({
+        message: "Only PNG, JPEG, WebP, and GIF images are supported.",
+        type: "warning",
+      });
+    } else if (rejectedSize > 0) {
+      notify({
+        message: "Image exceeds the 10 MB limit.",
+        type: "warning",
+      });
+    } else if (rejectedLimit > 0) {
+      notify({
+        message: `You can attach up to ${MAX_IMAGES} images per message.`,
+        type: "warning",
+      });
+    }
   };
 
-  const removeImage = (idx: number) => {
-    const removed = images[idx];
-    if (removed !== undefined) {
-      URL.revokeObjectURL(removed.dataUrl);
-    }
-    setImages((cur) => cur.filter((_, i) => i !== idx));
+  const retryImage = (id: string) => {
+    const target = images.find((i) => i.id === id);
+    if (!target) return;
+    setImages((cur) =>
+      cur.map((item) =>
+        item.id === id ? { ...item, status: "preparing", error: undefined } : item,
+      ),
+    );
+    void prepareDraftImage(id, target.file);
+  };
+
+  const removeImage = (id: string) => {
+    setHoveredImageId((cur) => (cur === id ? null : cur));
+    setImages((cur) => {
+      const removed = cur.find((i) => i.id === id);
+      if (removed) URL.revokeObjectURL(removed.previewUrl);
+      return cur.filter((i) => i.id !== id);
+    });
+  };
+
+  const collectPreparedImages = (): ImageContent[] | undefined => {
+    const ready = images
+      .filter((i): i is DraftImage & { content: ImageContent } => i.status === "ready" && i.content !== undefined)
+      .map((i) => i.content);
+    return ready.length > 0 ? ready : undefined;
   };
 
   const handleFilePicker = () => fileInputRef.current?.click();
@@ -378,11 +505,18 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!isDragOver) setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setIsDragOver(false);
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    setIsDragOver(false);
     if (e.dataTransfer.files) addImageFiles(e.dataTransfer.files);
   };
 
@@ -604,21 +738,9 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
       return;
     }
 
-    // ── Convert images to SDK ImageContent[] ──
-    let imageContents: ImageContent[] | undefined;
-    if (images.length > 0) {
-      imageContents = await Promise.all(
-        images.map(async ({ file }) => {
-          const compressed = await compressImage(file);
-          return {
-            type: "image" as const,
-            data: await fileToBase64(compressed),
-            // If compression changed the file, mimeType is now JPEG
-            mimeType: compressed === file ? file.type : "image/jpeg",
-          };
-        }),
-      );
-    }
+    // ── Prepared images ready synchronously (compressed on attach) ──
+    if (hasPreparingImages) return;
+    const imageContents = collectPreparedImages();
 
     el.value = "";
     el.style.height = "auto";
@@ -692,38 +814,16 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
 
     if (elapsed >= HOLD_DURATION) {
       // held long enough → followUp
-      let imageContents: ImageContent[] | undefined;
-      if (images.length > 0) {
-        imageContents = await Promise.all(
-          images.map(async ({ file }) => {
-            const compressed = await compressImage(file);
-            return {
-              type: "image" as const,
-              data: await fileToBase64(compressed),
-              mimeType: compressed === file ? file.type : "image/jpeg",
-            };
-          }),
-        );
-      }
+      if (hasPreparingImages) return;
+      const imageContents = collectPreparedImages();
       el!.value = "";
       el!.style.height = "auto";
       setImages([]);
       await sendFollowUp(text, imageContents);
     } else {
       // short tap with text → steer
-      let imageContents: ImageContent[] | undefined;
-      if (images.length > 0) {
-        imageContents = await Promise.all(
-          images.map(async ({ file }) => {
-            const compressed = await compressImage(file);
-            return {
-              type: "image" as const,
-              data: await fileToBase64(compressed),
-              mimeType: compressed === file ? file.type : "image/jpeg",
-            };
-          }),
-        );
-      }
+      if (hasPreparingImages) return;
+      const imageContents = collectPreparedImages();
       el!.value = "";
       el!.style.height = "auto";
       setImages([]);
@@ -796,9 +896,15 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
   };
 
   return (
-    <form onSubmit={handleSubmit} onDragOver={handleDragOver} onDrop={handleDrop} className="ti-area">
+    <form
+      onSubmit={handleSubmit}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="ti-area"
+    >
 
-      <div className="ti-container">
+      <div className={`ti-container${isDragOver ? " is-drag-over" : ""}`}>
         {/* Inline status message */}
         {compactMessage !== null && (
           <div
@@ -895,25 +1001,109 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
           </div>
         )}
 
-        {/* Image preview thumbnails */}
+        {/* Draft attachment cards (prepare-on-attach + lazy hover preview + lightbox) */}
         {images.length > 0 && (
-          <div className="ti-image-preview-row">
-            {images.map((img, i) => (
-              <div key={i} className="ti-image-preview-item">
-                <img src={img.dataUrl} alt={`Attachment ${i + 1}`} className="ti-image-thumb" />
-                <button
-                  type="button"
-                  className="ti-image-remove"
-                  onClick={() => removeImage(i)}
-                  aria-label="Remove image"
+          <div className="ti-attachment-grid">
+            {images.map((img, i) => {
+              const ext = getFileExt(img.file);
+              const sizeText = formatFileSize(img.finalSize);
+              const isPreparing = img.status === "preparing";
+              const isError = img.status === "error";
+              const metaLine = isPreparing
+                ? "Preparing…"
+                : isError
+                  ? img.error ?? "Failed"
+                  : `${ext} · ${sizeText}`;
+              const openDraftLightbox = () => {
+                if (isError) return;
+                const previewItems = images
+                  .filter((item) => item.status !== "error")
+                  .map((item) => ({
+                    url: item.previewUrl,
+                    filename: item.file.name || `Image ${i + 1}`,
+                    meta: `${getFileExt(item.file)} · ${formatFileSize(item.finalSize)}`,
+                  }));
+                const targetIdx = previewItems.findIndex((p) => p.url === img.previewUrl);
+                useImagePreviewStore.getState().open(previewItems, Math.max(0, targetIdx));
+              };
+              const showTooltip = hoveredImageId === img.id && !isError;
+
+              return (
+                <div
+                  key={img.id}
+                  className={`ti-attach-card${isPreparing ? " is-preparing" : ""}${isError ? " is-error" : ""}`}
+                  onMouseEnter={() => setHoveredImageId(img.id)}
+                  onMouseLeave={() => setHoveredImageId((cur) => (cur === img.id ? null : cur))}
                 >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              </div>
-            ))}
+                  <button
+                    type="button"
+                    className="ti-attach-main"
+                    onClick={openDraftLightbox}
+                    aria-label={isError ? `${img.file.name} failed` : `Preview ${img.file.name}`}
+                  >
+                    <span className="ti-attach-thumb-wrap" aria-hidden="true">
+                      {isError ? (
+                        <AlertCircle size={16} className="ti-attach-err-icon" />
+                      ) : (
+                        <img
+                          src={img.previewUrl}
+                          alt=""
+                          className={`ti-attach-thumb${isPreparing ? " is-preparing" : ""}`}
+                        />
+                      )}
+                    </span>
+                    <span className="ti-attach-meta">
+                      <span className="ti-attach-name" title={img.file.name}>
+                        {img.file.name || `Image ${i + 1}`}
+                      </span>
+                      <span className="ti-attach-sub">{metaLine}</span>
+                    </span>
+                  </button>
+
+                  {isPreparing && (
+                    <span className="ti-attach-shimmer" aria-hidden="true" />
+                  )}
+
+                  {isError && (
+                    <button
+                      type="button"
+                      className="ti-attach-action is-retry"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        retryImage(img.id);
+                      }}
+                      title="Retry"
+                      aria-label={`Retry ${img.file.name}`}
+                    >
+                      <RotateCcw size={12} />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="ti-attach-action is-remove"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeImage(img.id);
+                    }}
+                    title="Remove"
+                    aria-label={`Remove ${img.file.name}`}
+                  >
+                    <X size={12} />
+                  </button>
+
+                  {showTooltip && (
+                    <div className="ti-attach-tooltip" role="tooltip">
+                      <img src={img.previewUrl} alt={img.file.name} className="ti-attach-tooltip-img" />
+                      <div className="ti-attach-tooltip-caption">
+                        <span className="ti-attach-tooltip-name">{img.file.name || `Image ${i + 1}`}</span>
+                        <span className="ti-attach-tooltip-meta">{`${ext} · ${sizeText}`}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 

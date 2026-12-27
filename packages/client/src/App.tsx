@@ -18,6 +18,7 @@ import { ArtifactsPanel } from "./components/ArtifactsPanel";
 import { ExtensionUIInteractionModal } from "./components/ExtensionUIInteractionModal";
 import { NotificationToast } from "./components/NotificationToast";
 import { GlobalConfirmDialog } from "./components/GlobalConfirmDialog";
+import { ImagePreviewModal } from "./components/ImagePreviewModal";
 import { confirmDialog } from "./stores/dialog-store";
 import { SessionList } from "./components/SessionList";
 import { AddProjectDialog } from "./components/AddProjectDialog";
@@ -1513,6 +1514,9 @@ export function App() {
 
       {/* Extension command notifications (toast from ctx.ui.notify) */}
       <NotificationToast />
+
+      {/* Shared full-screen image lightbox */}
+      <ImagePreviewModal />
 
       {/* Global confirm & alert dialogs */}
       <GlobalConfirmDialog />
