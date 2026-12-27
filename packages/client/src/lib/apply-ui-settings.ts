@@ -43,6 +43,21 @@ export function applyServerUiSettings(settings: Record<string, unknown> | null |
   if (typeof settings.showThinking === "boolean") {
     setState({ showThinking: settings.showThinking });
   }
+  if (typeof settings.groupedToolDisplay === "boolean") {
+    setState({ groupedToolDisplay: settings.groupedToolDisplay });
+  }
+  if (
+    settings.trailDefaultView === "full" ||
+    settings.trailDefaultView === "justify"
+  ) {
+    setState({ trailDefaultView: settings.trailDefaultView });
+  }
+  if (typeof settings.showTurnFiles === "boolean") {
+    setState({ showTurnFiles: settings.showTurnFiles });
+  }
+  if (typeof settings.swipeToOpenSidebar === "boolean") {
+    setState({ swipeToOpenSidebar: settings.swipeToOpenSidebar });
+  }
   if (typeof settings.accentInlineCode === "boolean") {
     setState({ accentInlineCode: settings.accentInlineCode });
     if (typeof document !== "undefined") {

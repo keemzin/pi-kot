@@ -71,14 +71,16 @@ const ALLOWED_EVENT_TYPES = new Set([
   "extension_ui_input",
   "extension_ui_notify",
   "extension_ui_status",
+  "extension_ui_dismiss",
   "extension_ui_done",
+  "custom_tools_changed",
   // Background process events
   "process_update",
   "process_alert",
   "process_watch_matched",
 ]);
 
-function isAllowedEvent(event: { type: string }): boolean {
+export function isAllowedEvent(event: { type: string }): boolean {
   return ALLOWED_EVENT_TYPES.has(event.type);
 }
 

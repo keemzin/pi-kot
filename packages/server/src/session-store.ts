@@ -693,6 +693,21 @@ const BUILTIN_TOOL_NAMES = ["read", "bash", "edit", "write", "grep", "find", "ls
  * overrides (global disabled set + per-project tri-state) across
  * builtin, MCP/custom, and extension-contributed tools.
  */
+export const BUILTIN_CUSTOM_TOOL_NAMES = new Set<string>([
+  "ask_user_question",
+  "plan_mode_question",
+  "submit_plan",
+  "process",
+  "orchestrate_spawn_worker",
+  "orchestrate_list_workers",
+  "orchestrate_read_worker",
+  "orchestrate_send_to_worker",
+  "orchestrate_interrupt_worker",
+  "orchestrate_kill_worker",
+  "orchestrate_detach_worker",
+  "orchestrate_read_inbox",
+]);
+
 async function buildToolsAllowlist(
   customTools: readonly ToolDefinition[],
   projectId: string | undefined,
@@ -701,12 +716,11 @@ async function buildToolsAllowlist(
   const overrides = await readToolOverrides();
   const extResources = await discoverExtensionResources(cwd);
 
-  // Classify each custom tool: forge-native tools (askUserQuestion,
-  // orchestration) are treated as "builtin"; MCP tools remain "mcp".
+  // Classify each custom tool: pi-kot-native tools (askUserQuestion,
+  // plan mode, process, orchestration) are treated as "builtin"; MCP tools
+  // remain "mcp".
   const builtinCustomToolNames = new Set<string>([
-    "ask_user_question",
-    "plan_mode_question",
-    "submit_plan",
+    ...BUILTIN_CUSTOM_TOOL_NAMES,
     ...BUILTIN_TOOL_NAMES,
   ]);
 
@@ -906,11 +920,30 @@ export async function findSessionLocation(
   return undefined;
 }
 
+const inFlightResumes = new Map<string, Promise<LiveSession>>();
+
 /**
  * Resume a cold session from disk. Opens the JSONL, creates an AgentSession,
  * registers it in the registry, and returns the LiveSession.
+ * Concurrent calls for the same sessionId share a single in-flight resume.
  */
 export async function resumeSessionById(
+  sessionId: string,
+): Promise<LiveSession> {
+  const existing = registry.get(sessionId);
+  if (existing !== undefined) return existing;
+
+  const pending = inFlightResumes.get(sessionId);
+  if (pending !== undefined) return pending;
+
+  const task = resumeSessionByIdInternal(sessionId).finally(() => {
+    inFlightResumes.delete(sessionId);
+  });
+  inFlightResumes.set(sessionId, task);
+  return task;
+}
+
+async function resumeSessionByIdInternal(
   sessionId: string,
 ): Promise<LiveSession> {
   const loc = await findSessionLocation(sessionId);
