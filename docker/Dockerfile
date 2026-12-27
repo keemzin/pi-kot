@@ -20,7 +20,6 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/server/package.json packages/server/
 COPY packages/client/package.json packages/client/
-COPY patch-branch-summary.mjs ./
 
 # `npm ci --workspaces` honours root lockfile across all packages
 RUN npm ci --workspaces --include-workspace-root --include=dev
