@@ -3561,6 +3561,19 @@ strong {
 
 /* ── Mobile header overflow ── */
 @media (max-width: 600px) {
+	.header {
+		padding: 6px 10px;
+		gap: 6px;
+	}
+	.header-left {
+		min-width: 0;
+		flex: 1 1 auto;
+		gap: 4px;
+	}
+	.header-right {
+		flex-shrink: 0;
+		gap: 4px;
+	}
 	.desktop-only {
 		display: none !important;
 	}
@@ -3568,10 +3581,17 @@ strong {
 		display: flex !important;
 	}
 	.header-left > span {
-		max-width: 100px;
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 100%;
+		margin-left: 2px !important;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	.ctx-pill {
+		height: 26px;
+		padding: 0 7px;
 	}
 }
 
@@ -3895,8 +3915,28 @@ strong {
 .ctx-modal-labels {
 	display: flex;
 	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 4px;
 	font-size: 11px;
 	color: var(--text-dim);
+}
+
+@media (max-width: 768px) {
+	.ctx-popover-anchor .ctx-popover-card {
+		position: fixed;
+		top: 58px;
+		left: 12px;
+		right: 12px;
+		width: auto;
+		max-width: none;
+		max-height: calc(100dvh - 74px);
+	}
+}
+
+@media (max-width: 600px) {
+	.ctx-popover-card {
+		padding: 10px 12px;
+	}
 }
 
 /* ── MCP Panel ── */
@@ -9212,6 +9252,8 @@ strong {
 	display: flex;
 	flex-direction: column;
 	width: 100%;
+	min-width: 0;
+	max-width: 100%;
 }
 .thinking-block.in-trail {
 	margin: 1px 0 3px;
@@ -9312,6 +9354,8 @@ strong {
 	font-weight: 500;
 	color: var(--text-secondary);
 	letter-spacing: 0.1px;
+	white-space: nowrap;
+	flex-shrink: 0;
 }
 .thinking-badge {
 	font-size: 10px;
@@ -9322,6 +9366,8 @@ strong {
 	border: 1px solid var(--border);
 	color: var(--text-dim);
 	line-height: 1.4;
+	white-space: nowrap;
+	flex-shrink: 0;
 }
 .thinking-copy-btn {
 	display: inline-flex;
@@ -9366,6 +9412,7 @@ strong {
 	}
 }
 .thinking-body-inner {
+	min-width: 0;
 	min-height: 0;
 	padding: 6px 12px;
 	overflow: hidden;
@@ -9382,7 +9429,26 @@ strong {
 	color: var(--text-secondary);
 	white-space: pre-wrap;
 	word-break: break-word;
+	overflow-wrap: anywhere;
 	font-style: normal;
+}
+
+@media (max-width: 600px) {
+	.thinking-header {
+		padding: 4px 4px;
+	}
+	.thinking-body {
+		margin-left: 4px;
+	}
+	.thinking-body-inner {
+		padding: 6px 8px;
+	}
+}
+
+@media (max-width: 440px) {
+	.thinking-preview {
+		display: none;
+	}
 }
 @keyframes thinkingFadeIn {
 	from {
@@ -13043,6 +13109,9 @@ strong {
 .shimmer-glint-host {
   position: relative;
   display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-dim);
   white-space: nowrap;
 }
@@ -13384,6 +13453,8 @@ strong {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
+  min-width: 0;
   color: var(--text-dim);
 }
 
@@ -13401,6 +13472,9 @@ strong {
 .phase-label-enter {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   animation: phaseLabelIn 180ms ease-out both;
 }
 

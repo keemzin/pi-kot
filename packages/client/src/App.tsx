@@ -1304,8 +1304,7 @@ export function App() {
               style={{ position: "relative" }}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="4 17 10 11 4 5" />
-                <line x1="12" y1="19" x2="20" y2="19" />
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
               </svg>
               {runningProcessesCount > 0 && (
                 <span
