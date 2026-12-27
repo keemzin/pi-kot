@@ -35,7 +35,34 @@ export interface ExtensionResources {
  * than throwing — a single broken extension must not block the
  * tools listing.
  */
+const SCAN_CACHE_TTL_MS = 30_000;
+const scanCache = new Map<string, { expiresAt: number; result: ExtensionResources }>();
+
+/**
+ * Invalidate cached extension tool scans (call after package install,
+ * remove, toggle, or explicit reload).
+ */
+export function clearExtensionScannerCache(cwd?: string): void {
+	if (cwd !== undefined) {
+		scanCache.delete(cwd);
+	} else {
+		scanCache.clear();
+	}
+}
+
 export async function discoverExtensionResources(
+	cwd: string,
+): Promise<ExtensionResources> {
+	const cached = scanCache.get(cwd);
+	if (cached !== undefined && Date.now() < cached.expiresAt) {
+		return cached.result;
+	}
+	const result = await discoverExtensionResourcesUncached(cwd);
+	scanCache.set(cwd, { expiresAt: Date.now() + SCAN_CACHE_TTL_MS, result });
+	return result;
+}
+
+async function discoverExtensionResourcesUncached(
 	cwd: string,
 ): Promise<ExtensionResources> {
 	const errors: { path: string; error: string }[] = [];

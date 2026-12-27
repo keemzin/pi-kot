@@ -33,6 +33,11 @@ export interface ToolRegistrationOptions {
    * - `"break"` (default): splits the Trail into a standalone block.
    */
   placement?: ToolPlacement;
+  /**
+   * Optional ownership predicate to prevent a custom renderer from hijacking
+   * an identically named tool contributed by an unrelated extension.
+   */
+  match?: (part: ToolCallPart) => boolean;
 }
 
 export type ToolRenderer = React.FC<ToolRendererProps>;
@@ -40,6 +45,7 @@ export type ToolRenderer = React.FC<ToolRendererProps>;
 interface RegistryEntry {
   renderer: ToolRenderer;
   placement: ToolPlacement;
+  match?: (part: ToolCallPart) => boolean;
 }
 
 class ToolRegistry {
@@ -53,11 +59,17 @@ class ToolRegistry {
     this.renderers.set(toolName, {
       renderer,
       placement: options?.placement ?? "break",
+      match: options?.match,
     });
   }
 
-  get(toolName: string): ToolRenderer | undefined {
-    return this.renderers.get(toolName)?.renderer;
+  get(toolName: string, part?: ToolCallPart): ToolRenderer | undefined {
+    const entry = this.renderers.get(toolName);
+    if (!entry) return undefined;
+    if (part !== undefined && entry.match && !entry.match(part)) {
+      return undefined;
+    }
+    return entry.renderer;
   }
 
   getPlacement(toolName: string): ToolPlacement {

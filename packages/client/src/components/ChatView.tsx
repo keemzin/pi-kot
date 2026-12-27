@@ -2098,7 +2098,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 							details: result?.details,
 						};
 
-						const CustomRenderer = toolRegistry.get(toolName);
+						const CustomRenderer = toolRegistry.get(toolName, toolCallPart);
 
 						if (CustomRenderer) {
 							flushToolBatch(
@@ -2282,8 +2282,8 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			const renderCustomTool = (
 				ct: GroupedTurn["customTools"][number],
 			) => {
-				const CustomRenderer = toolRegistry.get(ct.name);
 				const part = buildToolCallPart(ct);
+				const CustomRenderer = toolRegistry.get(ct.name, part);
 				if (CustomRenderer) {
 					elements.push(
 						<div

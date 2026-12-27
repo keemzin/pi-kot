@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
+import { config } from "../config.js";
 import {
   liveProvidersListing,
   readAuthSummary,
@@ -574,11 +575,16 @@ function friendlySourceName(src: string): string {
         });
       }
 
-      // Extension-contributed tools — discover from the filesystem
-      // (no live session needed, matches forge behavior)
-      const extResources = await discoverExtensionResources(
-        process.cwd(),
-      );
+      // Extension-contributed tools — discover from the requested project's
+      // workspace path (falling back to default workspacePath, never process.cwd()).
+      let discoveryCwd = config.workspacePath;
+      if (projectId !== undefined) {
+        const project = await getProject(projectId);
+        if (project !== undefined) {
+          discoveryCwd = project.path;
+        }
+      }
+      const extResources = await discoverExtensionResources(discoveryCwd);
       for (const err of extResources.errors) {
         req.log.warn({ path: err.path }, "Extension discovery warning: %s", err.error);
       }
@@ -670,6 +676,13 @@ function friendlySourceName(src: string): string {
         await setProjectToolOverride(projectId, family, req.params.name, undefined);
       }
 
+      // Rebuild affected live session(s) so tool changes take effect immediately
+      const { listSessions, rebuildSessionTools } = await import("../session-store.js");
+      const targets = listSessions().filter((s) =>
+        scope === "project" && projectId !== undefined ? s.projectId === projectId : true,
+      );
+      await Promise.allSettled(targets.map((s) => rebuildSessionTools(s.sessionId)));
+
       return { ok: true };
     },
   );
@@ -695,6 +708,9 @@ function friendlySourceName(src: string): string {
       const projectId = (req.query as { projectId?: string }).projectId;
       if (projectId !== undefined) {
         await setProjectToolOverride(projectId, family, req.params.name, undefined);
+        const { listSessions, rebuildSessionTools } = await import("../session-store.js");
+        const targets = listSessions().filter((s) => s.projectId === projectId);
+        await Promise.allSettled(targets.map((s) => rebuildSessionTools(s.sessionId)));
       }
       return { ok: true };
     },

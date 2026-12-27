@@ -27,6 +27,8 @@ import {
 } from "../extension-ui-bridge.js";
 import { buildSnapshot } from "../event-stream.js";
 
+const commandQueues = new Map<string, Promise<void>>();
+
 export const extensionCommandRoutes: FastifyPluginAsync = async (fastify) => {
   // ── POST /sessions/:id/command — invoke an extension command ─────
 
@@ -88,41 +90,44 @@ export const extensionCommandRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(404).send({ error: `command_not_found: ${commandName}` });
       }
 
-      // Accept immediately — command runs async
+      // Accept immediately — command runs async, serialized per session so
+      // concurrent commands never race on runner.setUIContext().
       await reply.code(202).send({ accepted: true });
 
-      // Install the UI bridge and run the command in the background
-      const originalUI = runner.getUIContext();
-      const bridge = createBridgeUIContext(live.clients, sessionId);
-      runner.setUIContext(bridge);
+      const run = async () => {
+        const currentLive = getSession(sessionId);
+        if (currentLive === undefined) return;
+        const currentRunner = currentLive.session.extensionRunner;
+        const currentCmd = currentRunner.getCommand(commandName);
+        if (currentCmd === undefined) return;
 
-      // Helper to send a done/fail event over SSE
-      const sendDone = (result: { status: "ok" | "error"; message?: string }) => {
-        for (const client of live.clients) {
-          try {
-            client.send({
-              type: "extension_ui_done",
-              sessionId,
-              command: commandName,
-              ...result,
-            } as { type: string; [k: string]: unknown });
-          } catch {
-            live.clients.delete(client);
+        const originalUI = currentRunner.getUIContext();
+        const bridge = createBridgeUIContext(currentLive.clients, sessionId);
+        currentRunner.setUIContext(bridge);
+
+        const sendDone = (result: { status: "ok" | "error"; message?: string }) => {
+          for (const client of currentLive.clients) {
+            try {
+              client.send({
+                type: "extension_ui_done",
+                sessionId,
+                command: commandName,
+                ...result,
+              } as { type: string; [k: string]: unknown });
+            } catch {
+              currentLive.clients.delete(client);
+            }
           }
-        }
-      };
+        };
 
-      // Run the command in background, restore original UI context after
-      (async () => {
         try {
-          const ctx = runner.createCommandContext();
+          const ctx = currentRunner.createCommandContext();
           req.log.info({ sessionId, commandName }, "Running extension command");
-          await cmd.handler(args, ctx);
+          await currentCmd.handler(args, ctx);
           sendDone({ status: "ok" });
-          // Emit a snapshot so the UI refreshes messages after tree navigation
           try {
-            const snapshot = buildSnapshot(live);
-            for (const client of live.clients) {
+            const snapshot = buildSnapshot(currentLive);
+            for (const client of currentLive.clients) {
               client.send(snapshot as unknown as { type: string; [k: string]: unknown });
             }
           } catch {
@@ -130,8 +135,7 @@ export const extensionCommandRoutes: FastifyPluginAsync = async (fastify) => {
           }
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
-          // Notify the GUI about the failure
-          for (const client of live.clients) {
+          for (const client of currentLive.clients) {
             try {
               client.send({
                 type: "extension_ui_notify",
@@ -140,15 +144,27 @@ export const extensionCommandRoutes: FastifyPluginAsync = async (fastify) => {
                 notificationType: "error",
               } as { type: string; [k: string]: unknown });
             } catch {
-              live.clients.delete(client);
+              currentLive.clients.delete(client);
             }
           }
           sendDone({ status: "error", message: msg });
         } finally {
-          runner.setUIContext(originalUI);
+          // Only restore originalUI if the runner wasn't swapped by a rebuild
+          const latest = getSession(sessionId);
+          if (latest?.session.extensionRunner === currentRunner) {
+            currentRunner.setUIContext(originalUI);
+          }
           cancelPendingRequestsForSession(sessionId);
         }
-      })();
+      };
+
+      const prev = commandQueues.get(sessionId) ?? Promise.resolve();
+      const next = prev.catch(() => undefined).then(run).finally(() => {
+        if (commandQueues.get(sessionId) === next) {
+          commandQueues.delete(sessionId);
+        }
+      });
+      commandQueues.set(sessionId, next);
     },
   );
 

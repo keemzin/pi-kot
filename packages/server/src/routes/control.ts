@@ -534,10 +534,12 @@ export const controlRoutes: FastifyPluginAsync = async (fastify) => {
         const { loadGlobal: reloadMcp } = await import("../mcp/manager.js");
         await reloadMcp();
 
-        // 2. Clear extension discovery cache so the /extensions API
-        //    returns fresh data on the next fetch.
+        // 2. Clear extension discovery caches so /extensions and /config/tools
+        //    return fresh data on the next fetch.
         const { clearExtensionCache } = await import("../extension-manager.js");
         clearExtensionCache();
+        const { clearExtensionScannerCache } = await import("../extension-scanner.js");
+        clearExtensionScannerCache();
 
         // 3. Rebuild all live sessions (builds a fresh DefaultResourceLoader
         //    + AgentSession, re-reading settings/extensions/skills/prompts/

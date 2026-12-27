@@ -24,6 +24,7 @@ import type { ResolvedPaths, ResolvedResource } from "@earendil-works/pi-coding-
 import { resolve } from "node:path";
 import { config } from "../config.js";
 import { listSessions, rebuildSessionTools } from "../session-store.js";
+import { clearExtensionScannerCache } from "../extension-scanner.js";
 import { readProjects } from "../workspace-store.js";
 
 async function resolveAllowedCwd(requested?: string): Promise<string | undefined> {
@@ -561,6 +562,7 @@ async function sessionReload(logger: {
   info: (obj: Record<string, unknown>, msg?: string) => void;
   error: (obj: Record<string, unknown>, msg?: string) => void;
 }): Promise<void> {
+  clearExtensionScannerCache();
   const sessions = listSessions();
   for (const live of sessions) {
     try {
