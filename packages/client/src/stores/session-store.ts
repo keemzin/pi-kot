@@ -384,8 +384,21 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 		void get().loadCompactions(sessionId);
 
 		const client = streamSessionSSE(sessionId, {
+			onConnect: () => {
+				set((s) => ({
+					connectionState: "connected",
+					error: s.error?.startsWith("Reconnecting...") ? undefined : s.error,
+				}));
+			},
 			onEvent: (event) => {
-				set({ connectionState: "connected" });
+				set((s) =>
+					s.connectionState === "connected" && !s.error?.startsWith("Reconnecting...")
+						? s
+						: {
+								connectionState: "connected",
+								error: s.error?.startsWith("Reconnecting...") ? undefined : s.error,
+							},
+				);
 				switch (event.type) {
 					case "snapshot": {
 						const msgs = (event.messages as unknown[]) ?? [];
@@ -928,10 +941,13 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 				}
 			},
 			onReconnect: ({ attempt }: { attempt: number }) => {
-				set({ connectionState: "connecting" });
-				if (attempt > 1) {
-					set({ error: `Reconnecting... (attempt ${attempt})` });
-				}
+				set((s) => ({
+					connectionState: "connecting",
+					error:
+						attempt > 1
+							? `Reconnecting... (attempt ${attempt})`
+							: s.error,
+				}));
 			},
 			onClose: () => {
 				set({ connectionState: "disconnected" });

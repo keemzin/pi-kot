@@ -115,11 +115,15 @@ export function buildSnapshot(live: LiveSession): {
  * attached to `live.clients`. Sends a snapshot immediately, forwards
  * filtered AgentSessionEvents, and unregisters on socket close.
  */
+const KEEPALIVE_INTERVAL_MS = 15_000;
+const KEEPALIVE_FRAME = ": keepalive\n\n";
+
 export function createSSEClient(reply: FastifyReply, live: LiveSession): SSEClient {
   reply.hijack();
   const raw = reply.raw;
 
   let registeredClient: SSEClient | undefined;
+  let keepaliveTimer: ReturnType<typeof setInterval> | undefined;
   let closed = false;
 
   try {
@@ -135,6 +139,10 @@ export function createSSEClient(reply: FastifyReply, live: LiveSession): SSEClie
     const close = (): void => {
       if (closed) return;
       closed = true;
+      if (keepaliveTimer !== undefined) {
+        clearInterval(keepaliveTimer);
+        keepaliveTimer = undefined;
+      }
       if (registeredClient !== undefined) live.clients.delete(registeredClient);
       try {
         raw.end();
@@ -243,6 +251,18 @@ export function createSSEClient(reply: FastifyReply, live: LiveSession): SSEClie
     }
 
     live.clients.add(client);
+
+    // Periodic comment heartbeat keeps mobile OS / proxies from silently
+    // dropping idle backgrounded streams and lets clients detect dead sockets.
+    keepaliveTimer = setInterval(() => {
+      if (closed) return;
+      try {
+        raw.write(KEEPALIVE_FRAME);
+      } catch {
+        close();
+      }
+    }, KEEPALIVE_INTERVAL_MS);
+    keepaliveTimer.unref?.();
 
     raw.on("close", close);
     raw.on("error", close);

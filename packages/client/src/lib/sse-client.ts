@@ -6,6 +6,8 @@ import { clearStoredToken, getStoredToken } from "./api-client";
  */
 
 const MAX_BACKOFF_MS = 30_000;
+/** Server emits `: keepalive` every 15s; treat 45s of silence as a dead socket. */
+const STALE_STREAM_MS = 45_000;
 const TERMINAL_STATUS = new Set([401, 404, 409]);
 
 function backoffDelay(attempt: number): number {
@@ -30,6 +32,7 @@ function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
 export interface StreamSSEOptions<T> {
   signal?: AbortSignal;
   onEvent: (event: T) => void | Promise<void>;
+  onConnect?: () => void;
   onClose?: () => void;
   onReconnect?: (info: { attempt: number; delayMs: number; reason: string }) => void;
   maxReconnects?: number;
@@ -47,26 +50,49 @@ export function streamSessionSSE(
   sessionId: string,
   options: StreamSSEOptions<Record<string, unknown>>,
 ): SSEClient {
-  const { signal, onEvent, onClose, onReconnect, maxReconnects = 0 } = options;
+  const { signal, onEvent, onConnect, onClose, onReconnect, maxReconnects = 0 } = options;
   let closed = false;
   let reconnectAttempt = 0;
+  let lastActivityAt = Date.now();
+  let isConnected = false;
+  let isSleeping = false;
+  let forcedReconnect = false;
 
   let abortController = new AbortController();
+  let sleepAbortController = new AbortController();
 
-  // Hard-reset backoff on tab return or network recovery, matching pi-web.
-  const forceReconnect = (): void => {
+  // Only force a reconnect when the stream is actually stale or waiting in
+  // backoff — never tear down a healthy live stream on tab/app switch.
+  const wakeAndReconnect = (reason: "online" | "stale"): void => {
+    if (closed || signal?.aborted) return;
+    const isStale = Date.now() - lastActivityAt > STALE_STREAM_MS;
+    if (reason === "stale" && isConnected && !isStale && !isSleeping) {
+      return;
+    }
     reconnectAttempt = 0;
+    forcedReconnect = true;
     abortController.abort();
     abortController = new AbortController();
+    sleepAbortController.abort();
+    sleepAbortController = new AbortController();
   };
+
   const onVisibilityVisible = (): void => {
-    if (document.visibilityState === "visible") forceReconnect();
+    if (document.visibilityState === "visible") {
+      wakeAndReconnect("stale");
+    }
   };
+  const onOnline = (): void => {
+    wakeAndReconnect("online");
+  };
+
   document.addEventListener("visibilitychange", onVisibilityVisible);
-  window.addEventListener("online", forceReconnect);
+  window.addEventListener("online", onOnline);
 
   async function connect(): Promise<void> {
     while (!closed && !(signal?.aborted ?? false)) {
+      const currentFetchController = abortController;
+      forcedReconnect = false;
       try {
         const url = `/api/v1/sessions/${encodeURIComponent(sessionId)}/stream`;
         const headers: Record<string, string> = {
@@ -79,7 +105,7 @@ export function streamSessionSSE(
 
         const res = await fetch(url, {
           headers,
-          signal: abortController.signal,
+          signal: currentFetchController.signal,
         });
 
         if (!res.ok) {
@@ -92,6 +118,9 @@ export function streamSessionSSE(
 
         // Reset reconnect count on successful connection
         reconnectAttempt = 0;
+        isConnected = true;
+        lastActivityAt = Date.now();
+        onConnect?.();
 
         const reader = res.body!
           .pipeThrough(new TextDecoderStream())
@@ -103,6 +132,7 @@ export function streamSessionSSE(
           const { value, done } = await reader.read();
           if (done) break;
 
+          lastActivityAt = Date.now();
           buffer += value;
           let idx: number;
           while ((idx = buffer.indexOf("\n\n")) !== -1) {
@@ -118,12 +148,36 @@ export function streamSessionSSE(
                   // skip malformed events per forwards-compat
                 }
               }
-              // Comment lines (: ...) and other non-data lines are ignored
+              // Comment lines (`: keepalive`) already bumped lastActivityAt above.
             }
           }
         }
-      } catch (err: unknown) {
+
+        isConnected = false;
+        // Normal EOF (server restart / proxy close) — loop immediately to reconnect
         if (closed || signal?.aborted) break;
+        if (forcedReconnect) continue;
+        reconnectAttempt++;
+        const delay = backoffDelay(reconnectAttempt);
+        onReconnect?.({ attempt: reconnectAttempt, delayMs: delay, reason: "stream_closed" });
+        isSleeping = true;
+        try {
+          await abortableSleep(delay, sleepAbortController.signal);
+        } catch {
+          // Woken early by visibility/online — reconnect right away unless closed
+          if (closed || signal?.aborted) break;
+        } finally {
+          isSleeping = false;
+        }
+      } catch (err: unknown) {
+        isConnected = false;
+        if (closed || signal?.aborted) break;
+
+        // Intentional reconnect triggered by tab-return on stale stream or `online`
+        // event — reconnect immediately with zero backoff delay.
+        if (forcedReconnect || currentFetchController.signal.aborted) {
+          continue;
+        }
 
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.startsWith("SSE terminated:")) break;
@@ -138,14 +192,18 @@ export function streamSessionSSE(
           reason: msg,
         });
 
+        isSleeping = true;
         try {
-          await abortableSleep(delay, signal);
+          await abortableSleep(delay, sleepAbortController.signal);
         } catch {
-          break; // aborted
+          if (closed || signal?.aborted) break;
+        } finally {
+          isSleeping = false;
         }
       }
     }
 
+    isConnected = false;
     onClose?.();
   }
 
@@ -158,8 +216,9 @@ export function streamSessionSSE(
     close: () => {
       closed = true;
       abortController.abort();
+      sleepAbortController.abort();
       document.removeEventListener("visibilitychange", onVisibilityVisible);
-      window.removeEventListener("online", forceReconnect);
+      window.removeEventListener("online", onOnline);
     },
   };
 }
