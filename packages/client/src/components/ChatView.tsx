@@ -1446,7 +1446,6 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 	}, [messages, pushArtifact, sessionId]);
 
 	const scrollRef = useRef<HTMLDivElement>(null);
-	useScrollShadow(scrollRef, rawMessages.length > 0 || isStreaming);
 
 	const promptNavItems = useMemo<PromptNavItem[]>(() => {
 		const latestCard =
@@ -1486,8 +1485,16 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 	const flySpacerRef = useRef(0);
 	const [flySpacer, setFlySpacer] = useState(0);
 	const flyPendingScrollRef = useRef(false);
+	const flyInitialScrollDoneRef = useRef(false);
 	const prevMsgLenRef = useRef(0);
 	const sessionReadyRef = useRef(false);
+	const prevSessionIdRef = useRef<string | undefined>(sessionId);
+
+	useScrollShadow(scrollRef, {
+		enabled: rawMessages.length > 0 || isStreaming,
+		top: !stickyUserHeader && !(chatFlyToTop && flyAnchor),
+		bottom: true,
+	});
 
 	const NEAR_BOTTOM_PX = 24;
 
@@ -1576,23 +1583,22 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 
 	// ── Fly-to-top state machine ──
 
-	// Reset all anchor state when switching sessions.
-	useEffect(() => {
-		sessionReadyRef.current = false;
-		prevMsgLenRef.current = 0;
-		flyAnchorRef.current = false;
-		setFlyAnchor(false);
-		flySpacerRef.current = 0;
-		setFlySpacer(0);
-		flyPendingScrollRef.current = false;
-	}, [sessionId]);
-
-	// A new user message (send / steer / follow-up) arms the anchor. Runs as a
-	// layout effect so this commit's ResizeObserver tick already sees the
-	// anchor + disarmed bottom-follow flags — no bottom-pin flash before the
-	// fly-to-top takes over. Initial load of existing session history is skipped,
-	// but message #1 in a new session is fully supported.
+	// Single layout effect handles session reset + hydration guard + new-turn
+	// arming in strict order, preventing cross-session races before paint.
 	useLayoutEffect(() => {
+		if (prevSessionIdRef.current !== sessionId) {
+			prevSessionIdRef.current = sessionId;
+			sessionReadyRef.current = false;
+			prevMsgLenRef.current = 0;
+			lastUserTurnElRef.current = null;
+			flyAnchorRef.current = false;
+			setFlyAnchor(false);
+			flySpacerRef.current = 0;
+			setFlySpacer(0);
+			flyPendingScrollRef.current = false;
+			flyInitialScrollDoneRef.current = false;
+		}
+
 		const prevLen = prevMsgLenRef.current;
 		prevMsgLenRef.current = rawMessages.length;
 
@@ -1618,16 +1624,17 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			flyAnchorRef.current = true;
 			isFollowingBottomRef.current = false; // the anchor owns the scroll now
 			flyPendingScrollRef.current = true;
+			flyInitialScrollDoneRef.current = false;
 			setFlyAnchor(true);
 		}
-	}, [rawMessages, chatFlyToTop]);
+	}, [sessionId, rawMessages, chatFlyToTop]);
 
 	// The anchor spacer: while the reply is shorter than the viewport, a
 	// bottom spacer keeps the newest turn near the top; as the reply grows the
 	// spacer shrinks; at zero the reply fills the screen and normal
 	// bottom-follow resumes for the rest of the stream.
-	// For short replies, the anchor spacer stays active on the latest turn so
-	// the newest message remains resting near the top without snapping down.
+	// Once the initial fly-to-top scroll fires, subsequent collapses or window
+	// resizes will adjust the spacer silently without yanking scroll back up.
 	useLayoutEffect(() => {
 		if (!chatFlyToTop || !flyAnchor) {
 			if (flySpacerRef.current !== 0) {
@@ -1651,12 +1658,19 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			const next = Math.max(0, Math.ceil(container.clientHeight - turnHeight));
 
 			if (next !== flySpacerRef.current) {
-				const needsInitialScroll = flySpacerRef.current === 0 && next > 0;
+				const needsInitialScroll =
+					flySpacerRef.current === 0 &&
+					next > 0 &&
+					!flyInitialScrollDoneRef.current;
 				flySpacerRef.current = next;
 				if (needsInitialScroll) flyPendingScrollRef.current = true;
 				if (next === 0) {
 					// Turn filled the screen — tail-follow takes over.
 					isFollowingBottomRef.current = true;
+					if (!isStreaming) {
+						flyAnchorRef.current = false;
+						setFlyAnchor(false);
+					}
 				}
 				setFlySpacer(next);
 			}
@@ -1670,11 +1684,12 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			active = false;
 			ro.disconnect();
 		};
-	}, [chatFlyToTop, flyAnchor, rawMessages.length]);
+	}, [chatFlyToTop, flyAnchor, isStreaming, rawMessages.length]);
 
 	useLayoutEffect(() => {
 		if (flyPendingScrollRef.current && flySpacer > 0) {
 			flyPendingScrollRef.current = false;
+			flyInitialScrollDoneRef.current = true;
 			scrollUserMsgToTop();
 		}
 	}, [flySpacer, scrollUserMsgToTop]);
@@ -2336,15 +2351,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 						style={{ position: "relative" }}
 						ref={isLastTurn ? attachLastTurnRef : undefined}
 					>
-						<div
-							style={{
-								position: "sticky",
-								top: 0,
-								zIndex: 10,
-								background: "var(--bg-solid)",
-								overflowAnchor: "none",
-							}}
-						>
+						<div className="sticky-user-header">
 							<UserMessageBubble
 								text={text}
 								isSteer={isSteer}
@@ -2396,75 +2403,65 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 					</div>,
 				);
 			} else {
-				// Non-sticky mode
+				// Non-sticky mode: wrap the entire turn so lastUserTurnElRef
+				// measures user message + assistant reply together (fixes
+				// image-only prompts keeping a full-viewport flySpacer).
 				out.push(
 					<div
-						key={`user-${turnKey}`}
+						key={`turn-${turnKey}`}
 						data-prompt-anchor={turnKey}
-						className={`message-row user${isLastTurn && flyAnchor ? " msg-enter" : ""}`}
 						ref={isLastTurn ? attachLastTurnRef : undefined}
 					>
-						<div className="message-bubble user">
-							{isSteer && <span className="steer-tag">{t("chat.steer")}</span>}
-							{isFollowUp && <span className="steer-tag">{t("chat.followUp")}</span>}
-							<UserImages images={extractImages(currentUser.content)} />
-							{text}
+						<div
+							className={`message-row user${isLastTurn && flyAnchor ? " msg-enter" : ""}`}
+						>
+							<div className="message-bubble user">
+								{isSteer && <span className="steer-tag">{t("chat.steer")}</span>}
+								{isFollowUp && <span className="steer-tag">{t("chat.followUp")}</span>}
+								<UserImages images={extractImages(currentUser.content)} />
+								{text}
+							</div>
 						</div>
+						{text.length > 0 && (
+							<div className="assistant-msg-footer user">
+								<CopyMsgButton getText={() => text} />
+								{rewindAvailable && <RewindMsgButton sessionId={sessionId} />}
+							</div>
+						)}
+						{lastAssistant && (
+							<div className="assistant-msg-model-header">
+								<ModelBadge
+									msg={lastAssistant as unknown as Record<string, unknown>}
+									fallbackModel={modelName}
+									fallbackProvider={providerName}
+								/>
+							</div>
+						)}
+						{currentAssistants.length > 0 && assistantElements}
+						{combinedAssistantText.length > 0 && (
+							<div className="assistant-msg-footer">
+								<CopyMsgButton getText={() => combinedAssistantText} />
+								<SaveAsPngButton getText={() => combinedAssistantText} />
+								{showTokenUsage && (
+									<TokenUsageBadge
+										msg={lastAssistant as unknown as Record<string, unknown>}
+									/>
+								)}
+							</div>
+						)}
+						{turnFiles.length > 0 && showTurnFiles && (
+							<TurnFileChips
+								files={turnFiles}
+								sessionId={sessionId}
+								startIndex={currentTurnStart >= 0 ? currentTurnStart : undefined}
+								endIndex={turnEndIdx}
+								onOpen={(path) =>
+									openFileViewer(path, path.split(/[\\/]/).pop() ?? path)
+								}
+							/>
+						)}
 					</div>,
 				);
-				if (text.length > 0) {
-					out.push(
-						<div
-							key={`user-${turnKey}-copy`}
-							className="assistant-msg-footer user"
-						>
-							<CopyMsgButton getText={() => text} />
-							{rewindAvailable && <RewindMsgButton sessionId={sessionId} />}
-						</div>,
-					);
-				}
-				if (lastAssistant) {
-					out.push(
-						<div
-							key={`turn-${turnKey}-model`}
-							className="assistant-msg-model-header"
-						>
-							<ModelBadge
-								msg={lastAssistant as unknown as Record<string, unknown>}
-								fallbackModel={modelName}
-								fallbackProvider={providerName}
-							/>
-						</div>,
-					);
-				}
-				if (currentAssistants.length > 0) out.push(...assistantElements);
-				if (combinedAssistantText.length > 0) {
-					out.push(
-						<div key={`turn-${turnKey}-copy`} className="assistant-msg-footer">
-							<CopyMsgButton getText={() => combinedAssistantText} />
-							<SaveAsPngButton getText={() => combinedAssistantText} />
-							{showTokenUsage && (
-								<TokenUsageBadge
-									msg={lastAssistant as unknown as Record<string, unknown>}
-								/>
-							)}
-						</div>,
-					);
-				}
-				if (turnFiles.length > 0 && showTurnFiles) {
-					out.push(
-						<TurnFileChips
-							key={`${turnKey}-files`}
-							files={turnFiles}
-							sessionId={sessionId}
-							startIndex={currentTurnStart >= 0 ? currentTurnStart : undefined}
-							endIndex={turnEndIdx}
-							onOpen={(path) =>
-								openFileViewer(path, path.split(/[\\/]/).pop() ?? path)
-							}
-						/>,
-					);
-				}
 			}
 
 			currentUser = undefined;
@@ -2568,7 +2565,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 					className="messages-container"
 					style={{
 						position: "relative",
-						...(stickyUserHeader ? { paddingTop: 50 } : undefined),
+						...(stickyUserHeader || chatFlyToTop ? { paddingTop: 50 } : undefined),
 					}}
 				>
 					{error !== undefined && (

@@ -12741,6 +12741,26 @@ strong {
   transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
 
+.sticky-user-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding-top: 4px;
+  background: var(--bg-solid);
+  overflow-anchor: none;
+}
+
+.sticky-user-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -12px;
+  height: 12px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--bg-solid), transparent);
+}
+
 .toast-card-action-btn:hover {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }

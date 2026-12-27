@@ -1,5 +1,12 @@
 import { useEffect, type RefObject } from "react";
 
+export interface ScrollShadowOptions {
+	enabled?: boolean;
+	threshold?: number;
+	top?: boolean;
+	bottom?: boolean;
+}
+
 /**
  * Maintains `data-scroll-shadow`, `data-top-scroll`, and `data-bottom-scroll`
  * attributes on a scroll container so CSS `mask-image` can fade edges cleanly
@@ -7,9 +14,15 @@ import { useEffect, type RefObject } from "react";
  */
 export function useScrollShadow(
 	ref: RefObject<HTMLElement | null>,
-	enabled = true,
-	threshold = 2,
+	options: boolean | ScrollShadowOptions = true,
+	legacyThreshold = 2,
 ): void {
+	const enabled = typeof options === "boolean" ? options : (options.enabled ?? true);
+	const threshold =
+		typeof options === "boolean" ? legacyThreshold : (options.threshold ?? 2);
+	const showTop = typeof options === "boolean" ? true : (options.top ?? true);
+	const showBottom = typeof options === "boolean" ? true : (options.bottom ?? true);
+
 	useEffect(() => {
 		const el = ref.current;
 		if (!el || !enabled) {
@@ -26,8 +39,9 @@ export function useScrollShadow(
 
 		const update = () => {
 			rafId = null;
-			const hasTop = el.scrollTop > threshold;
+			const hasTop = showTop && el.scrollTop > threshold;
 			const hasBottom =
+				showBottom &&
 				el.scrollHeight - el.clientHeight - el.scrollTop > threshold;
 
 			if (hasTop) {
@@ -61,5 +75,5 @@ export function useScrollShadow(
 			el.removeEventListener("scroll", schedule);
 			ro.disconnect();
 		};
-	}, [ref, enabled, threshold]);
+	}, [ref, enabled, threshold, showTop, showBottom]);
 }
