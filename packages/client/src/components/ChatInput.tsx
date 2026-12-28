@@ -776,11 +776,15 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
       return;
     }
 
-    // Check if the input matches a local system command (allow /abort even while streaming).
-    // Extension commands, /skill:name, and prompt templates fall through to sendPrompt(),
-    // where the server passes source: "rpc" so the Pi SDK executes/expands them natively.
-    if (text.startsWith("/") && (!isStreaming || text.toLowerCase() === "/abort")) {
-      const trimmedLower = text.trim().toLowerCase();
+    // Check if the input matches a local system command.
+    // `/abort` and `/plan` are safe to run while streaming; `/compact` and `/reload`
+    // wait until idle. Extension commands run immediately mid-turn via sendPrompt()
+    // (`source: "rpc"`), while normal messages, `/skill:name`, and prompt templates
+    // continue to steer when streaming.
+    const trimmedLower = text.trim().toLowerCase();
+    const isAllowedStreamingSystem =
+      trimmedLower === "/abort" || trimmedLower === "/plan";
+    if (text.startsWith("/") && (!isStreaming || isAllowedStreamingSystem)) {
       const matchedSystem = builtinCommands
         .filter((cmd) => trimmedLower === cmd.name.toLowerCase() || trimmedLower.startsWith(cmd.name.toLowerCase() + " "))
         .sort((a, b) => b.name.length - a.name.length)[0];
@@ -842,7 +846,16 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     // Keep blob URLs alive for optimistic display
     setImages([]);
 
-    if (isStreaming) {
+    const isKnownExtensionCommand =
+      text.startsWith("/") &&
+      extensionCommands.some(
+        (cmd) =>
+          cmd.source === "extension" &&
+          (trimmedLower === cmd.name.toLowerCase() ||
+            trimmedLower.startsWith(`${cmd.name.toLowerCase()} `)),
+      );
+
+    if (isStreaming && !isKnownExtensionCommand) {
       await sendSteer(text, imageContents);
     } else {
       await sendPrompt(text, imageContents);
