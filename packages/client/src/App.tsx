@@ -1358,9 +1358,8 @@ export function App() {
           </div>
         )}
 
-        {/* ── Flex row: chat | file viewer | file tree ── */}
+        {/* ── Workspace row: (main panes + docked terminal) | right rail ── */}
         <div
-          className={`main-content-row${viewerActive ? " viewer-active" : ""}`}
           style={{
             flex: 1,
             display: "flex",
@@ -1370,6 +1369,28 @@ export function App() {
             position: "relative",
           }}
         >
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              minWidth: 0,
+              minHeight: 0,
+              overflow: "hidden",
+            }}
+          >
+            {/* ── Flex row: chat | file viewer | file tree ── */}
+            <div
+              className={`main-content-row${viewerActive ? " viewer-active" : ""}`}
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "row",
+                minHeight: 0,
+                overflow: "hidden",
+                position: "relative",
+              }}
+            >
           <div
             className="chat-column"
             style={{
@@ -1431,6 +1452,18 @@ export function App() {
               />
             </ErrorBoundary>
           )}
+            </div>
+
+            {/* Desktop docked terminal (inside workspace column, above bottom edge, left of right rail) */}
+            {!isMobile && (
+              <ErrorBoundary label="TerminalPanel" compact>
+                <TerminalPanel
+                  open={showTerminal}
+                  onClose={() => setShowTerminal(false)}
+                />
+              </ErrorBoundary>
+            )}
+          </div>
 
           {/* Desktop vertical right-edge panel rail (below top header) */}
           {!isMobile && (
@@ -1608,12 +1641,14 @@ export function App() {
         </div>
       )}
 
-      <ErrorBoundary label="TerminalPanel" compact>
-        <TerminalPanel
-          open={showTerminal}
-          onClose={() => setShowTerminal(false)}
-        />
-      </ErrorBoundary>
+      {isMobile && (
+        <ErrorBoundary label="TerminalPanel" compact>
+          <TerminalPanel
+            open={showTerminal}
+            onClose={() => setShowTerminal(false)}
+          />
+        </ErrorBoundary>
+      )}
 
       {showMCP && (
         <ErrorBoundary label="MCPPanel" compact>
