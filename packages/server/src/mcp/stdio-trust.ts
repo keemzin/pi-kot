@@ -69,23 +69,38 @@ export function isStdioTrustedForProjectSync(projectId: string): boolean {
   }
 }
 
+const FORBIDDEN_TRUST_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+let trustWriteChain: Promise<void> = Promise.resolve();
+function withTrustLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = trustWriteChain.then(fn, fn);
+  trustWriteChain = next.then(() => undefined, () => undefined);
+  return next;
+}
+
 export async function isStdioTrustedForProject(projectId: string): Promise<boolean> {
+  if (FORBIDDEN_TRUST_KEYS.has(projectId)) return false;
   const cur = await readAll();
-  return cur.projects[projectId] !== undefined;
+  return Object.prototype.hasOwnProperty.call(cur.projects, projectId);
 }
 
 export async function grantStdioTrust(projectId: string): Promise<void> {
-  const cur = await readAll();
-  if (cur.projects[projectId] !== undefined) return;
-  cur.projects[projectId] = { trustedAt: new Date().toISOString() };
-  await atomicWrite(cur);
+  if (FORBIDDEN_TRUST_KEYS.has(projectId)) return;
+  return withTrustLock(async () => {
+    const cur = await readAll();
+    if (Object.prototype.hasOwnProperty.call(cur.projects, projectId)) return;
+    cur.projects[projectId] = { trustedAt: new Date().toISOString() };
+    await atomicWrite(cur);
+  });
 }
 
 export async function revokeStdioTrust(projectId: string): Promise<void> {
-  const cur = await readAll();
-  if (cur.projects[projectId] === undefined) return;
-  delete cur.projects[projectId];
-  await atomicWrite(cur);
+  if (FORBIDDEN_TRUST_KEYS.has(projectId)) return;
+  return withTrustLock(async () => {
+    const cur = await readAll();
+    if (!Object.prototype.hasOwnProperty.call(cur.projects, projectId)) return;
+    delete cur.projects[projectId];
+    await atomicWrite(cur);
+  });
 }
 
 export async function clearProjectStdioTrust(projectId: string): Promise<void> {

@@ -16,6 +16,8 @@ import { bridgeWorkerAskUserQuestion } from "./event-bridge.js";
 export function initOrchestrationAskUserQuestionBridge(): () => void {
   return subscribeAskQuestions((event) => {
     if (event.type !== "ask_user_question") return;
-    void bridgeWorkerAskUserQuestion(event.sessionId, event.questions, event.requestId);
+    void bridgeWorkerAskUserQuestion(event.sessionId, event.questions, event.requestId).catch(
+      () => undefined,
+    );
   });
 }

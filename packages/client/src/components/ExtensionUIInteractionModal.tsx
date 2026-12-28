@@ -98,17 +98,17 @@ export function ExtensionUIInteractionModal({ sessionId }: Props) {
   useEffect(() => {
     setInputValue("");
     setSelectedIndex(0);
-  }, [activeInteraction?.type]);
+  }, [activeInteraction?.requestId, activeInteraction?.type]);
 
-  // Escape key dismiss
+  // Escape key dismiss — only when an interaction modal is active and no custom TUI surface is open
   useEffect(() => {
-    if (activeInteraction === undefined && !commandRunning) return;
+    if (activeInteraction === undefined) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") handleCancel();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [activeInteraction, commandRunning, handleCancel]);
+  }, [activeInteraction, handleCancel]);
 
   if (activeInteraction === undefined) return null;
 

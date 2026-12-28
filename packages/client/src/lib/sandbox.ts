@@ -51,7 +51,17 @@ const SANDBOX_SRCDOC = `<!DOCTYPE html>
       var respond = function(result) {
         try {
           e.source.postMessage(result, '*');
-        } catch(_) {}
+        } catch(postErr) {
+          try {
+            e.source.postMessage({
+              type: 'execution-result',
+              id: result.id,
+              success: false,
+              logs: result.logs || [],
+              error: { message: 'Uncloneable return value: ' + (postErr && postErr.message ? postErr.message : String(postErr)), stack: '' }
+            }, '*');
+          } catch(_) {}
+        }
       };
       try {
         var returnValue = (0, eval)(e.data.code);
@@ -115,7 +125,7 @@ export function executeInSandbox(code: string, timeoutMs = 30_000): Promise<Sand
         return;
       }
 
-      if (e.data?.type === "execution-result" && e.data?.id === id) {
+      if (e.data?.type === "execution-result" && e.data?.id === id && e.source === iframe.contentWindow) {
         settled = true;
         clearTimeout(timeout);
         window.removeEventListener("message", handler);

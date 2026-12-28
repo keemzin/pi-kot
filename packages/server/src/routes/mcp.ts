@@ -138,6 +138,7 @@ function buildServerConfigFromBody(
 
   if (hasUrl && body.url !== undefined) {
     cfg.url = body.url;
+    if (body.transport !== undefined) cfg.transport = body.transport;
     if (body.headers !== undefined) cfg.headers = body.headers;
   } else if (body.command !== undefined) {
     cfg.command = body.command;

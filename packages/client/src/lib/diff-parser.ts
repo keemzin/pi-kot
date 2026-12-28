@@ -90,6 +90,12 @@ export function parseUnifiedDiff(diff: string): DiffLine[] {
     // we've seen a hunk, newLine is 0 and we skip them. After the
     // first hunk, even if newLine is 0 (pure-deletion hunk), we
     // process the lines.
+    if (raw.startsWith("diff --git ") || raw.startsWith("index ") || raw.startsWith("--- ") || raw.startsWith("+++ ")) {
+      flushPendingDeletes();
+      seenHunk = false;
+      newLine = 0;
+      continue;
+    }
     if (newLine === 0 && !seenHunk) continue;
     const prefix = raw.charAt(0);
     if (prefix === " ") {

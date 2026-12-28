@@ -1046,11 +1046,10 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
     },
   );
 
-  // GET /api/v1/filesystem/home — filesystem home directory (public, no auth)
+  // GET /api/v1/filesystem/home — filesystem home directory
   fastify.get<{}>(
     "/filesystem/home",
     {
-      config: { public: true },
       schema: {
         description:
           "Returns the user's home directory path, configured workspace path, " +
@@ -1084,11 +1083,10 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
     },
   );
 
-  // GET /api/v1/filesystem/list — list directory entries (public, no auth)
+  // GET /api/v1/filesystem/list — list directory entries
   fastify.get<{ Querystring: { path?: string } }>(
     "/filesystem/list",
     {
-      config: { public: true },
       schema: {
         description:
           "Lists directory entries (name, path, isDirectory) for a given " +
@@ -1194,13 +1192,12 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
     },
   );
 
-  // POST /api/v1/filesystem/mkdir — create a new directory (public, no auth)
+  // POST /api/v1/filesystem/mkdir — create a new directory
   fastify.post<{
     Body: { path?: string; parentPath?: string; name?: string };
   }>(
     "/filesystem/mkdir",
     {
-      config: { public: true },
       schema: {
         description:
           "Creates a new directory at the specified absolute path, or in parentPath with name. " +

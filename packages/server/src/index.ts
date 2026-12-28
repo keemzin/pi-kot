@@ -8,7 +8,7 @@ import fastifyMultipart from "@fastify/multipart";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { config } from "./config.js";
-import { authEnabled, extractBearer, verifyHmac } from "./routes/auth.js";
+import { authEnabled, extractBearer, verifyHmac, safeEqualString } from "./routes/auth.js";
 import { healthRoutes, authRoutes, versionRoutes } from "./routes/auth.js";
 import { askUserQuestionRoutes } from "./routes/ask-user-question.js";
 import { planReviewRoutes } from "./routes/plan-review.js";
@@ -113,9 +113,13 @@ export async function buildServer() {
   fastify.addHook("onRequest", async (req, reply) => {
     const path = req.url.split("?")[0] ?? req.url;
 
-    // /api/docs is open when auth is disabled (dev default)
+    // /api/docs is open only when auth is disabled (dev default)
     if (path === "/api/docs" || path.startsWith("/api/docs/")) {
-      return;
+      if (!authEnabled()) return;
+      const docToken = extractBearer(req.headers.authorization);
+      if (docToken !== undefined && verifyHmac(docToken) !== undefined) return;
+      if (docToken !== undefined && config.apiKey !== undefined && safeEqualString(docToken, config.apiKey)) return;
+      return reply.code(401).send({ error: "invalid_token" });
     }
 
     if (!path.startsWith("/api/v1/")) return;
@@ -133,7 +137,7 @@ export async function buildServer() {
     if (payload !== undefined) return;
 
     // Fallback: check API key
-    if (config.apiKey !== undefined && presented === config.apiKey) return;
+    if (config.apiKey !== undefined && safeEqualString(presented, config.apiKey)) return;
 
     return reply.code(401).send({ error: "invalid_token" });
   });
@@ -319,11 +323,24 @@ export async function buildServer() {
   }
 
   // Clean teardown on close
+  let purgeInterval: NodeJS.Timeout | undefined;
   fastify.addHook("onClose", async () => {
+    if (purgeInterval) clearInterval(purgeInterval);
+    try {
+      const { stopActiveTunnel } = await import("./routes/tunnel.js");
+      stopActiveTunnel();
+    } catch {
+      // ignore if tunnel never started
+    }
     await disposeAllSessions();
     const { disposeAllPtys } = await import("./terminal-provider.js");
     disposeAllPtys();
   });
+
+  // Expose hook setter so start() registers the interval for cleanup
+  (fastify as unknown as { __setPurgeInterval?: (t: NodeJS.Timeout) => void }).__setPurgeInterval = (t) => {
+    purgeInterval = t;
+  };
 
   // One-time safe migration from legacy ~/.pi-kot/mcp.json to SDK <piConfigDir>/mcp.json
   try {
@@ -402,6 +419,17 @@ export async function start(): Promise<void> {
       void purgeExpiredArchivedSessions().catch((err) => fastify.log.warn({ err }, "failed archive purge"));
     }, 6 * 60 * 60 * 1000);
     purgeInterval.unref();
+    (fastify as unknown as { __setPurgeInterval?: (t: NodeJS.Timeout) => void }).__setPurgeInterval?.(purgeInterval);
+
+    let shuttingDown = false;
+    const shutdown = (sig: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      fastify.log.info(`received ${sig}, shutting down gracefully`);
+      void fastify.close().finally(() => process.exit(0));
+    };
+    process.once("SIGTERM", () => shutdown("SIGTERM"));
+    process.once("SIGINT", () => shutdown("SIGINT"));
   } catch (err) {
     fastify.log.error(err);
     process.exit(1);
@@ -412,9 +440,7 @@ export async function start(): Promise<void> {
 import { fileURLToPath } from "node:url";
 const isMainModule =
   process.argv[1] !== undefined &&
-  fileURLToPath(import.meta.url).replace(/\\/g, "/").endsWith(
-    process.argv[1].replace(/\\/g, "/"),
-  );
+  resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1]);
 if (isMainModule) {
   void start();
 }

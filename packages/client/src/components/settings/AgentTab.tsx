@@ -111,8 +111,15 @@ export function AgentTab({ onError }: Props) {
     setSelectedProvider(v);
     const group = activeProviders?.providers.find((p) => p.provider === v);
     const modelAvailable = group?.models.some((m) => m.id === selectedModel);
-    if (!modelAvailable) setSelectedModel("");
-    void save({ defaultProvider: v.length === 0 ? null : v });
+    if (!modelAvailable) {
+      setSelectedModel("");
+      void save({
+        defaultProvider: v.length === 0 ? null : v,
+        defaultModel: null,
+      });
+    } else {
+      void save({ defaultProvider: v.length === 0 ? null : v });
+    }
   };
 
   const handleModelChange = (v: string) => {

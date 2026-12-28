@@ -100,7 +100,12 @@ export function spawnPty(opts: SpawnOptions): ManagedPty {
   const shell = opts.shell ?? defaultShell();
   const cols = opts.cols ?? 80;
   const rows = opts.rows ?? 24;
-  const env = opts.env ?? process.env;
+  const rawEnv = opts.env ?? process.env;
+  const env: Record<string, string | undefined> = { ...rawEnv };
+  delete env.API_KEY;
+  delete env.UI_PASSWORD;
+  delete env.JWT_SECRET;
+  delete env.PI_API_KEY;
 
   ensureSpawnHelperExecutable();
   const proc = nodePty.spawn(shell, [], {
@@ -108,7 +113,7 @@ export function spawnPty(opts: SpawnOptions): ManagedPty {
     cols,
     rows,
     cwd: opts.cwd,
-    env: { ...env, TERM: "xterm-256color" },
+    env: { ...env, TERM: "xterm-256color" } as Record<string, string>,
   });
 
   const ptyId = randomUUID();
@@ -248,10 +253,12 @@ export function killPty(ptyId: string): boolean {
   let killed = false;
   const exitDisposable = entry.managed.process.onExit(() => {
     killed = true;
+    exitDisposable.dispose();
   });
   try {
     entry.managed.process.kill("SIGTERM");
   } catch {
+    exitDisposable.dispose();
     return true;
   }
   setTimeout(() => {

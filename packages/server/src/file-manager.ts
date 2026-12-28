@@ -15,9 +15,34 @@ import { createReadStream, createWriteStream, unlinkSync } from "node:fs";
 import { once } from "node:events";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { execSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import type { Readable } from "node:stream";
+
+const execFileAsync = promisify(execFile);
+
+function sanitizeArchiveName(raw: string | undefined): string {
+  const base = basename((raw ?? "").trim()).replace(/\.zip$/i, "");
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned.length > 0 ? cleaned.slice(0, 80) : "selected-files";
+}
+
+function attachTempZipCleanup(stream: Readable, tmpZip: string): void {
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try {
+      unlinkSync(tmpZip);
+    } catch {
+      /* best-effort cleanup */
+    }
+  };
+  stream.once("end", cleanup);
+  stream.once("error", cleanup);
+  stream.once("close", cleanup);
+}
 
 export class PathOutsideRootError extends Error {
   constructor(target: string, root: string) {
@@ -329,23 +354,28 @@ export async function downloadStream(
     };
   }
   if (st.isDirectory()) {
-    const dirName = basename(resolved).length > 0 ? basename(resolved) : "project";
+    const rawDirName = basename(resolved).length > 0 ? basename(resolved) : "project";
+    const safeZipLabel = sanitizeArchiveName(rawDirName);
     const parentDir = dirname(resolved);
-    const tmpZip = join(tmpdir(), `${dirName}-${randomUUID()}.zip`);
+    const tmpZip = join(tmpdir(), `${safeZipLabel}-${randomUUID()}.zip`);
     // Build exclude patterns for directories we skip (node_modules, .git, etc.)
-    const excludeArgs = Array.from(TREE_SKIP_DIRS).map((d) => `-x "${d}/*" "${d}"`).join(" ");
-    execSync(`cd "${parentDir}" && zip -r "${tmpZip}" "${dirName}" ${excludeArgs}`, {
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 300_000, // 5 min for large dirs
-    });
+    const excludeArgs: string[] = [];
+    for (const d of TREE_SKIP_DIRS) {
+      excludeArgs.push("-x", `${d}/*`, d);
+    }
+    try {
+      await execFileAsync("zip", ["-r", tmpZip, "--", rawDirName, ...excludeArgs], {
+        cwd: parentDir,
+        timeout: 300_000, // 5 min for large dirs
+        maxBuffer: 10 * 1024 * 1024,
+      });
+    } catch (err) {
+      try { unlinkSync(tmpZip); } catch { /* ignore */ }
+      throw err;
+    }
     const stream = createReadStream(tmpZip);
-    stream.on("end", () => {
-      try { unlinkSync(tmpZip); } catch { /* best-effort cleanup */ }
-    });
-    stream.on("error", () => {
-      try { unlinkSync(tmpZip); } catch { /* best-effort cleanup */ }
-    });
-    return { kind: "directory", filename: `${dirName}.zip`, stream };
+    attachTempZipCleanup(stream, tmpZip);
+    return { kind: "directory", filename: `${safeZipLabel}.zip`, stream };
   }
   throw new NotFoundError(resolved);
 }
@@ -372,36 +402,26 @@ export async function downloadBatchStream(
     throw new NotFoundError("none of the specified paths exist");
   }
 
-  const baseZipName =
-    archiveName && archiveName.trim().length > 0
-      ? archiveName.trim()
-      : "selected-files";
+  const baseZipName = sanitizeArchiveName(archiveName);
   const tmpZip = join(tmpdir(), `${baseZipName}-${randomUUID()}.zip`);
-  const excludeArgs = Array.from(TREE_SKIP_DIRS)
-    .map((d) => `-x "${d}/*" "${d}"`)
-    .join(" ");
+  const excludeArgs: string[] = [];
+  for (const d of TREE_SKIP_DIRS) {
+    excludeArgs.push("-x", `${d}/*`, d);
+  }
 
-  execSync(`cd "${root}" && zip -r -@ "${tmpZip}" ${excludeArgs}`, {
-    input: validRelativePaths.join("\n"),
-    stdio: ["pipe", "pipe", "pipe"],
-    timeout: 300_000,
-  });
+  try {
+    await execFileAsync("zip", ["-r", tmpZip, ...excludeArgs, "--", ...validRelativePaths], {
+      cwd: root,
+      timeout: 300_000,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+  } catch (err) {
+    try { unlinkSync(tmpZip); } catch { /* ignore */ }
+    throw err;
+  }
 
   const stream = createReadStream(tmpZip);
-  stream.on("end", () => {
-    try {
-      unlinkSync(tmpZip);
-    } catch {
-      /* best-effort cleanup */
-    }
-  });
-  stream.on("error", () => {
-    try {
-      unlinkSync(tmpZip);
-    } catch {
-      /* best-effort cleanup */
-    }
-  });
+  attachTempZipCleanup(stream, tmpZip);
   return { filename: `${baseZipName}.zip`, stream };
 }
 

@@ -124,8 +124,10 @@ export function attachTerminalTouchGestures(
 		if (activeTouch?.id !== event.pointerId) return;
 		clearTimeout(holdTimer);
 		activeTouch = null;
+		const hadWordSelection = wordSelection !== null;
+		wordSelection = null;
 		if (event.type === "pointercancel") return;
-		if (wordSelection) {
+		if (hadWordSelection) {
 			container.dispatchEvent(
 				new MouseEvent("contextmenu", {
 					bubbles: true,

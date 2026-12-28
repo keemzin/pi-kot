@@ -46,11 +46,34 @@ if (existsSync(resolve(root, "CHANGELOG.md"))) {
 const rootPkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 const serverPkg = JSON.parse(readFileSync(resolve(root, "packages", "server", "package.json"), "utf8"));
 
+const UNUSED_PUBLISH_DEPS = new Set([
+  "jsonwebtoken",
+  "codemirror",
+  "@codemirror/autocomplete",
+  "@codemirror/basic-setup",
+  "@codemirror/lang-cpp",
+  "@codemirror/lang-css",
+  "@codemirror/lang-html",
+  "@codemirror/lang-java",
+  "@codemirror/lang-javascript",
+  "@codemirror/lang-json",
+  "@codemirror/lang-markdown",
+  "@codemirror/lang-python",
+  "@codemirror/lang-rust",
+  "@codemirror/lang-yaml",
+  "@codemirror/language",
+  "@codemirror/legacy-modes",
+]);
+const filteredServerDeps = Object.fromEntries(
+  Object.entries(serverPkg.dependencies ?? {}).filter(([name]) => !UNUSED_PUBLISH_DEPS.has(name)),
+);
+
 const publishPkg = {
   name: "pi-kot",
   version: rootPkg.version,
   description: "Browser UI for the pi coding agent — self-hosted React workbench with chat, file browser, terminal, git panel, and session tree.",
   type: "module",
+  license: "MIT",
   bin: {
     "pi-kot": "bin/pi-kot.mjs"
   },
@@ -61,8 +84,10 @@ const publishPkg = {
     "CHANGELOG.md"
   ],
   dependencies: {
-    ...serverPkg.dependencies,
-    ...(rootPkg.dependencies?.["@ayulab/pi-rewind"] ? { "@ayulab/pi-rewind": rootPkg.dependencies["@ayulab/pi-rewind"] } : {})
+    ...filteredServerDeps,
+    ...(serverPkg.devDependencies?.["@earendil-works/pi-agent-core"]
+      ? { "@earendil-works/pi-agent-core": serverPkg.devDependencies["@earendil-works/pi-agent-core"] }
+      : {}),
   }
 };
 

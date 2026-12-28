@@ -134,16 +134,24 @@ export interface CommitFileEntry {
  * normal commits. For merge commits it shows a combined diff
  * (files that differ from both parents).
  */
+function assertCommitHash(hash: string): void {
+  if (!/^[0-9a-fA-F]{4,64}$/.test(hash)) {
+    throw new GitCommandError(1, `Invalid commit hash: ${hash}`, `Invalid commit hash: ${hash}`);
+  }
+}
+
 export async function getCommitFiles(
   cwd: string,
   hash: string,
 ): Promise<CommitFileEntry[]> {
+  assertCommitHash(hash);
   const { stdout } = await runGit(cwd, [
     "diff-tree",
     "--no-commit-id",
     "-r",
     "--name-status",
     hash,
+    "--",
   ]);
   if (stdout.length === 0) return [];
   return stdout
@@ -170,9 +178,13 @@ export async function getCommitFileDiff(
   hash: string,
   path: string,
 ): Promise<string> {
+  assertCommitHash(hash);
+  assertInsideRoot(resolve(cwd, path), cwd);
   const { stdout } = await runGit(cwd, [
     "diff-tree",
     "--no-commit-id",
+    "--no-ext-diff",
+    "--no-textconv",
     "-p",
     "-r",
     hash,
@@ -577,6 +589,14 @@ export async function getLog(cwd: string, limit = 30): Promise<LogResult> {
   const FS = "\x1F";
   const RS = "\x1E";
   const fmt = `%H${FS}%s${FS}%an${FS}%aI${FS}%P${FS}%D${RS}`;
+  let hasHead = false;
+  try {
+    await runGit(cwd, ["rev-parse", "--verify", "HEAD"]);
+    hasHead = true;
+  } catch {
+    hasHead = false;
+  }
+  if (!hasHead) return { isGitRepo: true, commits: [] };
   const { stdout } = await runGit(cwd, [
     "log",
     "--topo-order",
@@ -738,6 +758,15 @@ async function remoteHasInsecureTls(cwd: string, remote: RemoteEntry): Promise<b
 
 async function setUrlInsecureTls(cwd: string, url: string, enabled: boolean): Promise<void> {
   assertRemoteUrl(url);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new InvalidBranchNameError("invalid remote URL for TLS override");
+  }
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || !parsed.hostname) {
+    throw new InvalidBranchNameError("invalid remote URL for TLS override");
+  }
   const key = `http.${url}.sslVerify`;
   if (enabled) {
     await runGit(cwd, ["config", "--local", key, "false"]);
@@ -847,11 +876,13 @@ export async function getBranches(cwd: string): Promise<BranchesResult> {
 
 export async function stagePaths(cwd: string, paths: string[]): Promise<void> {
   if (paths.length === 0) return;
+  for (const p of paths) assertInsideRoot(resolve(cwd, p), cwd);
   await runGit(cwd, ["add", "--", ...paths]);
 }
 
 export async function unstagePaths(cwd: string, paths: string[]): Promise<void> {
   if (paths.length === 0) return;
+  for (const p of paths) assertInsideRoot(resolve(cwd, p), cwd);
   await runGit(cwd, ["restore", "--staged", "--", ...paths]);
 }
 
@@ -872,6 +903,7 @@ export async function unstagePaths(cwd: string, paths: string[]): Promise<void> 
  */
 export async function revertPaths(cwd: string, paths: string[]): Promise<void> {
   if (paths.length === 0) return;
+  for (const p of paths) assertInsideRoot(resolve(cwd, p), cwd);
   await runGit(cwd, ["restore", "--staged", "--worktree", "--source=HEAD", "--", ...paths]);
 }
 
@@ -1104,7 +1136,9 @@ export async function addWorktree(
   worktreePath: string,
   commitHash: string,
 ): Promise<void> {
-  await runGit(cwd, ["worktree", "add", worktreePath, commitHash]);
+  assertCommitHash(commitHash);
+  assertInsideRoot(resolve(cwd, worktreePath), cwd);
+  await runGit(cwd, ["worktree", "add", "--", worktreePath, commitHash]);
 }
 
 /**
@@ -1114,7 +1148,10 @@ export async function addWorktree(
  * before removing.
  */
 export async function removeWorktree(cwd: string, worktreePath: string): Promise<void> {
-  await runGit(cwd, ["worktree", "remove", worktreePath]);
+  if (worktreePath.startsWith("-")) {
+    throw new GitCommandError(1, "Invalid worktree path", "Invalid worktree path");
+  }
+  await runGit(cwd, ["worktree", "remove", "--", worktreePath]);
 }
 
 /* ----------------------------- remote validation ----------------------------- */

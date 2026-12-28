@@ -45,13 +45,20 @@ export const usePlanReviewStore = create<PlanReviewState>((set, get) => ({
   planModeActive: false,
 
   fetchPlanModeStatus: async (sessionId?: string) => {
-    const sid = sessionId ?? useSessionStore.getState().activeSessionId;
+    const initialActiveSessionId = useSessionStore.getState().activeSessionId;
+    const sid = sessionId ?? initialActiveSessionId;
     if (!sid) return;
     try {
       const [modeRes, pendingRes] = await Promise.all([
         getPlanModeStatus(sid).catch(() => null),
         getPendingPlanReviews(sid).catch(() => null),
       ]);
+      if (
+        initialActiveSessionId !== undefined &&
+        useSessionStore.getState().activeSessionId !== initialActiveSessionId
+      ) {
+        return;
+      }
       if (modeRes && typeof modeRes.planModeActive === "boolean") {
         set({ planModeActive: modeRes.planModeActive });
       }
@@ -150,7 +157,11 @@ export const usePlanReviewStore = create<PlanReviewState>((set, get) => ({
         content = res.content;
       }
 
-      const hasUserEdited = current && current.planContent.trim() !== get().editedContent.trim();
+      const hasUserEdited =
+        current !== null &&
+        current.sessionId === (sid ?? "") &&
+        current.planFilePath === filePath &&
+        current.planContent.trim() !== get().editedContent.trim();
       const updatedEditedContent = hasUserEdited ? get().editedContent : content;
 
       set({

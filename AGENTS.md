@@ -1,49 +1,5 @@
 # AGENTS.md (pi-kot context)
 
-## 🧠 FOR SMALL MODELS (4B and below) — JUST FOLLOW THESE 3 RULES
-
-Your context window is tiny. Do NOT read files or dump command output. Use context-mode tools ONLY.
-
-### RULE 1: Answer questions about code → `ctx_execute_file`
-
-```
-ctx_execute_file(path: "some-file.ts", language: "javascript", code: `
-  const lines = FILE_CONTENT.split('\n');
-  const errors = lines.filter(l => l.includes('ERROR'));
-  console.log(errors.length + ' errors out of ' + lines.length + ' lines');
-  console.log(errors.slice(0,5).join('\n'));
-`)
-```
-
-### RULE 2: Research the codebase → `ctx_batch_execute`
-
-Run 3-5 commands at once. Add queries to get answers immediately.
-
-```
-ctx_batch_execute(commands: [
-  {label: "recent", command: "git log --oneline -10"},
-  {label: "routes", command: "grep -rn 'router.get|router.post' src/ | head -20"},
-  {label: "size", command: "find src -name '*.ts' | xargs wc -l | tail -5"}
-], queries: ["what is the recent work", "what routes exist"])
-```
-
-### RULE 3: Remembering past work → `ctx_search`
-
-```
-ctx_search(queries: ["previous decision about X", "error Y resolution"])
-```
-
-### 🚫 NEVER DO THESE (they fill your tiny context)
-
-- `bash` + `cat` / `head` / `tail` on files — use `ctx_execute_file`
-- `bash` + `curl` without processing — use `ctx_execute` with `fetch()`
-- `read` on files larger than 50 lines — use `ctx_execute_file`
-- Sequential bash commands — batch them in `ctx_batch_execute`
-
-When in doubt: run code in ctx_execute, print only the answer.
-
----
-
 ## 🚫 No Server Control / No Auto-Commit
 
 - **Actions like restart, stop, or start are user-only.** Never attempt to restart, stop, or start any server or service yourself.
@@ -54,7 +10,7 @@ When in doubt: run code in ctx_execute, print only the answer.
 
 - **Project Root**: Stay inside the active workspace repository root (never wander outside it).
 - **No `cd` Loops**: Never issue a naked `cd` command. Never execute consecutive `cd` steps.
-- **Chained Commands**: Combine directory changes and actions into a single string using `&&` (e.g., `cd packages/ui && npm run build`).
+- **Chained Commands**: Combine directory changes and actions into a single string using `&&` (e.g., `cd packages/client && npm run build`).
 - **Absolute Paths**: Always prefer absolute paths inside the workspace root for `read`, `write`, `edit`, and `bash` tools to prevent state loss.
 - **Subagent Exploration**: For deep codebase exploration, directory analysis, or file auditing, immediately spawn a specialized subagent to keep the main path clean and avoid context bloat.
 - **Circuit Breaker**: If any path change fails or commands repeat sequentially, STOP instantly and print: `[AGENT_LOOP_DETECTED] Interrupted for user guidance.`
@@ -120,16 +76,15 @@ for msg in messages[]:
 ### Tool result pairing (render-time, not store-time)
 
 ```typescript
-// ChatView.tsx — built fresh each render from messages[]
-const toolResults = useMemo(() => {
-  const map = new Map<string, Record<string, unknown>>();
-  for (const m of messages) {
-    if (msg.role === "toolResult" && typeof msg.toolCallId === "string") {
-      map.set(msg.toolCallId, msg);
-    }
+// ChatView.tsx — built from messages[] via buildToolResultMap()
+const toolResults = new Map<string, Record<string, unknown>>();
+for (const m of messages) {
+  if (!m || typeof m !== "object") continue;
+  const msg = m as Record<string, unknown>;
+  if (msg.role === "toolResult" && typeof msg.toolCallId === "string") {
+    toolResults.set(msg.toolCallId, msg);
   }
-  return map;
-}, [messages]);
+}
 ```
 
 ### Streaming (no normalizePartialMessage)
@@ -138,7 +93,7 @@ Streaming messages are stored as raw SDK `AssistantMessage` objects. `ChatView.r
 
 ### Tool grouping
 
-Tools accumulate across assistant messages in one turn via `toolEntries[]` inside `renderAssistantParts`. They flush into a single `ToolCallBatchCard` when prose appears or at end of turn. Trailing thinking blocks before a tool call are extracted and bundled into the tool batch — same logic as before, now operating on SDK `content[]` directly.
+Tools accumulate across assistant messages in one turn via `toolEntries[]` inside `renderAssistantParts`. They flush into `ToolCallBatchCard` (or `ToolGroupCard` when Trail grouping is enabled) when prose appears or at end of turn. Trailing thinking blocks before a tool call are extracted and bundled into the tool batch — operating on SDK `content[]` directly.
 
 ### Debugging SDK field not appearing in UI
 
@@ -201,8 +156,9 @@ Does ChatView read it?  (find the msg.role switch case)
 | File | Role |
 | ------ | ------ |
 | `packages/client/src/stores/layout-store.ts` | `ArtifactItem` type + `pushArtifact()` action |
-| `packages/client/src/components/ChatView.tsx` | Scans parts for artifacts on every render |
-| `packages/client/src/components/ArtifactsPanel.tsx` | Renders artifacts by type |
+| `packages/client/src/components/ChatView.tsx` | Scans `messages` for artifacts in a `useEffect([messages, pushArtifact, sessionId])` |
+| `packages/client/src/components/ArtifactsPanel.tsx` | Lists session and saved artifacts |
+| `packages/client/src/components/ArtifactViewer.tsx` | Renders artifact previews by type (sandboxed iframes, markdown, Prism) |
 
 ### Non-goal
 
@@ -231,27 +187,31 @@ tool-call part  ──>  toolRegistry.get(toolName)  ──>  found? → CustomR
 ```typescript
 import { toolRegistry } from "../lib/tool-registry";
 
-// Register a custom renderer for any tool
-toolRegistry.register("javascript_repl", ({ part, messageId }) => (
-  <ReplSandbox
-    code={(part.args?.code as string) ?? ""}
-    title={(part.args?.title as string) ?? ""}
-    isRunning={part.state === "running"}
-  />
-));
+// Register a custom renderer for any tool (optional 3rd arg: { placement, match })
+toolRegistry.register(
+  "javascript_repl",
+  ({ part, messageId }) => (
+    <ReplSandbox
+      code={(part.args?.code as string) ?? ""}
+      title={(part.args?.title as string) ?? ""}
+      isRunning={part.state === "running"}
+    />
+  ),
+  { placement: "break" }, // "break" | "inline" | "pin"
+);
 ```
 
 ### Behavior
 
-- **If a tool is registered**: `ChatView` renders it as a standalone message bubble (flushes any pending `ToolCallBatchCard` first).
-- **If a tool is NOT registered**: Falls through to `ToolCallBatchCard` (default tool card). **No behavior changes** — all existing tools work exactly as before.
-- **Registration can happen anywhere**: At the top of `ChatView.tsx`, in a separate module, or loaded dynamically from an extension bundle.
+- **If a tool is registered**: `ChatView` calls `toolRegistry.get(toolName, part)` (respects optional `match` ownership predicate) and renders it according to `placement`: `"break"` (default, splits Trail into a standalone block), `"inline"` (inside the Trail spine), or `"pin"` (compact Trail milestone + pinned interactive card below).
+- **If a tool is NOT registered**: Falls through to `ToolCallBatchCard` / `ToolGroupCard` (default tool card). **No behavior changes** — all existing tools work exactly as before.
+- **Registration can happen anywhere**: Currently `javascript_repl` and `submit_plan` are registered at module load in `ChatView.tsx`; new renderers can live in a separate module or load dynamically from an extension bundle.
 
 ### When adding a new custom renderer
 
-1. Create a React component that accepts `ToolRendererProps` (`{ part: ToolCallPart, messageId: string }`).
-2. Register it with `toolRegistry.register("tool_name", MyComponent)`.
-3. Done. **Do NOT modify `ChatView.tsx`.**
+1. Create a React component that accepts `ToolRendererProps` (`{ part: ToolCallPart, messageId: string, inTrail?: boolean }`).
+2. Register it with `toolRegistry.register("tool_name", MyComponent, { placement, match })`.
+3. Import/register it during app boot (no `switch`/`if-else` changes needed in `ChatView.tsx`).
 
 ### Extension auto-loading (future)
 
@@ -260,16 +220,6 @@ This registry enables a future pipeline where server extensions ship a `clientSc
 ```
 Extension installed  →  Server serves client bundle  →  App loads bundle  →  toolRegistry.register() fires  →  ChatView renders custom UI
 ```
-
-## 🔍 context-mode First Code Lookup (CRITICAL)
-
-- **Use context-mode tools for all code exploration, file analysis, and multi-command research.** Refer to the tool hierarchy below.
-- **`ctx_search` (knowledge base)**: First stop for any codebase query. Searches previously indexed content, auto-captured session events (decisions, errors, blockers, plans), and documentation. Use 2-4 specific technical terms per query.
-- **`ctx_execute_file` (file analysis)**: Run code over a file when you need to derive an answer (count lines, match patterns, parse JSON, analyze structure). Returns only `console.log()` output — raw file bytes stay out of conversation memory.
-- **`ctx_batch_execute` (multi-command research)**: Batch related commands (multi-file grep, git log + diff, directory scans) in one call. Auto-indexes output for follow-up queries.
-- **`ctx_index` (store knowledge)**: Index module summaries, API docs, design decisions, and any content you'll query later. Use `ctx_index(path: ..., source: "...")` for local files, `ctx_index(content: ..., source: "...")` for inline content.
-- **`ctx_fetch_and_index` (web docs)**: Fetch pi.dev SDK docs or other web references and index them directly — no read needed.
-- **Only fall through to bash/grep/find/read** when context-mode cannot answer (rare — typically very specific single-line content where `read` is simpler).
 
 ## 📎 Qdrant — Manual Only
 
@@ -306,9 +256,9 @@ Just ask: *"update the tests for this change"* or *"add tests for this new funct
 
 ```bash
 # After changing a function:
-npm test          # 233ms — instant feedback
-# All green → good to commit
-# Red → fix before committing
+npm test          # ~2s total (client ~0.5s, server ~1.5s)
+# All green → tests verified (do not auto-commit)
+# Red → fix before asking/committing
 ```
 
 ---
@@ -323,8 +273,10 @@ components/
   settings/
     shared.tsx               ← shared sub-components
     AppearanceTab.tsx
+    ChatTab.tsx
     ProvidersTab.tsx
     AgentTab.tsx
+    ModelEditor.tsx
     GeneralTab.tsx
 ```
 
@@ -335,7 +287,7 @@ New tabs just drop in as new files — no need to modify the shell beyond adding
 UI preferences (theme, toggles) persist on the server:
 
 - **`packages/server/src/ui-settings-store.ts`** — typed schema (`UiSettings`), atomic writes (`writeFile` + `rename`), cached reads, patch with normalization
-- **`GET/PUT /config/ui-settings`** — Fastify routes for read/patch
+- **`GET/PUT /api/v1/config/ui-settings`** — Fastify routes for read/patch
 - **`api-client.ts`** — `getUiSettings()` / `updateUiSettings()`
 - Settings saved to `<piConfigDir>/ui-settings.json` (defaults to `~/.pi/agent/ui-settings.json`, or `~/.pi/agent-dev/ui-settings.json` in `PIKOT_MODE=dev`); falls back to localStorage when server is unreachable
 - Adding a new persisted preference: add property to `UiSettings` type + default in `DEFAULTS` + handler in `normalize()` — no route changes needed
@@ -349,11 +301,13 @@ UI preferences (theme, toggles) persist on the server:
 
 ## 🔌 Extension Integration Pattern (SDK + SSE)
 
-When integrating a new pi extension into pi-kot, extensions that use `ctx.ui.*` (select, confirm, input, editor) or check `ctx.hasUI` will fail because pi-kot runs the SDK without a TUI. The fix is always:
+Standard `ctx.ui.select()`, `ctx.ui.confirm()`, `ctx.ui.input()`, and `ctx.ui.custom()` are already bridged to the browser over SSE in `packages/server/src/extension-ui-bridge.ts` (and `extension-custom-host.ts` for `ctx.ui.custom()`). Only `ctx.ui.editor()` is still unimplemented/stubbed.
 
-### Step 1: Identify the TUI boundary
+When an extension needs a **custom web-native tool UX** (like structured multi-question forms or plan review) or calls `ctx.ui.editor()`, replace the tool via `customTools`:
 
-Read the extension's `registerTool({ execute: ... })` and `pi.on(...)` handlers. If it calls `ctx.ui.select()`, `ctx.ui.confirm()`, `ctx.ui.editor()`, or checks `ctx.hasUI`, those paths don't work in pi-kot.
+### Step 1: Identify the boundary
+
+Read the extension's `registerTool({ execute: ... })` and `pi.on(...)` handlers. Check whether it relies on `ctx.ui.editor()` or needs custom browser UI beyond `select`/`confirm`/`input`/`custom`.
 
 ### Step 2: Replace the tool definition
 
@@ -381,7 +335,7 @@ export function createPlanModeQuestionTool(sessionId: string): ToolDefinition {
 `registerPending()` in `packages/server/src/ask-user-question/registry.ts` handles everything:
 
 - **In-memory registry**: stores pending questions per session
-- **SSE events**: fires `ask_user_question` events → bridged to web UI via `initOrchestrationAskUserQuestionBridge()` in `orchestration/init.ts`
+- **SSE events**: fires `ask_user_question` events → fanned out to web UI SSE clients in `packages/server/src/index.ts` (and forwarded from worker → supervisor via `initOrchestrationAskUserQuestionBridge()` in `orchestration/init.ts`)
 - **REST endpoint**: `POST /api/v1/sessions/:id/ask-user-question/answer` (`requestId` in JSON body) — the web UI calls this to submit answers
 - **Promise resolution**: the tool's `execute()` awaits the result, blocking the LLM until the user answers
 - **Abort support**: pass `signal` from the tool's execute to handle agent abort cleanly
@@ -390,14 +344,14 @@ No frontend changes are needed — the existing `AskUserQuestionPanel` component
 
 ### Step 4: Wire into all 4 session-creation sites
 
-`packages/server/src/session-store.ts` has 4 places where `customTools` are built:
+`packages/server/src/session-store.ts` has 4 functions where `customTools` are built:
 
-1. **New session** (`createSession`, ~line 231) — first-time session creation
-2. **Rebuild session** (~line 565) — after tool config changes
-3. **Resume session** (~line 743) — re-opening an existing session
-4. **Fork session** (~line 852) — forking from an existing session
+1. **New session** — `createSession()`
+2. **Rebuild session** — `rebuildSessionTools()`
+3. **Resume session** — `resumeSessionByIdInternal()`
+4. **Fork session** — `forkSession()`
 
-Add the new tool function to ALL 4 arrays. If a session was created before your change, it won't include the new tool until the session is rebuilt (restart server + new session).
+Add the new tool function to ALL 4 `customTools` arrays. If a session was created before your change, it won't include the new tool until the session is rebuilt (or a new session is started after restarting the server).
 
 ### Step 5: Add to recommended extensions
 

@@ -70,15 +70,16 @@ export function SessionTreePanel({ sessionId, projectId, open, onClose }: Props)
   };
 
   useEffect(() => {
+    if (!open) return;
     void refresh();
-  }, [sessionId]);
+  }, [open, sessionId]);
 
-  // Auto-refresh every 5 seconds while streaming
+  // Auto-refresh every 5 seconds while open and streaming
   useEffect(() => {
-    if (!isStreaming) return;
+    if (!open || !isStreaming) return;
     const id = setInterval(() => void refresh(), 5000);
     return () => clearInterval(id);
-  }, [isStreaming, sessionId]);
+  }, [open, isStreaming, sessionId]);
 
   const nodes = useMemo(() => {
     if (tree === undefined) return [];
@@ -142,6 +143,7 @@ export function SessionTreePanel({ sessionId, projectId, open, onClose }: Props)
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Fork failed");
+    } finally {
       setBusy(false);
     }
   };

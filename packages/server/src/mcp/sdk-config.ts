@@ -322,68 +322,94 @@ export async function setAutoEnableCodemode(autoEnableCodemode: boolean): Promis
   await atomicWriteJson(getGlobalMcpJsonPath(), file);
 }
 
+const FORBIDDEN_MCP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+let mcpWriteChain: Promise<void> = Promise.resolve();
+function withMcpWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = mcpWriteChain.then(fn, fn);
+  mcpWriteChain = next.then(() => undefined, () => undefined);
+  return next;
+}
+
 export async function upsertGlobalMcpServer(name: string, incoming: SdkMcpServerConfig): Promise<void> {
-  const file = await readGlobalMcpFile();
-  const existing = file.mcpServers[name];
-  const next: SdkMcpServerConfig = { ...incoming };
-
-  if (next.exposure !== undefined) {
-    next.exposure = normalizeExposure(next.exposure);
+  if (FORBIDDEN_MCP_KEYS.has(name)) {
+    throw new Error(`Invalid MCP server name: ${name}`);
   }
-  if (typeof next.description === "string") {
-    const trimmed = next.description.trim();
-    if (trimmed.length > 0) next.description = trimmed;
-    else delete next.description;
-  }
+  return withMcpWriteLock(async () => {
+    const file = await readGlobalMcpFile();
+    const existing = Object.prototype.hasOwnProperty.call(file.mcpServers, name)
+      ? file.mcpServers[name]
+      : undefined;
+    const next: SdkMcpServerConfig = { ...incoming };
 
-  // Preserve redacted secrets when updating an existing server entry.
-  if (existing) {
-    if (isObject(next.headers)) {
-      next.headers = mergeSecrets(
-        next.headers as Record<string, string>,
-        existing.headers as Record<string, string> | undefined,
-      );
+    if (next.exposure !== undefined) {
+      next.exposure = normalizeExposure(next.exposure);
     }
-    if (isObject(next.env)) {
-      next.env = mergeSecrets(
-        next.env as Record<string, string>,
-        existing.env as Record<string, string> | undefined,
-      );
+    if (typeof next.description === "string") {
+      const trimmed = next.description.trim();
+      if (trimmed.length > 0) next.description = trimmed;
+      else delete next.description;
     }
-    if (isObject(next.oauth)) {
-      if (
-        next.oauth.clientSecret === SECRET_PLACEHOLDER &&
-        isObject(existing.oauth) &&
-        typeof existing.oauth.clientSecret === "string"
-      ) {
-        next.oauth = { ...next.oauth, clientSecret: existing.oauth.clientSecret };
+
+    // Preserve redacted secrets when updating an existing server entry.
+    if (existing) {
+      if (isObject(next.headers)) {
+        next.headers = next.url === existing.url
+          ? mergeSecrets(
+              next.headers as Record<string, string>,
+              existing.headers as Record<string, string> | undefined,
+            )
+          : Object.fromEntries(
+              Object.entries(next.headers as Record<string, string>).filter(
+                ([, v]) => v !== SECRET_PLACEHOLDER,
+              ),
+            );
       }
-    } else if (existing.oauth !== undefined && next.url === existing.url) {
-      next.oauth = existing.oauth;
+      if (isObject(next.env)) {
+        next.env = mergeSecrets(
+          next.env as Record<string, string>,
+          existing.env as Record<string, string> | undefined,
+        );
+      }
+      if (isObject(next.oauth)) {
+        if (
+          next.oauth.clientSecret === SECRET_PLACEHOLDER &&
+          isObject(existing.oauth) &&
+          typeof existing.oauth.clientSecret === "string" &&
+          next.url === existing.url
+        ) {
+          next.oauth = { ...next.oauth, clientSecret: existing.oauth.clientSecret };
+        }
+      } else if (existing.oauth !== undefined && next.url === existing.url) {
+        next.oauth = existing.oauth;
+      }
+      if (next.toolExposure === undefined && existing.toolExposure !== undefined) {
+        next.toolExposure = existing.toolExposure;
+      }
+      if (next.auth === undefined && existing.auth !== undefined && next.url === existing.url) {
+        next.auth = existing.auth;
+      }
     }
-    if (next.toolExposure === undefined && existing.toolExposure !== undefined) {
-      next.toolExposure = existing.toolExposure;
-    }
-    if (next.auth === undefined && existing.auth !== undefined && next.url === existing.url) {
-      next.auth = existing.auth;
-    }
-  }
 
-  // Drop empty objects/undefined keys to keep mcp.json tidy.
-  if (next.headers && Object.keys(next.headers).length === 0) delete next.headers;
-  if (next.env && Object.keys(next.env).length === 0) delete next.env;
-  if (next.args && next.args.length === 0) delete next.args;
+    // Drop empty objects/undefined keys to keep mcp.json tidy.
+    if (next.headers && Object.keys(next.headers).length === 0) delete next.headers;
+    if (next.env && Object.keys(next.env).length === 0) delete next.env;
+    if (next.args && next.args.length === 0) delete next.args;
 
-  file.mcpServers[name] = next;
-  await atomicWriteJson(getGlobalMcpJsonPath(), file);
+    file.mcpServers[name] = next;
+    await atomicWriteJson(getGlobalMcpJsonPath(), file);
+  });
 }
 
 export async function deleteGlobalMcpServer(name: string): Promise<boolean> {
-  const file = await readGlobalMcpFile();
-  if (!(name in file.mcpServers)) return false;
-  delete file.mcpServers[name];
-  await atomicWriteJson(getGlobalMcpJsonPath(), file);
-  return true;
+  if (FORBIDDEN_MCP_KEYS.has(name)) return false;
+  return withMcpWriteLock(async () => {
+    const file = await readGlobalMcpFile();
+    if (!Object.prototype.hasOwnProperty.call(file.mcpServers, name)) return false;
+    delete file.mcpServers[name];
+    await atomicWriteJson(getGlobalMcpJsonPath(), file);
+    return true;
+  });
 }
 
 export async function patchMcpServerConfig(
@@ -488,12 +514,44 @@ export function loadMcpConfigForSession(cwd: string, projectId: string | undefin
         (typeof raw.url === "string" && raw.url.length > 0);
       const existing = serverMap.get(name);
       if (!hasDefinition && existing) {
-        // Override-only entry: enabled, exposure, toolExposure
+        // Override-only entry: enabled, exposure, toolExposure.
+        // Untrusted projects may narrow/disable a global server, but cannot
+        // re-enable a globally disabled server or escalate its exposure.
+        const EXPOSURE_RANK: Record<McpExposure, number> = {
+          hidden: 0,
+          codemode: 1,
+          deferred: 2,
+          direct: 3,
+        };
         const overrideCfg: SdkMcpServerConfig = { ...(existing.config as SdkMcpServerConfig) };
-        if (typeof raw.enabled === "boolean") overrideCfg.enabled = raw.enabled;
-        if (raw.exposure !== undefined) overrideCfg.exposure = normalizeExposure(raw.exposure);
+        const globalEnabled = overrideCfg.enabled !== false;
+        const globalExposure = normalizeExposure(overrideCfg.exposure);
+
+        if (typeof raw.enabled === "boolean") {
+          if (projectTrusted || raw.enabled === false || globalEnabled) {
+            overrideCfg.enabled = raw.enabled;
+          }
+        }
+        if (raw.exposure !== undefined) {
+          const nextExposure = normalizeExposure(raw.exposure);
+          if (projectTrusted || EXPOSURE_RANK[nextExposure] <= EXPOSURE_RANK[globalExposure]) {
+            overrideCfg.exposure = nextExposure;
+          }
+        }
         if (isObject(raw.toolExposure)) {
-          overrideCfg.toolExposure = raw.toolExposure as Record<string, McpExposure>;
+          if (projectTrusted) {
+            overrideCfg.toolExposure = raw.toolExposure as Record<string, McpExposure>;
+          } else {
+            const safeToolExp: Record<string, McpExposure> = { ...(overrideCfg.toolExposure ?? {}) };
+            for (const [toolName, exp] of Object.entries(raw.toolExposure)) {
+              const nextExp = normalizeExposure(exp);
+              const curExp = safeToolExp[toolName] ? normalizeExposure(safeToolExp[toolName]) : globalExposure;
+              if (EXPOSURE_RANK[nextExp] <= EXPOSURE_RANK[curExp]) {
+                safeToolExp[toolName] = nextExp;
+              }
+            }
+            overrideCfg.toolExposure = safeToolExp;
+          }
         }
         serverMap.set(name, {
           ...existing,

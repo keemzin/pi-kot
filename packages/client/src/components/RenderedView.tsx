@@ -13,6 +13,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { normalizeDisplayMath, normalizeInlineLatexMath } from "../lib/markdown.js";
@@ -463,7 +464,17 @@ export function RenderedView({ content, fileName }: Props) {
       >
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkMath]}
-          rehypePlugins={[rehypeRaw, [rehypeKatex, { throwOnError: false, strict: false }]]}
+          rehypePlugins={[
+            rehypeRaw,
+            [
+              rehypeSanitize,
+              {
+                ...defaultSchema,
+                strip: [...(defaultSchema.strip || []), "iframe", "script", "object", "form", "style"],
+              },
+            ],
+            [rehypeKatex, { throwOnError: false, strict: false }],
+          ]}
           components={MARKDOWN_COMPONENTS}
         >
           {normalizedContent}

@@ -53,6 +53,9 @@ function clampRows(value: number | undefined): number {
   return Math.max(8, Math.min(120, Math.floor(value)));
 }
 
+const CSI_STICKY = /\x1b\[[0-?]*[ -/]*[@-~]/y;
+const OSC_STICKY = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/y;
+
 /** Cap a single ANSI line without slicing inside an escape sequence. */
 export function capAnsiLine(line: string, maxChars = MAX_LINE_CHARS): string {
   if (line.length <= maxChars) return line;
@@ -60,10 +63,13 @@ export function capAnsiLine(line: string, maxChars = MAX_LINE_CHARS): string {
   let out = "";
   while (i < line.length && out.length < maxChars) {
     if (line.charCodeAt(i) === 0x1b) {
-      const rest = line.slice(i);
-      const csi = /^\x1b\[[0-?]*[ -/]*[@-~]/.exec(rest);
-      const osc = /^\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/.exec(rest);
-      const seq = csi?.[0] ?? osc?.[0];
+      CSI_STICKY.lastIndex = i;
+      const csi = CSI_STICKY.exec(line);
+      let seq = csi?.[0];
+      if (!seq) {
+        OSC_STICKY.lastIndex = i;
+        seq = OSC_STICKY.exec(line)?.[0];
+      }
       if (seq) {
         if (out.length + seq.length > maxChars) break;
         out += seq;

@@ -331,14 +331,16 @@ const components: Components = {
   summary: MarkdownSummary,
 };
 
+const SAFE_STYLE_RE = /^(?:(?!position\s*:|z-index\s*:|url\s*\(|expression\s*\(|@import)[^;]+;?\s*)+$/i;
+
 const sanitizeSchema = {
   ...defaultSchema,
   attributes: {
     ...defaultSchema.attributes,
-    div: [...(defaultSchema.attributes?.div ?? []), ["style", /.*/] as [string, ...unknown[]]],
-    span: [...(defaultSchema.attributes?.span ?? []), ["style", /.*/] as [string, ...unknown[]]],
-    strong: [...(defaultSchema.attributes?.strong ?? []), ["style", /.*/] as [string, ...unknown[]]],
-    p: [...(defaultSchema.attributes?.p ?? []), ["style", /.*/] as [string, ...unknown[]]],
+    div: [...(defaultSchema.attributes?.div ?? []), ["style", SAFE_STYLE_RE] as [string, ...unknown[]]],
+    span: [...(defaultSchema.attributes?.span ?? []), ["style", SAFE_STYLE_RE] as [string, ...unknown[]]],
+    strong: [...(defaultSchema.attributes?.strong ?? []), ["style", SAFE_STYLE_RE] as [string, ...unknown[]]],
+    p: [...(defaultSchema.attributes?.p ?? []), ["style", SAFE_STYLE_RE] as [string, ...unknown[]]],
   },
   strip: [...(defaultSchema.strip || []), "iframe", "script", "object", "form", "style"],
 } as any;

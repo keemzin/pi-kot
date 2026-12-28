@@ -1197,22 +1197,24 @@ function attachWebSocket(
       // JSON control messages (open, exit, error)
       try {
         const msg = JSON.parse(e.data);
-        if (msg.type === "open") {
-          term.writeln(`\r\n\x1b[32mTerminal opened at ${msg.cwd}\x1b[0m`);
-          return;
-        }
-        if (msg.type === "exit") {
-          term.writeln(`\r\n\x1b[31mProcess exited with code ${msg.code}\x1b[0m`);
-          return;
-        }
-        if (msg.type === "error") {
-          term.writeln(`\r\n\x1b[31mError: ${msg.message}\x1b[0m`);
-          return;
+        if (msg && typeof msg === "object") {
+          if (msg.type === "open") {
+            term.writeln(`\r\n\x1b[32mTerminal opened at ${msg.cwd}\x1b[0m`);
+            return;
+          }
+          if (msg.type === "exit") {
+            term.writeln(`\r\n\x1b[31mProcess exited with code ${msg.code}\x1b[0m`);
+            return;
+          }
+          if (msg.type === "error") {
+            term.writeln(`\r\n\x1b[31mError: ${msg.message}\x1b[0m`);
+            return;
+          }
         }
       } catch {
-        // not JSON — write as text
-        term.write(e.data);
+        // not JSON — fall through and write raw output
       }
+      term.write(e.data);
     } else if (e.data instanceof ArrayBuffer) {
       term.write(new Uint8Array(e.data));
     }

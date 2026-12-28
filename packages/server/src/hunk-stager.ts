@@ -161,11 +161,23 @@ export async function applyHunks(
  */
 function runGitWithStdin(cwd: string, args: string[], stdin: string): Promise<void> {
   return new Promise((resolveFn, rejectFn) => {
-    const child = spawn("git", args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(
+      "git",
+      ["-c", "core.fsmonitor=false", "-c", "core.askPass=", ...args],
+      {
+        cwd,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
     let stderr = "";
+    child.stdout.resume();
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
       stderr += chunk;
+    });
+    child.stdin.on("error", () => {
+      // git may exit early on invalid patch; close handler reports stderr/exit code.
     });
     child.on("error", (err) => {
       rejectFn(new HunkStagingError("git_spawn_failed", err.message));

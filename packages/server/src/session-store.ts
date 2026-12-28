@@ -789,6 +789,13 @@ export async function rebuildSessionTools(
   // Unsubscribe old subscription, abort any in-flight turn, close active custom UI surfaces
   cancelCustomSurfacesForSession(live.sessionId);
   try {
+    live.currentExecAbort?.();
+  } catch {
+    // ignore
+  }
+  live.currentExecAbort = undefined;
+
+  try {
     live.unsubscribe();
   } catch { /* ignore */ }
   try {
@@ -874,6 +881,13 @@ export async function disposeSession(sessionId: string): Promise<boolean> {
   } catch {
     // best-effort
   }
+
+  try {
+    live.currentExecAbort?.();
+  } catch {
+    // ignore
+  }
+  live.currentExecAbort = undefined;
 
   try {
     live.unsubscribe();
@@ -974,10 +988,13 @@ async function resumeSessionByIdInternal(
 
   const dir = join(config.sessionDir, loc.projectId);
   const files = await readdir(dir);
-  const match = files.find((f) => f.endsWith(".jsonl") && f.includes(sessionId));
+  const match = files.find(
+    (f) => f.endsWith(`_${sessionId}.jsonl`) || f === `${sessionId}.jsonl`,
+  ) ?? files.find((f) => f.endsWith(".jsonl") && f.includes(sessionId));
   if (match === undefined) {
     throw new Error(`session_not_found: ${sessionId}`);
   }
+  registerArtifactCwd(loc.workspacePath);
 
   const sessionPath = join(dir, match);
   const sessionManager = SessionManager.open(sessionPath, dir);
@@ -1128,6 +1145,7 @@ export async function forkSession(
     resourceLoader,
     ...(excludeTools.length > 0 ? { excludeTools } : {}),
   });
+  registerArtifactCwd(sourceLive.workspacePath);
 
   // Wire real command context actions (navigateTree, etc.) and uiContext so
   // extension commands like /rewind can navigate the conversation.

@@ -111,11 +111,17 @@ export function createTunnelService(deps: TunnelServiceDeps): TunnelService {
 
       validateTunnelStartRequest(request, provider.capabilities);
 
-      let publicUrl = getController() ? provider.resolvePublicUrl(getController()!) : null;
+      const existingCtrl = getController();
+      const existingProvider = existingCtrl
+        ? registry.get(existingCtrl.provider)
+        : undefined;
+      let publicUrl = existingCtrl
+        ? (existingProvider?.resolvePublicUrl(existingCtrl) ?? existingCtrl.getPublicUrl?.() ?? null)
+        : null;
       const activeMode = resolveActiveMode();
       const activeProvider = resolveActiveProvider();
 
-      if (publicUrl && (activeMode !== request.mode || activeProvider !== request.provider)) {
+      if (existingCtrl && (activeMode !== request.mode || activeProvider !== request.provider || !publicUrl)) {
         stop();
         publicUrl = null;
       }

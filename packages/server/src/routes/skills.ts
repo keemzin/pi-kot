@@ -225,12 +225,10 @@ export const skillRoutes: FastifyPluginAsync = async (fastify) => {
    * Uses the SDK's stripFrontmatter to preserve the body.
    */
   function buildSkillMarkdown(description: string, instructions: string): string {
-    // Build frontmatter YAML manually to avoid yaml dependency
-    const fmLines: string[] = [];
-    fmLines.push(`description: "${description.replace(/"/g, '\\"')}"`);
-    const fm = fmLines.join("\n");
+    // JSON.stringify safely escapes quotes, backslashes, newlines, and control chars in YAML double-quoted scalars.
+    const fm = `description: ${JSON.stringify(description.replace(/\r\n/g, "\n"))}`;
     const body = instructions.trimStart();
-    return `---\n${fm}\n---${body ? `\n\n${body}` : '\n'}`;
+    return `---\n${fm}\n---${body ? `\n\n${body}` : "\n"}`;
   }
 
   // ── GET /config/skills/:name — get skill detail ───────────────────

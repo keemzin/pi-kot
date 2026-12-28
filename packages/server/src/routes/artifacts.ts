@@ -1,7 +1,8 @@
 import type { FastifyPluginAsync } from "fastify";
-import { existsSync, statSync, readdirSync, createReadStream } from "node:fs";
+import { existsSync, statSync, realpathSync, readdirSync, createReadStream } from "node:fs";
 import { join, extname, resolve, relative, sep } from "node:path";
 import { config } from "../config.js";
+import { authEnabled } from "./auth.js";
 
 // Track all CWDs where the agent has worked, so we can find artifacts anywhere
 const knownCwds = new Set<string>([config.workspacePath]);
@@ -68,6 +69,36 @@ export interface ArtifactFileInfo {
   source: string;
 }
 
+function isInsideRealDir(baseDir: string, candidatePath: string): string | undefined {
+  try {
+    const realBase = realpathSync(baseDir);
+    const realTarget = realpathSync(candidatePath);
+    const prefix = realBase.endsWith(sep) ? realBase : realBase + sep;
+    if (realTarget === realBase || realTarget.startsWith(prefix)) {
+      return realTarget;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isAllowedQueryCwd(rawCwd: string): boolean {
+  if (!authEnabled()) return true;
+  const resolved = resolve(rawCwd);
+  const ws = resolve(config.workspacePath);
+  const wsPrefix = ws.endsWith(sep) ? ws : ws + sep;
+  if (resolved === ws || resolved.startsWith(wsPrefix)) return true;
+  for (const known of knownCwds) {
+    const k = resolve(known);
+    const kp = k.endsWith(sep) ? k : k + sep;
+    if (resolved === k || resolved.startsWith(kp)) return true;
+  }
+  return false;
+}
+
+const SANDBOXED_EXTS = new Set([".html", ".htm", ".svg", ".js", ".mjs"]);
+
 export function walkArtifactDir(baseDir: string, currentDir: string = baseDir, maxDepth = 10): ArtifactFileInfo[] {
   if (maxDepth <= 0) return [];
   const results: ArtifactFileInfo[] = [];
@@ -76,8 +107,10 @@ export function walkArtifactDir(baseDir: string, currentDir: string = baseDir, m
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       const fullPath = join(currentDir, entry.name);
+      if (entry.isSymbolicLink()) continue;
       if (entry.isFile()) {
         try {
+          if (!isInsideRealDir(baseDir, fullPath)) continue;
           const stat = statSync(fullPath);
           const relPath = relative(baseDir, fullPath).replace(/\\/g, "/");
           results.push({
@@ -163,6 +196,9 @@ export const artifactRoutes: FastifyPluginAsync = async (fastify) => {
       // If cwd is provided, only search that directory
       const dirs: string[] = [];
       if (req.query.cwd) {
+        if (!isAllowedQueryCwd(req.query.cwd)) {
+          return reply.code(403).send({ error: "Forbidden cwd" });
+        }
         const candidates = [
           join(req.query.cwd, ".pi", "artifacts"),
           join(req.query.cwd, ".pi", "artifact"),
@@ -211,6 +247,9 @@ export const artifactRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(400).send({ error: "Invalid artifact name" });
       }
 
+      if (req.query.cwd && !isAllowedQueryCwd(req.query.cwd)) {
+        return reply.code(403).send({ error: "Forbidden cwd" });
+      }
       const artifactDirs = getArtifactDirs(req.query.cwd);
 
       let resolvedFile = "";
@@ -219,9 +258,11 @@ export const artifactRoutes: FastifyPluginAsync = async (fastify) => {
         const prefix = resolvedDir.endsWith(sep) ? resolvedDir : resolvedDir + sep;
         const candidate = resolve(resolvedDir, name);
         if ((candidate === resolvedDir || candidate.startsWith(prefix) || candidate.startsWith(resolvedDir + "/")) && existsSync(candidate)) {
+          const realCandidate = isInsideRealDir(resolvedDir, candidate);
+          if (!realCandidate) continue;
           try {
-            if (statSync(candidate).isFile()) {
-              resolvedFile = candidate;
+            if (statSync(realCandidate).isFile()) {
+              resolvedFile = realCandidate;
               break;
             }
           } catch {
@@ -238,10 +279,17 @@ export const artifactRoutes: FastifyPluginAsync = async (fastify) => {
       const contentType = MIME_TYPES[ext] || "application/octet-stream";
 
       const stream = createReadStream(resolvedFile);
-      return reply
+      reply
         .header("content-type", contentType)
-        .header("cache-control", "no-store")
-        .send(stream);
+        .header("x-content-type-options", "nosniff")
+        .header("cache-control", "no-store");
+      if (SANDBOXED_EXTS.has(ext)) {
+        reply.header(
+          "content-security-policy",
+          "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none';",
+        );
+      }
+      return reply.send(stream);
     },
   );
 };

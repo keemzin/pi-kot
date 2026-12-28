@@ -268,7 +268,7 @@ export const configRoutes: FastifyPluginAsync = async (fastify) => {
     async (req, reply) => {
       try {
         await writeModelsJson(req.body);
-        return req.body;
+        return await readModelsJsonRedacted();
       } catch (err) {
         fastify.log.error(err);
         return reply.code(500).send({ error: "internal_error" });
@@ -684,6 +684,10 @@ function friendlySourceName(src: string): string {
       }
       const { enabled, scope } = req.body;
       const projectId = (req.query as { projectId?: string }).projectId;
+
+      if (scope === "project" && projectId === undefined) {
+        return reply.code(400).send({ error: "project_id_required" });
+      }
 
       if (scope === "project" && projectId !== undefined) {
         await setProjectToolOverride(projectId, family, req.params.name, enabled ? "enabled" : "disabled");

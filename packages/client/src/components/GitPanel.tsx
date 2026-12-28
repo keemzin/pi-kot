@@ -516,17 +516,20 @@ export function GitPanel({ projectId }: Props) {
   );
 
   const toggleCommitExpanded = useCallback((hash: string) => {
+    let shouldLoad = false;
     setExpandedCommits((prev) => {
       const next = new Set(prev);
       if (next.has(hash)) {
         next.delete(hash);
       } else {
         next.add(hash);
+        shouldLoad = true;
       }
       return next;
     });
-    // Lazy-load files when expanding
-    loadCommitFiles(hash);
+    if (shouldLoad) {
+      loadCommitFiles(hash);
+    }
   }, [loadCommitFiles]);
 
   /* ----------------------------- git init ----------------------------- */
@@ -1330,15 +1333,19 @@ function parseDiffStats(diffText: string): Record<string, { additions: number; d
   const stats: Record<string, { additions: number; deletions: number }> = {};
   if (!diffText) return stats;
   let currentFile: string | undefined;
+  let inHunk = false;
   for (const line of diffText.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      const parts = line.split(" ");
-      const bPath = parts[parts.length - 1]?.replace(/^b\//, "");
+      inHunk = false;
+      const m = /^diff --git a\/(.+) b\/(.+)$/.exec(line);
+      const bPath = m ? m[2] : line.slice("diff --git ".length).replace(/^b\//, "");
       currentFile = bPath;
       if (currentFile && !stats[currentFile]) {
         stats[currentFile] = { additions: 0, deletions: 0 };
       }
-    } else if (currentFile && !line.startsWith("+++") && !line.startsWith("---")) {
+    } else if (line.startsWith("@@ ")) {
+      inHunk = true;
+    } else if (currentFile && inHunk) {
       if (line.startsWith("+")) {
         stats[currentFile].additions++;
       } else if (line.startsWith("-")) {

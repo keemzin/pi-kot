@@ -40,6 +40,13 @@ export async function killWorkerAndArchive(args: {
   workerId: string;
 }): Promise<KillWorkerResult> {
   const wasLive = await disposeSession(args.workerId);
+  let archiveStatus: WorkerArchiveStatus = "not_found";
+  try {
+    const archived = await archiveSession(args.workerId);
+    archiveStatus = archived ? "archived" : "not_found";
+  } catch {
+    archiveStatus = "not_found";
+  }
   await bridgeWorkerDeleted(args.workerId, { wasLive, reason: "killed" }).catch(
     () => undefined,
   );
@@ -51,7 +58,7 @@ export async function killWorkerAndArchive(args: {
   });
   return {
     wasLive,
-    archiveStatus: "archived",
+    archiveStatus,
   };
 }
 

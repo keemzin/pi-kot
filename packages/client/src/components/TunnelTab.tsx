@@ -136,6 +136,7 @@ export function TunnelTab() {
       setDoctor(d);
       setStatus(s);
       setRunning(s.active);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load tunnel info");
     }

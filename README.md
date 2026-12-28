@@ -32,9 +32,9 @@ This project was built out of **love and curiosity**.
 | **💻 Codemode** | Native JavaScript tool orchestration (`createCodemodeExtension`) with compact `api()` lookups, nested call rows, and sandboxed loops/batch reads |
 | **🔧 MCP Support** | SDK-native `mcp.json` (`createMcpExtension` + `createToolSearchExtension`) with per-server **Exposure** modes (`Codemode`, `Deferred`, `Direct`, `Hidden`), description, timeout, and `/mcp` shortcut |
 | **⌨️ Interactive Extension UI** | Hosts `ctx.ui.custom()` TUI extension screens right above the composer with ANSI colors, desktop keyboard capture, mobile thumb key bar, and safe `Esc` close |
-| **💾 Persistent UI Prefs** | Theme, language, extension UI mode, sticky header, token usage toggle, image compression, trail view — saved **server-side** in `~/.pi/agent/ui-settings.json`. Survives browser cache clears and device switches |
+| **💾 Persistent UI Prefs** | Theme, language, extension UI mode, sticky header, token usage toggle, image compression, trail view — saved **server-side** in `~/.pi/agent/ui-settings.json` (`~/.pi/agent-dev/ui-settings.json` in `PIKOT_MODE=dev`). Survives browser cache clears and device switches |
 | **🧩 Orchestration** | Multi-agent workflows — supervise sub-agents, delegate tasks, inspect results |
-| **🔐 Auth** | Password-based login, API key support, JWT sessions |
+| **🔐 Auth** | Password-based login, API key support, signed session tokens |
 | **📱 Mobile-friendly** | PWA-ready, adaptive layout, touch gestures, mobile actions sheet, virtual keyboard support |
 | **🔄 Session persistence** | Sessions survive restarts via JSONL on disk; full chat history stays visible across compaction with inline markers; 15s SSE heartbeats keep backgrounded tabs connected |
 | **🎨 Unified Theme System** | Consistent light/dark theme tokens across panels, modals, inputs, and terminal chrome |
@@ -54,8 +54,6 @@ This project was built out of **love and curiosity**.
 npx pi-kot --password pikot
 ```
 
-help
-
 ```bash
 npx pi-kot --help
 ```
@@ -73,15 +71,11 @@ Available options:
 | `--help, -h` | Show help | — |
 | `--version, -v` | Show version | — |
 
-All flags can also be set with environment variables: `PORT`, `HOST`, `UI_PASSWORD`, `API_KEY`, `WORKSPACE_PATH`, `LOG_LEVEL`, `MINIMAL_UI`.
+All flags can also be set with environment variables: `PORT`, `HOST`, `UI_PASSWORD`, `API_KEY`, `WORKSPACE_PATH`, `LOG_LEVEL` (full reference in [Configuration](#configuration)).
 
-### Example: install, run, and expose it
+### Example: run locally with inline options
 
 ```bash
-# Install dependencies
-npm install
-
-# Run directly with all settings inline
 npx pi-kot --port 3333 --host 127.0.0.1 --password secret --workspace ~/Code
 ```
 
@@ -116,6 +110,7 @@ docker run -d \
   -p 5173:5173 \
   -p 3001:3001 \
   -p 8001:8000 \
+  -p 8081:8080 \
   -p 5000:5000 \
   -v $(pwd)/workspace:/workspace \
   -v ~/.pi-kot-docker:/home/pi/.pi-kot \
@@ -124,7 +119,7 @@ docker run -d \
   -e ENABLE_SUDO=all \
   -e PUID=$(id -u) \
   -e PGID=$(id -g) \
-  johnsdoes/pi-kot:1.1.0
+  johnsdoes/pi-kot:1.2.3
 
 # Open http://localhost:3399 (password: vbn)
 ```
@@ -151,11 +146,9 @@ docker compose up -d --build
 # Open http://localhost:3333 (or HOST_PORT configured in .env)
 ```
 
-Dev servers run by the agent inside the container (Vite `:5173`, Next.js `:3001`, FastAPI `:8000` → host `:8001`, Flask `:5000`) are automatically forwarded to host ports for instant preview. The agent is container-aware and automatically knows which ports to use.
+Dev servers run by the agent inside the container (Vite `:5173`, Next.js `:3001`, FastAPI `:8000` → host `:8001`, Web `:8080` → host `:8081`, Flask `:5000`) are automatically forwarded to host ports for instant preview. The agent is container-aware and automatically knows which ports to use.
 
 See [docs/containers.md](./docs/containers.md) for full container documentation, dev port forwarding, sandbox mode, and permission settings.
-
-All flags also work as environment variables (`PORT`, `HOST`, `UI_PASSWORD`, `API_KEY`, `WORKSPACE_PATH`, `LOG_LEVEL`, `MINIMAL_UI`, ...) — full reference in [Configuration](#configuration).
 
 ---
 
@@ -228,13 +221,13 @@ pi-kot's terminal supports mobile touch gestures inspired by Termius:
 
 ## 📦 Recommended Extensions
 
-Some features only appear **after** installing the corresponding extension. Head to the **Extensions tab** (⚙ → Extensions) and install the 💎 **Recommended for pi-kot** extensions:
+Some features only appear **after** installing the corresponding extension. Head to **Settings → Extensions → Packages** (⚙ → Extensions → Packages) and install the 💎 **Recommended for pi-kot** extensions:
 
 | Extension | Package | Unlocks |
 | --- | --- | --- |
 | **pi-web-access** 🌐 | `npm:pi-web-access` | Web search, content extraction, API interaction tools for the agent |
 | **pi-playwright** 🎭 | `npm:pi-playwright` | Browser automation — the agent can interact with real web UI |
-| **pi-vision-tool** 👁️ | `npm:pi-vision-tool` | **Vision agent selection** — non-vision models can delegate `describe_image` to a vision-capable model; full vision settings exposed in Extensions tab and slash commands (`/vision config`, `/vision show`, etc.) |
+| **pi-vision-tool** 👁️ | `npm:pi-vision-tool` | **Vision agent selection** — non-vision models can delegate `describe_image` to a vision-capable model; full vision settings exposed in Extensions → Packages and slash commands (`/vision config`, `/vision show`, etc.) |
 | **pi-rewind** ⏪ | `npm:@ayulab/pi-rewind` | **Session revert** — checkpoint, rewind, and branch from any prior state |
 
 > 💡 **Tip**: Some UI elements only appear **after** the extension is installed. For example:
@@ -242,7 +235,7 @@ Some features only appear **after** installing the corresponding extension. Head
 > - **Vision model selector & slash commands** → appears only after `pi-vision-tool` is installed
 > - **Rewind button** on chat messages → appears only after `pi-rewind` is installed
 > *(Note: **Plan mode & review side panel** is built-in natively out-of-the-box — no extension install required!)*
-> If something mentioned in this README doesn't show up, check the Extensions tab first.
+> If something mentioned in this README doesn't show up, check **Settings → Extensions → Packages** first.
 
 ---
 
@@ -316,6 +309,7 @@ If both are unset, auth is **disabled** and the UI opens freely.
 | `MCP_STDIO_TRUST_FILE` | `$FORGE_DATA_DIR/mcp-stdio-trust.json` | Trusted stdio MCP servers |
 | `TOOL_OVERRIDES_FILE` | `$FORGE_DATA_DIR/tool-overrides.json` | Per-project tool enable/disable overrides |
 | `SKILL_OVERRIDES_FILE` | `$FORGE_DATA_DIR/skill-overrides.json` | Per-project skill enable/disable overrides |
+| `SYSTEM_PROMPT_OVERRIDES_FILE` | `$FORGE_DATA_DIR/system-prompt-overrides.json` | Per-project system prompt overrides |
 
 ### Logging & Environment
 
@@ -338,6 +332,7 @@ If both are unset, auth is **disabled** and the UI opens freely.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `ORCHESTRATION_ENABLED` | `true` | Enable supervisor/worker orchestration |
+| `ORCHESTRATION_MAX_WORKERS` | `8` | Maximum concurrent workers per supervisor session |
 | `MINIMAL_UI` | `false` | Hide optional UI panels (terminal, git, changes). Useful for locked-down deployments |
 
 ### Dev-mode only (Vite)
@@ -450,8 +445,9 @@ pi-kot can render agent-created content inline in chat — HTML pages, SVG image
 | **HTML** | `<!DOCTYPE html>`, `<html>`, or ` ```html` | Sandboxed iframe |
 | **SVG** | `<svg>` or ` ```svg` | Sandboxed iframe |
 | **Mermaid** | ` ```mermaid` | Rendered diagram |
-| **Markdown** | ` ```markdown` | Rendered markdown |
+| **Markdown** | ` ```markdown`, ` ```md` | Rendered markdown |
 | **JSON** | ` ```json` or valid JSON tool output | Syntax highlighted |
+| **Text** | ` ```text`, ` ```plain`, ` ```txt` | Monospace pre (word-wrapped) |
 | **Image** | `data:image/...` or ` ```image` | `<img>` tag |
 
 ---
@@ -479,9 +475,9 @@ Access settings via the **⚙** icon in the header. Settings are organized into 
 | Layer | Technology |
 | --- | --- |
 | **UI** | React, TypeScript, Vite, xterm.js, CodeMirror, Zustand |
-| **Server** | Fastify, ws (WebSocket), node-pty |
+| **Server** | Fastify, `@fastify/websocket`, node-pty |
 | **SDK** | `@earendil-works/pi-coding-agent` (currently `1.12.0`, `^1.9.0`) |
-| **Auth** | JWT, scrypt password hashing |
+| **Auth** | Signed bearer tokens (HMAC-style SHA-256 with ephemeral secret) & API key |
 | **State** | Zustand (client), JSONL session files (server) |
 | **i18n** | Lightweight custom registry supporting English & 简体中文 |
 

@@ -108,6 +108,12 @@ export const orchestrationRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
+      if (!isOrchestrationAvailable()) {
+        return reply.status(403).send({
+          error: "orchestration_unavailable",
+          reason: availableReason(),
+        });
+      }
       const { id } = req.params;
       const live = getSession(id);
       if (live === undefined) {
@@ -142,6 +148,12 @@ export const orchestrationRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
+      if (!isOrchestrationAvailable()) {
+        return reply.status(403).send({
+          error: "orchestration_unavailable",
+          reason: availableReason(),
+        });
+      }
       const { id } = req.params;
       const live = getSession(id);
       if (live === undefined) {
@@ -257,8 +269,12 @@ export const orchestrationRoutes: FastifyPluginAsync = async (fastify) => {
         },
       },
     },
-    async (req) => {
-      const { wid } = req.params;
+    async (req, reply) => {
+      const { id, wid } = req.params;
+      const workerIds = await getWorkerIds(id);
+      if (!workerIds.includes(wid)) {
+        return reply.status(404).send({ error: "worker_not_owned" });
+      }
       await unregisterWorker(wid);
       return { detached: true, workerId: wid };
     },
@@ -282,6 +298,10 @@ export const orchestrationRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (req, reply) => {
       const { id, wid } = req.params;
+      const workerIds = await getWorkerIds(id);
+      if (!workerIds.includes(wid)) {
+        return reply.status(404).send({ error: "worker_not_owned" });
+      }
       try {
         const result = await killWorkerAndArchive({
           supervisorId: id,
@@ -317,7 +337,11 @@ export const orchestrationRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const { wid } = req.params;
+      const { id, wid } = req.params;
+      const workerIds = await getWorkerIds(id);
+      if (!workerIds.includes(wid)) {
+        return reply.status(404).send({ error: "worker_not_owned" });
+      }
       const alreadyLive = getSession(wid);
       if (alreadyLive !== undefined) {
         return { resumed: true, workerId: wid, wasCold: false };

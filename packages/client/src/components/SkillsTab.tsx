@@ -209,7 +209,7 @@ export function SkillsTab({ onError }: Props) {
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {filtered.map((skill) => (
               <SkillCard
-                key={skill.name}
+                key={`${skill.source}:${skill.filePath}`}
                 skill={skill}
                 onToggle={(next) => void handleToggle(skill, next)}
                 onEdit={() => setEditingSkill(skill)}

@@ -778,12 +778,14 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
 
     // Check if the input matches a local system command.
     // `/abort` and `/plan` are safe to run while streaming; `/compact` and `/reload`
-    // wait until idle. Extension commands run immediately mid-turn via sendPrompt()
-    // (`source: "rpc"`), while normal messages, `/skill:name`, and prompt templates
-    // continue to steer when streaming.
+    // wait until idle and must NOT fall through as literal steer text to the LLM.
     const trimmedLower = text.trim().toLowerCase();
     const isAllowedStreamingSystem =
       trimmedLower === "/abort" || trimmedLower === "/plan";
+    if (isStreaming && (trimmedLower === "/compact" || trimmedLower.startsWith("/compact ") || trimmedLower === "/reload")) {
+      setCompactMessage("Wait for the current turn to finish (or run /abort) before running this command.");
+      return;
+    }
     if (text.startsWith("/") && (!isStreaming || isAllowedStreamingSystem)) {
       const matchedSystem = builtinCommands
         .filter((cmd) => trimmedLower === cmd.name.toLowerCase() || trimmedLower.startsWith(cmd.name.toLowerCase() + " "))
@@ -954,6 +956,33 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
+    const acOpen = acToken !== undefined && acSuggestions.length > 0;
+    if (acOpen) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setAcSelectedIdx((idx) => (idx + 1) % acSuggestions.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setAcSelectedIdx((idx) => (idx - 1 + acSuggestions.length) % acSuggestions.length);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        acClose();
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        const chosen = acSuggestions[acSelectedIdx];
+        if (chosen) {
+          e.preventDefault();
+          acInsert(chosen);
+          return;
+        }
+      }
+    }
 
     const pickerOpen = !slashDismissed && slashSuggestions.length > 0;
     if (pickerOpen) {

@@ -91,7 +91,7 @@ export function ArtifactsPanel() {
       .split("/")
       .map((part) => encodeURIComponent(part))
       .join("/");
-    window.open(`/api/v1/artifacts/${encoded}${qs}`, "_blank");
+    window.open(`/api/v1/artifacts/${encoded}${qs}`, "_blank", "noopener,noreferrer");
   };
 
   const openFullView = (filename: string) => {

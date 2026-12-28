@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { config } from "../config.js";
+import { assertInsideRoot } from "../file-manager.js";
 import {
   GitCommandError,
   GitNotInstalledError,
@@ -446,9 +447,13 @@ export const gitRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (req, reply) =>
       withProject(req.body.projectId, reply, async (p) => {
+        if (!/^[0-9a-fA-F]{7,40}$/.test(req.body.commitHash)) {
+          return reply.code(400).send({ error: "invalid_hash", message: "Invalid commit hash" });
+        }
         const shortHash = req.body.commitHash.slice(0, 7);
         const relPath = req.body.worktreePath ?? `.git-worktrees/${shortHash}/`;
         const absPath = resolve(p.path, relPath);
+        assertInsideRoot(absPath, p.path);
         await addWorktree(p.path, absPath, req.body.commitHash);
         return { path: absPath };
       }),
@@ -488,7 +493,15 @@ export const gitRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (req, reply) =>
       withProject(req.body.projectId, reply, async (p) => {
-        await removeWorktree(p.path, req.body.worktreePath);
+        const { worktrees } = await getWorktrees(p.path);
+        const target = resolve(req.body.worktreePath);
+        if (!worktrees.some((wt) => resolve(wt.path) === target)) {
+          return reply.code(403).send({
+            error: "worktree_not_allowed",
+            message: "worktreePath is not a registered worktree of this project",
+          });
+        }
+        await removeWorktree(p.path, target);
         return { ok: true };
       }),
   );

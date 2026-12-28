@@ -295,7 +295,17 @@ async function fetchNgrokPublicUrl(
     return null;
   }
   try {
-    const response = await fetchImpl(NGROK_API_URL, { method: "GET" });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    let response: Response;
+    try {
+      response = await fetchImpl(NGROK_API_URL, {
+        method: "GET",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     if (!response.ok) {
       return null;
     }

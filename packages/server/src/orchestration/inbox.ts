@@ -182,7 +182,7 @@ export async function bridgeWorkerEvent(
     workerId,
     occurredAt: new Date().toISOString(),
     data,
-    delivered: true,
+    delivered: false,
   });
   logInbox("info", {
     msg: "orchestration-inbox-enqueued",
@@ -191,12 +191,12 @@ export async function bridgeWorkerEvent(
     type,
     itemId: item.id,
   });
-  void tryWakeSupervisor(supervisorId, { type, workerId, itemId: item.id, data });
+  void tryWakeSupervisor(supervisorId, { type, workerId, itemId: item.id, data }).catch(() => undefined);
   return item;
 }
 
 export async function notifySupervisorIdle(supervisorId: string): Promise<void> {
-  void tryWakeSupervisor(supervisorId);
+  void tryWakeSupervisor(supervisorId).catch(() => undefined);
 }
 
 export function notifySupervisorDisposed(supervisorId: string): void {

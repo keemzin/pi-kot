@@ -33,6 +33,11 @@ type CanvasTheme = "light" | "dark" | "checker";
 
 /* ── Preview Renderers ── */
 
+function wrapSandboxedPopupHtml(innerHtml: string, title: string): string {
+  const csp = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none';";
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>${escapeHtmlTitle(title)}</title><style>html,body{margin:0;height:100%;overflow:hidden;background:#000;}iframe{border:none;width:100%;height:100%;display:block;}</style></head><body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${escapeHtmlTitle(innerHtml)}"></iframe></body></html>`;
+}
+
 function SandboxPreview({
   item,
   renderKey,
@@ -57,7 +62,7 @@ function SandboxPreview({
 
     const html =
       item.type === "svg"
-        ? `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${item.title}</title>
+        ? `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtmlTitle(item.title)}</title>
            <style>
              html, body { margin:0; padding:16px; display:flex; align-items:center; justify-content:center; min-height:100vh; box-sizing:border-box; ${bgStyle} }
              svg { max-width:100%; max-height:100%; height:auto; }
@@ -601,22 +606,26 @@ export function ArtifactViewer() {
       );
       const blob = new Blob([doc], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
-      window.open(url, "_blank");
+      window.open(url, "_blank", "noopener,noreferrer");
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       return;
     }
     if (activeItem.type === "svg") {
-      html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${activeItem.title}</title>
+      html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtmlTitle(activeItem.title)}</title>
         <style>body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#1e1e2e;}</style>
         </head><body>${activeItem.content}</body></html>`;
     } else if (activeItem.type === "markdown" || activeItem.type === "text" || activeItem.type === "json") {
       const blob = new Blob([activeItem.content], { type: "text/plain;charset=utf-8" });
-      window.open(URL.createObjectURL(blob), "_blank");
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
       return;
     }
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const sandboxedPopup = wrapSandboxedPopupHtml(html, activeItem.title || "Artifact");
+    const blob = new Blob([sandboxedPopup], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
   const outStyle: React.CSSProperties = isMobile

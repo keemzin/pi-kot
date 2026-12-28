@@ -86,13 +86,15 @@ export const useMcpStore = create<McpState>((set, get) => ({
   pollHandle: undefined,
 
   startPolling: () => {
+    const existing = get().pollHandle;
+    if (existing !== undefined) clearInterval(existing);
     const h = setInterval(async () => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (refreshInFlight) return;
       await get().refreshSettings();
     }, POLL_INTERVAL_MS);
     set({ pollHandle: h });
-    get().refreshSettings();
+    void get().refreshSettings();
   },
 
   stopPolling: () => {
@@ -118,7 +120,7 @@ export const useMcpStore = create<McpState>((set, get) => ({
         const statusChanged = stableJson(state.globalStatus) !== stableJson(nextGlobalStatus);
         const s = sameSettings(state.settings, settings);
         if (!serversChanged && !statusChanged && s) {
-          return { loading: false, error: null };
+          return state.loading || state.error !== null ? { loading: false, error: null } : state;
         }
         return {
           settings,

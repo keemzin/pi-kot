@@ -56,7 +56,7 @@ function getMermaid() {
       const mermaid = m.default;
       mermaid.initialize({
         startOnLoad: false,
-        securityLevel: "loose",
+        securityLevel: "strict",
         suppressErrorRendering: true,
       });
       mermaid.parseError = () => {

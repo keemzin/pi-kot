@@ -62,6 +62,9 @@ function createBashOps(
 						env: {
 							...process.env,
 							PI_API_KEY: undefined,
+							API_KEY: undefined,
+							UI_PASSWORD: undefined,
+							JWT_SECRET: undefined,
 						},
 						stdio: ["ignore", "pipe", "pipe"],
 						// On Unix: detach so the shell+command become their own
@@ -77,13 +80,9 @@ function createBashOps(
 					},
 				);
 
+				let sigkillTimer: NodeJS.Timeout | undefined;
 				const kill = (): void => {
 					if (isWin) {
-						// Windows: single taskkill /F/T is the equivalent of
-						// SIGTERM→SIGKILL on Unix — kills the entire tree
-						// synchronously. SIGTERM/SIGKILL on Node.js only kill
-						// the immediate cmd.exe, not its children, so we skip
-						// them and go straight to taskkill.
 						try {
 							execSync(`taskkill /F /T /PID ${proc.pid!} 2>nul`, {
 								windowsHide: true,
@@ -91,20 +90,19 @@ function createBashOps(
 							});
 						} catch {}
 					} else {
-						// Unix: process group kill via negative PID.
-						// SIGTERM gives the process a chance to clean up
-						// (flush buffers, run trap handlers). After 2s,
-						// escalate to SIGKILL.
 						const pgid = proc.pid;
 						if (pgid === undefined) return;
 						try {
 							process.kill(-pgid, "SIGTERM");
 						} catch {}
-						setTimeout(() => {
-							try {
-								process.kill(-pgid, "SIGKILL");
-							} catch {}
-						}, 2000);
+						if (!sigkillTimer) {
+							sigkillTimer = setTimeout(() => {
+								try {
+									process.kill(-pgid, "SIGKILL");
+								} catch {}
+							}, 2000);
+							sigkillTimer.unref();
+						}
 					}
 				};
 
@@ -113,21 +111,35 @@ function createBashOps(
 				if (signal.aborted || timeoutSignal.aborted) {
 					kill();
 				} else {
-					// Listen on the SDK's signal so the agent can abort us
 					signal.addEventListener("abort", onAbort, { once: true });
-					// Also listen on our own timeout signal so client disconnect
-					// (req.raw.on("close") → timeoutController.abort()) kills the process
 					if (signal !== timeoutSignal) {
 						timeoutSignal.addEventListener("abort", onAbort, { once: true });
 					}
 				}
 
+				const cleanupListeners = (): void => {
+					if (sigkillTimer) {
+						clearTimeout(sigkillTimer);
+						sigkillTimer = undefined;
+					}
+					signal.removeEventListener("abort", onAbort);
+					if (signal !== timeoutSignal) {
+						timeoutSignal.removeEventListener("abort", onAbort);
+					}
+				};
+
 				options.onData = options.onData ?? (() => {});
 				proc.stdout?.on("data", (data: Buffer) => options.onData!(data));
 				proc.stderr?.on("data", (data: Buffer) => options.onData!(data));
 
-				proc.on("error", (err) => reject(err));
-				proc.on("close", (code) => resolve({ exitCode: code }));
+				proc.on("error", (err) => {
+					cleanupListeners();
+					reject(err);
+				});
+				proc.on("close", (code) => {
+					cleanupListeners();
+					resolve({ exitCode: code });
+				});
 			});
 		},
 	};

@@ -57,9 +57,18 @@ async function collectEntryFiles(
   }
   if (!entry.isDirectory) return;
   const reader = (entry as FileSystemDirectoryEntryLike).createReader();
-  const children = await new Promise<FileSystemEntryLike[]>((resolve) => {
-    reader.readEntries(resolve);
-  });
+  const children: FileSystemEntryLike[] = [];
+  while (true) {
+    const batch = await new Promise<FileSystemEntryLike[]>((resolve, reject) => {
+      try {
+        reader.readEntries(resolve);
+      } catch (err) {
+        reject(err);
+      }
+    });
+    if (batch.length === 0) break;
+    children.push(...batch);
+  }
   await Promise.all(
     children.map((child) => collectEntryFiles(child, `${relativePath}/${child.name}`, out)),
   );
@@ -614,6 +623,7 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
           setConfirmBatchDelete(true);
         }
       } else if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) {
+        if (!target?.closest?.(".file-explorer-panel")) return;
         e.preventDefault();
         selectAllVisible();
       } else if (e.key === "Escape") {

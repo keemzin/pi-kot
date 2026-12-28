@@ -71,6 +71,7 @@ const ALLOWED_EVENT_TYPES = new Set([
   "exec_start",
   "exec_update",
   "exec_end",
+  "user_bash_result",
   // Extension UI bridge events
   "extension_ui_select",
   "extension_ui_confirm",

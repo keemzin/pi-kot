@@ -22,12 +22,28 @@ import { config } from "../config.js";
  * Tunnel routes. The tunnel service is a server-wide singleton
  * created on first request to /api/v1/tunnel/*.
  */
+let stopActiveTunnelFn: (() => void) | undefined;
+
+export function stopActiveTunnel(): void {
+  stopActiveTunnelFn?.();
+}
+
 export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
   // ── Singleton state ─────────────────────────────────────────────────────
 
   let activeController: TunnelController | null = null;
   let serviceInitialized = false;
   let tunnelServiceInstance: ReturnType<typeof createTunnelService>;
+
+  stopActiveTunnelFn = () => {
+    if (activeController !== null) {
+      try {
+        getTunnelService().stop();
+      } catch {
+        activeController = null;
+      }
+    }
+  };
 
   function getTunnelService() {
     if (!serviceInitialized) {
@@ -229,7 +245,11 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
         };
       } catch (error) {
         fastify.log.error({ error }, "Failed to start ngrok tunnel");
-        activeController = null;
+        try {
+          getTunnelService().stop();
+        } catch {
+          activeController = null;
+        }
 
         if (error instanceof TunnelServiceError) {
           const status =
@@ -265,7 +285,7 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async () => {
       const service = getTunnelService();
-      const wasActive = service.getPublicUrl() !== null;
+      const wasActive = activeController !== null || service.getPublicUrl() !== null;
 
       if (wasActive) {
         fastify.log.info("Stopping active ngrok tunnel...");

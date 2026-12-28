@@ -368,14 +368,29 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 	connectSSE: (sessionId: string) => {
 		const old = get().sseClient;
 		old?.close();
+		pendingToolArgs.clear();
 		set({ connectionState: "connecting" });
 
 		// RAF-coalesced partial message (raw SDK message, no normalization)
 		let rafPartialId: number | undefined;
 		let pendingPartial: Record<string, unknown> | undefined;
+		let disposed = false;
+
+		const cancelPendingPartial = () => {
+			disposed = true;
+			if (rafPartialId !== undefined) {
+				cancelAnimationFrame(rafPartialId);
+				rafPartialId = undefined;
+			}
+			pendingPartial = undefined;
+		};
 
 		const flushPartial = () => {
 			rafPartialId = undefined;
+			if (disposed || get().activeSessionId !== sessionId) {
+				pendingPartial = undefined;
+				return;
+			}
 			if (pendingPartial === undefined) return;
 			set({
 				streamingMessage: pendingPartial,
@@ -388,6 +403,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 		let refetchQueued = false;
 
 		const refetchMessages = () => {
+			if (disposed || get().activeSessionId !== sessionId) return;
 			if (refetchInflight) {
 				refetchQueued = true;
 				return;
@@ -395,10 +411,16 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 			refetchInflight = true;
 			getSessionMessages(sessionId)
 				.then(({ messages }) => {
+					if (disposed || get().activeSessionId !== sessionId) return;
 					set({ messages });
 				})
 				.catch(() => {})
 				.finally(() => {
+					if (disposed || get().activeSessionId !== sessionId) {
+						refetchInflight = false;
+						refetchQueued = false;
+						return;
+					}
 					if (refetchQueued) {
 						refetchQueued = false;
 						refetchInflight = false;
@@ -462,22 +484,6 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 							pendingPartial = msg;
 							if (rafPartialId === undefined) {
 								rafPartialId = requestAnimationFrame(flushPartial);
-							}
-						}
-
-						// Legacy text delta accumulation (kept for streamState compat)
-						const assistantEvent = event.assistantMessageEvent as
-							| Record<string, unknown>
-							| undefined;
-						if (assistantEvent?.type === "text_delta") {
-							const delta = assistantEvent.delta as string;
-							if (delta) {
-								set((s) => ({
-									streamState: {
-										...s.streamState,
-										text: s.streamState.text + delta,
-									},
-								}));
 							}
 						}
 						break;
@@ -923,9 +929,11 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 							const msgs = [...s.messages];
 							const last = msgs[msgs.length - 1];
 							if (last && (last as Record<string, unknown>)._pendingExec) {
-								(last as Record<string, unknown>).output =
-									(((last as Record<string, unknown>).output as string) ?? "") +
-									output;
+								const prev = last as Record<string, unknown>;
+								msgs[msgs.length - 1] = {
+									...prev,
+									output: ((prev.output as string) ?? "") + output,
+								};
 							}
 							return { messages: msgs };
 						});
@@ -947,31 +955,34 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 							const msgs = [...s.messages];
 							const last = msgs[msgs.length - 1];
 							if (last && (last as Record<string, unknown>)._pendingExec) {
-								const m = last as Record<string, unknown>;
-								if (execCancelled) {
-									m.cancelled = true;
-									m.exitCode = exitCode;
-								} else {
-									m.exitCode = exitCode;
-									m.cancelled = false;
-								}
-								m.output = error
-									? `${m.output as string}${output}\n\n[error] ${error}`
-									: output;
-								m.truncated = false;
-								m._pendingExec = false;
+								const prev = last as Record<string, unknown>;
+								msgs[msgs.length - 1] = {
+									...prev,
+									cancelled: Boolean(execCancelled),
+									exitCode,
+									output: error
+										? `${prev.output as string}${output}\n\n[error] ${error}`
+										: output,
+									truncated: false,
+									_pendingExec: false,
+								};
 							}
 							return { messages: msgs };
 						});
 						const sid = get().activeSessionId;
 						if (sid !== undefined) {
-							setTimeout(() => get().reloadMessages(sid), 500);
+							setTimeout(() => {
+								if (get().activeSessionId === sid) {
+									void get().reloadMessages(sid);
+								}
+							}, 500);
 						}
 						break;
 					}
 				}
 			},
 			onReconnect: ({ attempt }: { attempt: number }) => {
+				if (disposed || get().activeSessionId !== sessionId) return;
 				set((s) => ({
 					connectionState: "connecting",
 					error:
@@ -981,11 +992,20 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 				}));
 			},
 			onClose: () => {
+				cancelPendingPartial();
+				if (get().activeSessionId !== sessionId) return;
 				set({ connectionState: "disconnected" });
 			},
 		});
 
-		set({ sseClient: client });
+		const wrappedClient = {
+			...client,
+			close: () => {
+				cancelPendingPartial();
+				client.close();
+			},
+		};
+		set({ sseClient: wrappedClient });
 	},
 
 	// ── Prompt / Abort ──

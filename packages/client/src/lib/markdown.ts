@@ -32,10 +32,11 @@ export function normalizeDisplayMath(markdown: string): string {
       continue;
     }
 
-    const rawCodeOpen = line.match(/<(code|pre|script|style)\b/i);
+    const lineWithoutInlineCode = line.replace(/`+[^`]*`+/g, "");
+    const rawCodeOpen = lineWithoutInlineCode.match(/<(code|pre|script|style)\b/i);
     if (rawCodeOpen) {
       const tag = rawCodeOpen[1].toLowerCase();
-      const remainder = line.slice((rawCodeOpen.index ?? 0) + rawCodeOpen[0].length);
+      const remainder = lineWithoutInlineCode.slice((rawCodeOpen.index ?? 0) + rawCodeOpen[0].length);
       if (!new RegExp(`</${tag}\\s*>`, "i").test(remainder)) rawCodeTag = tag;
       inlineCodeMarkerSize = 0;
       normalized.push(line);

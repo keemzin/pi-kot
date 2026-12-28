@@ -506,10 +506,29 @@ export async function filesDownload(
     throw new ApiError(res.status, data.message ?? data.error ?? res.statusText);
   }
   const blob = await res.blob();
-  const disposition = res.headers.get("Content-Disposition") ?? "";
-  const filenameMatch = disposition.match(/filename\*?=UTF-8''([^;]+)/) || disposition.match(/filename="?([^";]+)"?/);
-  const filename = filenameMatch ? decodeURIComponent(filenameMatch[1]) : path.split("/").pop() ?? "download";
+  const filename = parseContentDispositionFilename(
+    res.headers.get("Content-Disposition") ?? "",
+    path.split("/").pop() ?? "download",
+  );
+  triggerBlobDownload(blob, filename);
+}
 
+function parseContentDispositionFilename(disposition: string, fallback: string): string {
+  const utf8Match = disposition.match(/filename\*\s*=\s*(?:UTF-8|utf-8)''([^;\s]+)/i);
+  const plainMatch = disposition.match(/filename\s*=\s*"?([^";]+)"?/i);
+  const raw = utf8Match?.[1] ?? plainMatch?.[1];
+  if (!raw) return fallback;
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const base = decoded.split(/[\\/]/).pop()?.trim();
+  return base && base.length > 0 ? base : fallback;
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -518,7 +537,7 @@ export async function filesDownload(
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /**
@@ -547,23 +566,11 @@ export async function filesBatchDownload(
     throw new ApiError(res.status, data.message ?? data.error ?? res.statusText);
   }
   const blob = await res.blob();
-  const disposition = res.headers.get("Content-Disposition") ?? "";
-  const filenameMatch =
-    disposition.match(/filename\*?=UTF-8''([^;]+)/) ||
-    disposition.match(/filename="?([^";]+)"?/);
-  const filename = filenameMatch
-    ? decodeURIComponent(filenameMatch[1])
-    : "selected-files.zip";
-
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const filename = parseContentDispositionFilename(
+    res.headers.get("Content-Disposition") ?? "",
+    "selected-files.zip",
+  );
+  triggerBlobDownload(blob, filename);
 }
 
 export async function filesDelete(
@@ -770,6 +777,10 @@ export function cloneRepo(
         signal: controller.signal,
       });
 
+      if (res.status === 401) {
+        clearStoredToken();
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new ApiError(res.status, data.message ?? data.error ?? "Clone failed");
@@ -783,24 +794,30 @@ export function cloneRepo(
       const decoder = new TextDecoder();
       let buffer = "";
 
+      const emitLine = (rawLine: string) => {
+        if (!rawLine.startsWith("data:")) return;
+        const payload = rawLine.startsWith("data: ") ? rawLine.slice(6) : rawLine.slice(5);
+        try {
+          onEvent(JSON.parse(payload) as CloneEvent);
+        } catch {
+          // ignore malformed event line
+        }
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
 
         for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            try {
-              const event = JSON.parse(line.slice(6)) as CloneEvent;
-              onEvent(event);
-            } catch {
-              // skip malformed events
-            }
-          }
+          emitLine(line);
         }
+      }
+      if (buffer.length > 0) {
+        emitLine(buffer);
       }
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -1042,6 +1059,10 @@ export function execCommandStream(
       body: JSON.stringify({ command, excludeFromContext: opts?.excludeFromContext }),
     },
   ).then(async (res) => {
+    if (res.status === 401) {
+      clearStoredToken();
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || `exec-stream failed: ${res.status}`);
@@ -1066,6 +1087,10 @@ export async function cancelExec(sessionId: string): Promise<void> {
     `/api/v1/sessions/${encodeURIComponent(sessionId)}/exec-cancel`,
     { method: "POST", headers, body: "{}" },
   );
+  if (res.status === 401) {
+    clearStoredToken();
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
   if (!res.ok) {
     console.warn("cancelExec failed:", res.status);
   }

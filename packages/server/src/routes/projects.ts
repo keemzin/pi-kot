@@ -641,6 +641,7 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
           }
 
           if (event.type === "error") {
+            writeEvent(event);
             break;
           }
 

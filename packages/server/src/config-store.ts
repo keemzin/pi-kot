@@ -36,8 +36,39 @@ interface ProbeResult {
  * Probe a provider endpoint to test connectivity, detect API type,
  * and fetch available models.
  */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const SENSITIVE_HEADER_RE = /^(authorization|proxy-authorization|x-api-key|api-key|cookie|x-auth-token)$/i;
+
+function isSafeProbeUrl(rawUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.toLowerCase();
+  // Block cloud metadata endpoints while still allowing localhost / LAN llama.cpp & Ollama.
+  if (
+    host === "169.254.169.254" ||
+    host === "metadata.google.internal" ||
+    host === "metadata.goog" ||
+    host.startsWith("169.254.")
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export async function probeProvider(req: ProbeRequest): Promise<ProbeResult> {
   const baseUrl = req.baseUrl.replace(/\/+$/, "");
+
+  if (!isSafeProbeUrl(baseUrl)) {
+    return {
+      reachable: false,
+      error: "Invalid or blocked probe URL (only http/https non-metadata endpoints allowed)",
+    };
+  }
 
   // Build headers
   const headers: Record<string, string> = {
@@ -78,13 +109,16 @@ export async function probeProvider(req: ProbeRequest): Promise<ProbeResult> {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
-
-    const res = await fetch(modelsEndpoint, {
-      method: "GET",
-      headers,
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
+    let res: Response;
+    try {
+      res = await fetch(modelsEndpoint, {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
     if (!res.ok) {
       return {
@@ -156,10 +190,16 @@ export async function addCustomProvider(
   providerName: string,
   config: Record<string, unknown>,
 ): Promise<{ providers: Record<string, unknown> }> {
+  if (FORBIDDEN_KEYS.has(providerName)) {
+    throw new Error(`Invalid provider name: ${providerName}`);
+  }
   const current = await readModelsJsonRaw();
-  current.providers[providerName] = config;
+  current.providers[providerName] = mergeRedactedProviderSecrets(
+    config,
+    current.providers[providerName],
+  );
   await writeModelsJson(current);
-  return { providers: current.providers };
+  return await readModelsJsonRedacted();
 }
 
 /**
@@ -168,10 +208,13 @@ export async function addCustomProvider(
 export async function removeCustomProvider(
   providerName: string,
 ): Promise<{ providers: Record<string, unknown> }> {
+  if (FORBIDDEN_KEYS.has(providerName)) {
+    throw new Error(`Invalid provider name: ${providerName}`);
+  }
   const current = await readModelsJsonRaw();
   delete current.providers[providerName];
   await writeModelsJson(current);
-  return { providers: current.providers };
+  return await readModelsJsonRedacted();
 }
 
 /**
@@ -265,12 +308,12 @@ export async function removeApiKey(provider: string): Promise<void> {
 // ── Settings (settings.json) ──────────────────────────────────────────────
 
 export function readSettings(): Record<string, unknown> {
-  const mgr = SettingsManager.create(PI_CONFIG_DIR);
+  const mgr = SettingsManager.create(PI_CONFIG_DIR, PI_CONFIG_DIR);
   return mgr.getGlobalSettings() as unknown as Record<string, unknown>;
 }
 
 export function updateSettings(patch: Record<string, unknown>): Record<string, unknown> {
-  const mgr = SettingsManager.create(PI_CONFIG_DIR);
+  const mgr = SettingsManager.create(PI_CONFIG_DIR, PI_CONFIG_DIR);
   // Apply overrides for the fields that have individual setters
   if (patch.defaultProvider !== undefined && patch.defaultProvider !== null) {
     mgr.setDefaultProvider(String(patch.defaultProvider));
@@ -311,30 +354,65 @@ export interface ModelsJson {
   providers: Record<string, unknown>;
 }
 
+function redactProviderConfig(val: unknown): unknown {
+  if (typeof val !== "object" || val === null) return val;
+  const v = val as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, vv] of Object.entries(v)) {
+    if ((k === "apiKey" || k === "apiKeyCommand") && vv !== undefined) {
+      out[k] = "***REDACTED***";
+    } else if (k === "headers" && typeof vv === "object" && vv !== null && !Array.isArray(vv)) {
+      const redactedHeaders: Record<string, unknown> = {};
+      for (const [hk, hv] of Object.entries(vv as Record<string, unknown>)) {
+        redactedHeaders[hk] = SENSITIVE_HEADER_RE.test(hk) && hv !== undefined ? "***REDACTED***" : hv;
+      }
+      out[k] = redactedHeaders;
+    } else if (k === "models" && Array.isArray(vv)) {
+      out[k] = vv.map((m) => redactProviderConfig(m));
+    } else {
+      out[k] = vv;
+    }
+  }
+  return out;
+}
+
+function mergeRedactedProviderSecrets(nextVal: unknown, existingVal: unknown): unknown {
+  if (typeof nextVal !== "object" || nextVal === null) return nextVal;
+  if (typeof existingVal !== "object" || existingVal === null) return nextVal;
+  const next = { ...(nextVal as Record<string, unknown>) };
+  const existing = existingVal as Record<string, unknown>;
+  for (const key of ["apiKey", "apiKeyCommand"]) {
+    if (next[key] === "***REDACTED***" && existing[key] !== undefined) {
+      next[key] = existing[key];
+    }
+  }
+  if (
+    typeof next.headers === "object" && next.headers !== null && !Array.isArray(next.headers) &&
+    typeof existing.headers === "object" && existing.headers !== null && !Array.isArray(existing.headers)
+  ) {
+    const mergedHeaders: Record<string, unknown> = { ...(next.headers as Record<string, unknown>) };
+    const existingHeaders = existing.headers as Record<string, unknown>;
+    for (const [hk, hv] of Object.entries(mergedHeaders)) {
+      if (hv === "***REDACTED***" && existingHeaders[hk] !== undefined) {
+        mergedHeaders[hk] = existingHeaders[hk];
+      }
+    }
+    next.headers = mergedHeaders;
+  }
+  return next;
+}
+
 /**
- * Read models.json, redacting secret fields (apiKey, apiKeyCommand).
+ * Read models.json, redacting secret fields (apiKey, apiKeyCommand, sensitive headers).
  */
 export async function readModelsJsonRedacted(): Promise<ModelsJson> {
   try {
     const raw = await readFile(MODELS_PATH, "utf-8");
     const parsed = JSON.parse(raw) as ModelsJson;
-    // Redact secrets in every provider config
     const redacted = { providers: {} as Record<string, unknown> };
     for (const [key, val] of Object.entries(parsed.providers ?? {})) {
-      if (typeof val === "object" && val !== null) {
-        const v = val as Record<string, unknown>;
-        const redactedVal: Record<string, unknown> = {};
-        for (const [k, vv] of Object.entries(v)) {
-          if ((k === "apiKey" || k === "apiKeyCommand") && vv !== undefined) {
-            redactedVal[k] = "***REDACTED***";
-          } else {
-            redactedVal[k] = vv;
-          }
-        }
-        redacted.providers[key] = redactedVal;
-      } else {
-        redacted.providers[key] = val;
-      }
+      if (FORBIDDEN_KEYS.has(key)) continue;
+      redacted.providers[key] = redactProviderConfig(val);
     }
     return redacted;
   } catch (err) {
@@ -346,18 +424,23 @@ export async function readModelsJsonRedacted(): Promise<ModelsJson> {
 }
 
 export async function writeModelsJson(data: ModelsJson): Promise<void> {
-  await mkdir(dirname(MODELS_PATH), { recursive: true });
-  await writeFile(MODELS_PATH, JSON.stringify(data, null, 2), "utf-8");
+  const existing = await readModelsJsonRaw().catch(() => ({ providers: {} as Record<string, unknown> }));
+  const mergedProviders: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data.providers ?? {})) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
+    mergedProviders[k] = mergeRedactedProviderSecrets(v, existing.providers?.[k]);
+  }
+  await atomicWriteJson(MODELS_PATH, { providers: mergedProviders }, 0o600);
 }
 
 /**
  * Atomic JSON write (tmp + rename) for config files.
  * Pattern: crash-safe writes, no partial writes.
  */
-async function atomicWriteJson(path: string, data: unknown): Promise<void> {
+async function atomicWriteJson(path: string, data: unknown, mode?: number): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
+  await writeFile(tmp, JSON.stringify(data, null, 2), mode !== undefined ? { encoding: "utf8", mode } : "utf8");
   try {
     await rename(tmp, path);
   } catch (err) {
@@ -384,7 +467,7 @@ export async function writeSettings(settings: Record<string, unknown>): Promise<
  * Returns undefined when no scoping is active (all models visible).
  */
 export function readEnabledModels(): string[] | undefined {
-  const mgr = SettingsManager.create(PI_CONFIG_DIR);
+  const mgr = SettingsManager.create(PI_CONFIG_DIR, PI_CONFIG_DIR);
   return mgr.getEnabledModels();
 }
 
@@ -393,7 +476,7 @@ export function readEnabledModels(): string[] | undefined {
  * to disable scoping (all models visible).
  */
 export function writeEnabledModels(patterns: string[] | null | undefined): void {
-  const mgr = SettingsManager.create(PI_CONFIG_DIR);
+  const mgr = SettingsManager.create(PI_CONFIG_DIR, PI_CONFIG_DIR);
   mgr.setEnabledModels(patterns === null || patterns === undefined ? undefined : patterns);
 }
 

@@ -3,10 +3,24 @@
  * Handles editor toolbar, Raw/Rendered toggle, footer, and dirty state.
  * Binary files (images, audio, PDF) are handled by FileViewer instead.
  */
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { RenderedView } from "./RenderedView";
+import { displayInSandbox } from "../lib/sandbox";
 import { isHtmlPath, isMarkdownPath, isSvgPath, isRenderablePath, formatFileSize } from "../lib/file-types";
+
+function SandboxedFilePreview({ content, isSvg }: { content: string; isSvg: boolean }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const html = isSvg
+      ? `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:20px;display:flex;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box;background:transparent;}svg{max-width:100%;max-height:100%;height:auto;}</style></head><body>${content}</body></html>`
+      : content;
+    return displayInSandbox(el, html, "allow-scripts", "transparent");
+  }, [content, isSvg]);
+  return <div ref={containerRef} style={{ width: "100%", height: "100%" }} />;
+}
 
 interface Props {
   path: string;
@@ -270,19 +284,7 @@ export const FileEditor = memo(function FileEditor({
       {/* Editor body — text editing only (binary files handled by FileViewer) */}
       {(isHtml || isSvg) && editorMode === "rendered" ? (
         <div style={{ flex: 1, minHeight: 0, background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "auto" }}>
-          {isSvg ? (
-            <div
-              style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}
-              dangerouslySetInnerHTML={{ __html: content }}
-            />
-          ) : (
-            <iframe
-              srcDoc={content}
-              sandbox="allow-scripts"
-              style={{ width: "100%", height: "100%", border: "none", background: "var(--bg)" }}
-              title={`Preview ${fileName}`}
-            />
-          )}
+          <SandboxedFilePreview content={content} isSvg={isSvg} />
         </div>
       ) : editorMode === "raw" ? (
         <CodeMirrorEditor
