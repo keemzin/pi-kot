@@ -213,7 +213,7 @@ export function RightPanelRail({
 					break;
 				case "Digit4":
 					e.preventDefault();
-					onToggleTerminal();
+					onToggleExplorerTab("artifacts");
 					break;
 				case "Digit5":
 					e.preventDefault();
@@ -221,7 +221,7 @@ export function RightPanelRail({
 					break;
 				case "Digit6":
 					e.preventDefault();
-					onToggleExplorerTab("artifacts");
+					onToggleTerminal();
 					break;
 				case "Digit7":
 					e.preventDefault();
@@ -303,15 +303,16 @@ export function RightPanelRail({
 				</RailItem>
 
 				<RailItem
-					id="terminal"
-					title="Terminal"
-					description="Built-in terminal"
-					active={showTerminal}
+					id="artifacts"
+					title="Artifacts"
+					description="Previews & generated outputs"
+					active={explorerTab === "artifacts"}
+					dot={hasArtifacts && explorerTab !== "artifacts" ? "subtle" : undefined}
 					hoveredId={hoveredId}
 					onHover={setHoveredId}
-					onClick={onToggleTerminal}
+					onClick={() => onToggleExplorerTab("artifacts")}
 				>
-					<Terminal size={16} strokeWidth={1.75} />
+					<Layers size={16} strokeWidth={1.75} />
 				</RailItem>
 
 				<RailItem
@@ -333,16 +334,15 @@ export function RightPanelRail({
 				</RailItem>
 
 				<RailItem
-					id="artifacts"
-					title="Artifacts"
-					description="Previews & generated outputs"
-					active={explorerTab === "artifacts"}
-					dot={hasArtifacts && explorerTab !== "artifacts" ? "subtle" : undefined}
+					id="terminal"
+					title="Terminal"
+					description="Built-in terminal"
+					active={showTerminal}
 					hoveredId={hoveredId}
 					onHover={setHoveredId}
-					onClick={() => onToggleExplorerTab("artifacts")}
+					onClick={onToggleTerminal}
 				>
-					<Layers size={16} strokeWidth={1.75} />
+					<Terminal size={16} strokeWidth={1.75} />
 				</RailItem>
 
 				<RailItem
