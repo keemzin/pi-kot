@@ -29,18 +29,19 @@ This project was built out of **love and curiosity**.
 | **🌐 Internationalization** | Full multi-language support (**English** & **简体中文 / Simplified Chinese**), auto-detected from browser locale or configurable in Settings |
 | **🖥️ Terminal** | Multi-tab xterm.js terminal with persistent PTY sessions, **touch gestures** (long-press+drag arrows, double-tap Tab, 3-finger paste), and a mobile quick-keys bar |
 | **📁 File Explorer** | Browse, read, edit, and manage files in your project workspace with auto-refresh on agent edits, folder drag-and-drop uploads, drag-to-move, and ZIP downloads |
-| **💻 Codemode** | Native JavaScript tool orchestration saving 30%–50% tokens via sandboxed loops, batch reads, and MCP calls |
-| **🔧 MCP Support** | Add, configure, and toggle MCP servers with a full settings UI |
-| **💾 Persistent UI Prefs** | Theme, language, sticky header, token usage toggle, image compression, trail view — saved **server-side** in `~/.pi/agent/ui-settings.json`. Survives browser cache clears and device switches |
+| **💻 Codemode** | Native JavaScript tool orchestration (`createCodemodeExtension`) with compact `api()` lookups, nested call rows, and sandboxed loops/batch reads |
+| **🔧 MCP Support** | SDK-native `mcp.json` (`createMcpExtension` + `createToolSearchExtension`) with per-server **Exposure** modes (`Codemode`, `Deferred`, `Direct`, `Hidden`), description, timeout, and `/mcp` shortcut |
+| **⌨️ Interactive Extension UI** | Hosts `ctx.ui.custom()` TUI extension screens right above the composer with ANSI colors, desktop keyboard capture, mobile thumb key bar, and safe `Esc` close |
+| **💾 Persistent UI Prefs** | Theme, language, extension UI mode, sticky header, token usage toggle, image compression, trail view — saved **server-side** in `~/.pi/agent/ui-settings.json`. Survives browser cache clears and device switches |
 | **🧩 Orchestration** | Multi-agent workflows — supervise sub-agents, delegate tasks, inspect results |
 | **🔐 Auth** | Password-based login, API key support, JWT sessions |
-| **📱 Mobile-friendly** | PWA-ready, adaptive layout, touch gestures, virtual keyboard support |
-| **🔄 Session persistence** | Sessions survive restarts via JSONL on disk; reattach on reconnect |
+| **📱 Mobile-friendly** | PWA-ready, adaptive layout, touch gestures, mobile actions sheet, virtual keyboard support |
+| **🔄 Session persistence** | Sessions survive restarts via JSONL on disk; full chat history stays visible across compaction with inline markers; 15s SSE heartbeats keep backgrounded tabs connected |
 | **🎨 Unified Theme System** | Consistent light/dark theme tokens across panels, modals, inputs, and terminal chrome |
-| **🔌 Tunnel** | Built-in tunnel helper UI for exposing local pi-kot traffic via supported providers, with install checks, diagnostics, and one-click start/stop |
+| **🔌 Remote Access** | Built-in tunnel helper UI for exposing local pi-kot traffic via supported providers, with install checks, diagnostics, and one-click start/stop |
 | **📦 Extensions** | Discover and install pi extensions from the UI — some features only appear after installing the right extension |
-| **🎨 Artifacts** | Agent-created HTML, SVG, Mermaid diagrams, and other files render inline in chat via sandboxed previews |
-| **📎 Turn File Chips** | Files modified/created during each turn are summarized in clickable chips below the assistant message with diff previews |
+| **🎨 Artifacts** | Agent-created HTML, SVG, Mermaid diagrams, and other files render inline in chat via double-sandboxed previews |
+| **📎 Per-Turn Changes & Composer Bar** | Per-turn changes card with live `+N −M` deltas and `A`/`M` badges, plus a composer status bar with project switcher (new sessions), branch picker, and repo-wide pending changes popover |
 | **✈️ Fly-to-Top Anchor** | Smooth prompt anchoring that flies your message to the top upon submit, keeping streaming responses comfortably in focus |
 
 ---
@@ -182,19 +183,22 @@ pi-kot includes a 100% native, lightweight Plan Mode built directly into the age
 
 ## Slash Commands
 
-Type `/` in the chat input to access built-in and extension commands. Slash commands support arguments:
+Type `/` in the chat input to open the keyboard-driven command picker covering **System**, **Extension**, **Skill** (`/skill:name`), and **Prompt template** commands:
 
 ```
-/vision config provider openai
-/vision show
-/vision on
+/plan
 /compact
-/compact with summary
+/compact keep auth and migration details
+/mcp
+/mcp reconnect hound
+/vision config provider openai
 /reload
 /abort
 ```
 
-The dropdown stays visible while typing arguments, and arguments are forwarded directly to the target extension or command handler.
+- **Fuzzy search & filtering**: prefix matches rank first; filter by source chips (`All`, `System`, `Extension`, `Skill`, `Prompt`) on desktop.
+- **CLI-style navigation**: `ArrowUp` / `ArrowDown` to move, `Tab` (or click) to insert with trailing space and keep focus for arguments, `Enter` to run exact matches or complete partial ones, `Escape` to close. The picker automatically closes once you type a space (argument mode).
+- **Native SDK dispatch**: extension commands, `/skill:name`, and prompt templates go straight through `session.prompt(text, { source: "rpc" })` (no ghost user bubbles, no auto-titling for `/` commands). Bare `/mcp` opens the native `MCPPanel` GUI directly; `/mcp reconnect` / `login` / `logout` pass through to the SDK.
 
 ---
 
@@ -205,7 +209,7 @@ pi-kot supports multiple languages out of the box:
 - **English** (`en`)
 - **简体中文** (`zh-CN` / Simplified Chinese)
 
-Language is automatically detected from your browser settings and can be changed in **Settings → Appearance → Language**.
+Language is automatically detected from your browser settings and can be changed in **Settings → General → Language**.
 
 ---
 
@@ -252,7 +256,7 @@ pi-kot includes a built-in tunnel helper for exposing your local instance to the
 
 ### Using the Tunnel tab
 
-1. Open **Settings** → **Tunnel**
+1. Open **Settings** → **Remote Access**
 2. The tab shows an installation check for the tunnel provider
 3. If missing, it shows the install command and download link
 4. Run **diagnostics** to verify binary, auth token, and network readiness
@@ -308,7 +312,7 @@ If both are unset, auth is **disabled** and the UI opens freely.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `MCP_CONFIG_FILE` | `$FORGE_DATA_DIR/mcp.json` | MCP server configurations |
+| `MCP_CONFIG_FILE` | `$FORGE_DATA_DIR/mcp.json` | Legacy MCP config path (auto-migrated once with `.bak` backup to SDK-standard `$PI_CONFIG_DIR/mcp.json`) |
 | `MCP_STDIO_TRUST_FILE` | `$FORGE_DATA_DIR/mcp-stdio-trust.json` | Trusted stdio MCP servers |
 | `TOOL_OVERRIDES_FILE` | `$FORGE_DATA_DIR/tool-overrides.json` | Per-project tool enable/disable overrides |
 | `SKILL_OVERRIDES_FILE` | `$FORGE_DATA_DIR/skill-overrides.json` | Per-project skill enable/disable overrides |
@@ -374,29 +378,36 @@ The Git panel shows the current repository's status — modified files, staged c
 
 ## MCP Servers
 
-pi-kot supports Model Context Protocol (MCP) servers — tools, resources, and prompts exposed by external services.
+pi-kot uses the Pi SDK's built-in `createMcpExtension` + `createToolSearchExtension` + `createCodemodeExtension` stack, sharing the exact same `mcp.json` (`mcpServers` shape) as the Pi CLI:
 
-### Adding a server
+- Global config: `~/.pi/agent/mcp.json` (`~/.pi/agent-dev/mcp.json` in `PIKOT_MODE=dev`)
+- Project config: `<project>/.pi/mcp.json` (stdio servers require project trust)
 
-1. Open **Settings** → **MCP** tab
-2. Click **Add Server**
-3. Choose **Stdio** (local command) or **HTTP** (remote URL)
-4. Configure and save
+### Adding & configuring a server
+
+1. Open **Settings → Extensions → MCP Servers** (or type `/mcp` in chat)
+2. Click **+** to add a **Stdio** or **HTTP** server
+3. Pick an **Exposure** mode:
+   - **Codemode** *(default)*: lowest context cost — tool schemas stay out of the prompt and are discovered/called via JS scripts
+   - **Deferred**: low context cost — loaded on demand via `tool_search`
+   - **Direct**: always declared to the model (highest token cost)
+   - **Hidden**: registered internally, unreachable by the model
+4. Add an optional one-line **Description** (recommended for `Codemode` / `Deferred` servers) and **Timeout (s)**
 
 ### Managing tools
 
-Each MCP server exposes tools that the agent can use. You can enable/disable individual tools per project from the MCP settings panel.
+Expand any server row to switch its exposure in 1 click, probe/reconnect, edit/remove, or toggle individual tools globally and per project.
 
 ---
 
 ## Codemode (JS Tool Orchestration)
 
-pi-kot embeds Pi Coding Agent SDK 1.1's native **Codemode** engine (`builtin:codemode`). Instead of making sequential round trips to the LLM (burning thousands of tokens for intermediate file reads or web fetches), the model writes and executes a sandboxed JavaScript script that calls tools directly in parallel or in loops.
+pi-kot embeds the Pi Coding Agent SDK `1.12.0` built-in **Codemode** engine (`createCodemodeExtension`). Instead of making sequential round trips to the LLM (burning thousands of tokens for intermediate file reads or web fetches), the model writes and executes a sandboxed JavaScript script that calls tools directly in parallel or in loops.
 
 ### Features
-- **30%–50% Token Reduction**: Raw intermediate data (such as heavy web scrapes or multi-file reads) stays inside the sandbox runtime and never pollutes the LLM context history.
-- **Native MCP Fusion**: Active MCP tools are automatically exposed as async functions in the sandbox (`await tools.<server>__<tool>(...)`).
-- **Interactive UI Card**: Emits a `💻 Codemode` card showing the orchestration code, wall-clock execution time, and stdout console logs.
+- **Lower Prompt Token Cost**: Raw intermediate data stays inside the sandbox runtime, and `codemode` / `deferred` MCP tool schemas remain out of the model's tool declarations.
+- **Native MCP Fusion**: Scripts discover tools with `api()` / `searchTools()` and invoke them via `await tools.mcp__<server>__<tool>(...)`.
+- **Interactive UI Card**: Shows a `💻 Codemode` card with execution code, duration, stdout logs, and expandable **nested call rows** (status, short tool name, args, and timing) read from SDK `details.calls`.
 
 ### Guide & Tip for Small / Local Models (9B and below)
 Unlike bash commands that stream standard output automatically, JavaScript functions inside Codemode return data. Small models should be guided to explicitly print return values with `console.log()`:
@@ -447,17 +458,19 @@ pi-kot can render agent-created content inline in chat — HTML pages, SVG image
 
 ## Settings
 
-Access settings via the **⚙** icon in the header.
+Access settings via the **⚙** icon in the header. Settings are organized into a searchable grouped rail on desktop (drill-down list on mobile):
 
-| Tab | What you can configure |
-| --- | --- |
-| **Appearance** | Theme picker, language (English / 简体中文), sticky user header, show token usage, image compression, trail default view — all **persisted server-side** |
-| **Providers** | View configured providers, add/remove API keys, add custom providers, raw models.json editor |
-| **Agent** | Default provider, default model, thinking level, model scope (hide unused models with **bulk select toggles**), orchestrator model |
-| **General** | Server & SDK versions, update check, reload page |
-| **Extensions ⚗️** | Install/manage pi extensions — **install the recommended ones to unlock features** |
-| **Skills** | Enable/disable agent skills |
-| **Tunnel 🚇** | Tunnel provider install check, diagnostics, start/stop tunnel, copy public URL |
+| Group | Section | What you can configure |
+| --- | --- | --- |
+| **Personalize** | **Appearance** | Theme, accent color, custom message bubble colors, inline code styling |
+| | **Chat** | Trail grouping & default view, thinking visibility, sticky user header, fly-to-top, token usage, turn changes, image compression, swipe sidebar |
+| **Models & Agent** | **Providers** | API keys, custom providers, raw `models.json` editor |
+| | **Agent** | Default provider/model, thinking level, model scope (bulk toggles), orchestrator model |
+| **Extensions** | **Packages** | Install, update, and toggle pi extensions (plus recommended picks) |
+| | **Skills** | Enable/disable agent skills globally and per project |
+| | **MCP Servers** | Opens `MCPPanel` to manage SDK `mcp.json` servers and exposure modes |
+| **System** | **Remote Access** | Tunnel provider install check, diagnostics, start/stop tunnel, copy public URL |
+| | **General** | Language (English / 简体中文), **Extension Interface** (`Terminal (TUI)` default / `Dialogs (RPC)` fallback), server & SDK versions, update check, reload page |
 
 ---
 
@@ -467,7 +480,7 @@ Access settings via the **⚙** icon in the header.
 | --- | --- |
 | **UI** | React, TypeScript, Vite, xterm.js, CodeMirror, Zustand |
 | **Server** | Fastify, ws (WebSocket), node-pty |
-| **SDK** | `@earendil-works/pi-coding-agent` (currently 1.1.0) |
+| **SDK** | `@earendil-works/pi-coding-agent` (currently `1.12.0`, `^1.9.0`) |
 | **Auth** | JWT, scrypt password hashing |
 | **State** | Zustand (client), JSONL session files (server) |
 | **i18n** | Lightweight custom registry supporting English & 简体中文 |
