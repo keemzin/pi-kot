@@ -14,11 +14,12 @@ export function useContextData(sessionId: string | undefined) {
     }
 
     const fetch = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const res = await getSessionContext(sessionId);
         setData(res);
       } catch {
-        setData(null);
+        // Preserve last known context reading across transient fetch errors.
       }
     };
 
@@ -33,6 +34,57 @@ export function useContextData(sessionId: string | undefined) {
   return data;
 }
 
+export function ContextRing({
+  percent,
+  size = 16,
+  strokeWidth = 2,
+}: {
+  percent: number | null | undefined;
+  size?: number;
+  strokeWidth?: number;
+}) {
+  const hasValue = typeof percent === "number" && Number.isFinite(percent);
+  const clamped = hasValue ? Math.max(0, Math.min(100, percent)) : 0;
+  const r = (size - strokeWidth) / 2;
+  const center = size / 2;
+  const circumference = 2 * Math.PI * r;
+  const dashOffset = circumference * (1 - clamped / 100);
+  const tone = clamped >= 85 ? "danger" : clamped >= 60 ? "warn" : "ok";
+
+  return (
+    <svg
+      className={`ctx-pill-ring ctx-ring-${tone}`}
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      aria-hidden="true"
+    >
+      <circle
+        className="ctx-pill-ring-track"
+        cx={center}
+        cy={center}
+        r={r}
+        fill="none"
+        strokeWidth={strokeWidth}
+      />
+      {clamped > 0 && (
+        <circle
+          className="ctx-pill-ring-fill"
+          cx={center}
+          cy={center}
+          r={r}
+          fill="none"
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          transform={`rotate(-90 ${center} ${center})`}
+        />
+      )}
+    </svg>
+  );
+}
+
 export function ContextPill({
   data,
   active,
@@ -45,18 +97,20 @@ export function ContextPill({
   const pct = data?.contextUsage?.percent ?? null;
   if (pct === null) return null;
 
-  const rounded = Math.round(pct);
+  const rounded = Math.max(0, Math.min(100, Math.round(pct)));
+  const tone = rounded >= 85 ? "danger" : rounded >= 60 ? "warn" : "ok";
 
   return (
     <button
       type="button"
-      className={`ctx-pill${active ? " active" : ""}`}
+      className={`ctx-pill ctx-pill-${tone}${active ? " active" : ""}`}
       onClick={() => data !== null && onInspect(data)}
-      title={`Context: ${data!.contextUsage!.tokens?.toLocaleString() ?? "?"} / ${data!.contextUsage!.contextWindow.toLocaleString()} tokens`}
+      title={`Context: ${data!.contextUsage!.tokens?.toLocaleString() ?? "?"} / ${data!.contextUsage!.contextWindow.toLocaleString()} tokens (${rounded}%)`}
+      aria-label={`Context usage ${rounded}%`}
       aria-expanded={Boolean(active)}
     >
-      <span className="ctx-pill-dot" />
-      {rounded}%
+      <ContextRing percent={pct} size={16} strokeWidth={2} />
+      <span className="ctx-pill-pct">{rounded}%</span>
     </button>
   );
 }

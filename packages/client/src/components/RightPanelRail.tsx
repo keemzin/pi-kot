@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-	PieChart,
 	FolderOpen,
 	GitBranch,
 	Terminal,
@@ -14,7 +13,7 @@ import {
 import { getStoredToken } from "../lib/api-client";
 import { useLayoutStore, type ExplorerTab } from "../stores/layout-store";
 import type { SessionContextResponse } from "../lib/api-client/types";
-import { ContextInspectPopover } from "./ContextBar";
+import { ContextInspectPopover, ContextRing } from "./ContextBar";
 import { useI18n } from "../hooks/useI18n";
 
 interface RightPanelRailProps {
@@ -263,7 +262,7 @@ export function RightPanelRail({
 						onHover={setHoveredId}
 						onClick={onToggleInspect}
 					>
-						<PieChart size={16} strokeWidth={1.75} />
+						<ContextRing percent={ctxPctNum} size={18} strokeWidth={2.2} />
 					</RailItem>
 					{inspectData !== undefined && (
 						<ContextInspectPopover

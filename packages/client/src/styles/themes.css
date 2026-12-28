@@ -3903,12 +3903,33 @@ strong {
 	box-shadow: 0 0 10px var(--accent-glow);
 }
 
-.ctx-pill-dot {
-	width: 5px;
-	height: 5px;
-	border-radius: 50%;
-	background: var(--accent);
+.ctx-pill-ring {
+	display: block;
 	flex-shrink: 0;
+}
+
+.ctx-pill-ring-track {
+	stroke: var(--border);
+	opacity: 0.7;
+}
+
+.ctx-pill-ring-fill {
+	stroke: var(--accent);
+	transition: stroke-dashoffset 280ms var(--ease), stroke 200ms var(--ease);
+}
+
+.ctx-pill-warn .ctx-pill-ring-fill,
+.ctx-ring-warn .ctx-pill-ring-fill {
+	stroke: var(--warning, #eab308);
+}
+
+.ctx-pill-danger .ctx-pill-ring-fill,
+.ctx-ring-danger .ctx-pill-ring-fill {
+	stroke: var(--error, #ef4444);
+}
+
+.ctx-pill-pct {
+	line-height: 1;
 }
 
 /* ═══ Context Inspector Popover ═══ */
