@@ -198,7 +198,7 @@ function reconnectDelayMs(attempt: number): number {
 }
 
 function isTerminalCloseCode(code: number): boolean {
-  return code === 1000 || code === 4401 || code === 4404;
+  return code === 1000 || code === 4401 || code === 4404 || code === 4410;
 }
 
 export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
@@ -1296,6 +1296,8 @@ function attachWebSocket(
         msg = "[connection closed (4401): session expired — refresh the page after logging back in]";
       } else if (e.code === 4404) {
         msg = "[connection closed (4404): project no longer exists]";
+      } else if (e.code === 4410) {
+        msg = "[connection closed: SSH workspace is disconnected — reconnect first]";
       }
       term.write(`\r\n${msg}\r\n`);
       return;

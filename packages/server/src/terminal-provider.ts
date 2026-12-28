@@ -277,6 +277,16 @@ export function killPty(ptyId: string): boolean {
   return true;
 }
 
+export function killPtysForProject(projectId: string): number {
+  let count = 0;
+  for (const [ptyId, entry] of Array.from(ptys.entries())) {
+    if (entry.managed.projectId === projectId) {
+      if (killPty(ptyId)) count += 1;
+    }
+  }
+  return count;
+}
+
 export function ptyCount(): number {
   return ptys.size;
 }

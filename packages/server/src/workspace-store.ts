@@ -18,6 +18,7 @@ export interface Project {
   path: string;
   createdAt: string;
   remote?: SshRemoteConfig;
+  remoteDisconnected?: boolean;
 }
 
 export class ProjectNotFoundError extends Error {
@@ -66,6 +67,9 @@ function isProject(v: unknown): v is Project {
   if (typeof v !== "object" || v === null) return false;
   const r = v as Record<string, unknown>;
   if (r.remote !== undefined && !isValidSshRemoteConfig(r.remote)) return false;
+  if (r.remoteDisconnected !== undefined && typeof r.remoteDisconnected !== "boolean") {
+    return false;
+  }
   return (
     typeof r.id === "string" &&
     typeof r.name === "string" &&
@@ -220,6 +224,24 @@ export async function updateProject(
       projects[idx].path = resolvedPath;
     }
 
+    await writeProjects(projects);
+    return projects[idx];
+  });
+}
+
+export async function setProjectRemoteDisconnected(
+  id: string,
+  disconnected: boolean,
+): Promise<Project> {
+  return withProjectsLock(async () => {
+    const projects = await readProjects();
+    const idx = projects.findIndex((p) => p.id === id);
+    if (idx === -1) throw new ProjectNotFoundError(id);
+    if (disconnected) {
+      projects[idx].remoteDisconnected = true;
+    } else {
+      delete projects[idx].remoteDisconnected;
+    }
     await writeProjects(projects);
     return projects[idx];
   });

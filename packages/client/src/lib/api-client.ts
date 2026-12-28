@@ -370,6 +370,7 @@ export interface Project {
   path: string;
   createdAt: string;
   remote?: SshRemoteConfig;
+  remoteDisconnected?: boolean;
 }
 
 export async function listSshHosts(): Promise<{ hosts: SshConfigHost[] }> {
@@ -392,6 +393,24 @@ export async function createRemoteProjectAPI(
   payload: RemoteProjectRequest & { remotePath: string },
 ): Promise<Project> {
   return request<Project>("POST", "/api/v1/projects/remote", payload);
+}
+
+export async function disconnectRemoteProjectAPI(
+  projectId: string,
+): Promise<{ ok: boolean; closedPtys: number }> {
+  return request<{ ok: boolean; closedPtys: number }>(
+    "POST",
+    `/api/v1/projects/${encodeURIComponent(projectId)}/remote/disconnect`,
+  );
+}
+
+export async function reconnectRemoteProjectAPI(
+  projectId: string,
+): Promise<{ ok: boolean; hostname?: string; project?: Project; error?: string }> {
+  return request<{ ok: boolean; hostname?: string; project?: Project; error?: string }>(
+    "POST",
+    `/api/v1/projects/${encodeURIComponent(projectId)}/remote/reconnect`,
+  );
 }
 
 export interface BrowseSuggestions {

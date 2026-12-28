@@ -167,6 +167,12 @@ export const promptRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Expand @-file references before sending to the LLM
       const project = await getProject(live.projectId);
+      if (project?.remote && project.remoteDisconnected) {
+        return reply.code(409).send({
+          error: "remote_disconnected",
+          message: "Remote SSH workspace is disconnected. Reconnect first before sending prompts.",
+        });
+      }
       if (project !== undefined && !project.remote) {
         text = await expandFileReferences(text, project.path);
       }

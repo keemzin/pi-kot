@@ -125,6 +125,16 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
       if (projectId) {
         const project = await getProject(projectId);
         if (project?.remote) {
+          if (project.remoteDisconnected) {
+            socket.send(
+              JSON.stringify({
+                type: "error",
+                message: "SSH workspace is disconnected. Reconnect first to open a terminal.",
+              }),
+            );
+            socket.close(4410, "remote_disconnected");
+            return;
+          }
           remoteProject = project;
         } else if (project && existsSync(project.path)) {
           projectCwd = project.path;

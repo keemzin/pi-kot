@@ -5,6 +5,7 @@ import {
   createProject,
   createRemoteProject,
   updateProject,
+  setProjectRemoteDisconnected,
   deleteProject,
   reorderProjects,
   ProjectNotFoundError,
@@ -13,11 +14,13 @@ import {
   InvalidProjectOrderError,
 } from "../workspace-store.js";
 import {
+  getControlSocketPath,
   listSshConfigHosts,
   normalizeSshRemoteConfig,
   type SshRemoteConfig,
 } from "../ssh/config.js";
-import { listRemoteDirs, testSshConnection } from "../ssh/transport.js";
+import { closeControlSocket, listRemoteDirs, testSshConnection } from "../ssh/transport.js";
+import { killPtysForProject } from "../terminal-provider.js";
 import {
   validateCloneUrl,
   cloneRepository,
@@ -59,6 +62,7 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
                     name: { type: "string" },
                     path: { type: "string" },
                     createdAt: { type: "string" },
+                    remoteDisconnected: { type: "boolean" },
                     remote: {
                       type: "object",
                       required: ["type", "host", "remotePath"],
@@ -238,6 +242,7 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
                     name: { type: "string" },
                     path: { type: "string" },
                     createdAt: { type: "string" },
+                    remoteDisconnected: { type: "boolean" },
                     remote: {
                       type: "object",
                       required: ["type", "host", "remotePath"],
@@ -418,9 +423,22 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (req, reply) => {
       try {
+        const existing = await getProject(req.params.id);
         await deleteProject(req.params.id);
         // Clean up system-prompt addendum so orphaned entries don't accumulate
         await clearProjectSystemPromptAddendum(req.params.id).catch(() => undefined);
+        // Clean up SSH PTYs and mux socket when removing a remote project (unless another project shares the socket)
+        if (existing?.remote) {
+          killPtysForProject(req.params.id);
+          const socketPath = getControlSocketPath(existing.remote);
+          const remaining = await listProjects();
+          const stillInUse = remaining.some(
+            (p) => p.remote && getControlSocketPath(p.remote) === socketPath,
+          );
+          if (!stillInUse) {
+            void closeControlSocket(existing.remote).catch(() => undefined);
+          }
+        }
         return { deleted: true };
       } catch (err) {
         if (err instanceof ProjectNotFoundError) {
@@ -894,6 +912,105 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
         }
         throw err;
       }
+    },
+  );
+
+  // POST /api/v1/projects/:id/remote/disconnect — close active SSH PTYs and multiplexed control socket
+  fastify.post<{
+    Params: { id: string };
+  }>(
+    "/projects/:id/remote/disconnect",
+    {
+      schema: {
+        description: "Disconnect an SSH remote project by killing its active PTYs and closing its multiplexed control socket.",
+        tags: ["projects"],
+        params: {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+        response: {
+          200: {
+            type: "object",
+            required: ["ok", "closedPtys"],
+            properties: {
+              ok: { type: "boolean" },
+              closedPtys: { type: "integer" },
+            },
+          },
+          400: {
+            type: "object",
+            properties: { error: { type: "string" }, message: { type: "string" } },
+          },
+          404: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const project = await getProject(req.params.id);
+      if (!project) {
+        return reply.code(404).send({ error: "project_not_found" });
+      }
+      if (!project.remote) {
+        return reply.code(400).send({
+          error: "not_remote_project",
+          message: "Project is not an SSH remote workspace",
+        });
+      }
+      const closedPtys = killPtysForProject(project.id);
+      await setProjectRemoteDisconnected(project.id, true);
+      const socketPath = getControlSocketPath(project.remote);
+      const allProjects = await listProjects();
+      const stillInUse = allProjects.some(
+        (p) =>
+          p.id !== project.id &&
+          p.remote &&
+          !p.remoteDisconnected &&
+          getControlSocketPath(p.remote) === socketPath,
+      );
+      if (!stillInUse) {
+        await closeControlSocket(project.remote);
+      }
+      return { ok: true, closedPtys };
+    },
+  );
+
+  // POST /api/v1/projects/:id/remote/reconnect — verify SSH connectivity and clear disconnected state
+  fastify.post<{
+    Params: { id: string };
+  }>(
+    "/projects/:id/remote/reconnect",
+    {
+      schema: {
+        description: "Verify SSH connectivity and reconnect a manually disconnected remote project.",
+        tags: ["projects"],
+        params: {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const project = await getProject(req.params.id);
+      if (!project) {
+        return reply.code(404).send({ ok: false, error: "Project not found" });
+      }
+      if (!project.remote) {
+        return reply.code(400).send({ ok: false, error: "Project is not an SSH remote workspace" });
+      }
+      const test = await testSshConnection(project.remote, project.remote.remotePath);
+      if (!test.ok) {
+        return reply.code(400).send({
+          ok: false,
+          error: test.error ?? "Failed to reconnect to remote SSH host",
+        });
+      }
+      const updated = await setProjectRemoteDisconnected(project.id, false);
+      return { ok: true, hostname: test.hostname, project: updated };
     },
   );
 };

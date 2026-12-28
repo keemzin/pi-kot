@@ -18,6 +18,7 @@ import {
   Settings,
   LogOut,
   RotateCcw,
+  Unplug,
 } from "lucide-react";
 import { useSessionStore } from "./stores/session-store";
 import { ChatView } from "./components/ChatView";
@@ -53,6 +54,7 @@ import { usePreferencesStore } from "./stores/preferences-store";
 import { useI18n } from "./hooks/useI18n";
 import { fetchAndApplyUiSettings } from "./lib/apply-ui-settings";
 import { useProcessesStore, selectRunningCount } from "./stores/processes-store";
+import { useExtensionUIStore } from "./stores/extension-ui-store";
 
 import type { SessionContextResponse } from "./lib/api-client/types";
 import {
@@ -65,6 +67,8 @@ import {
   fetchProviders,
   type ProviderGroup,
   getSessionModel,
+  disconnectRemoteProjectAPI,
+  reconnectRemoteProjectAPI,
 } from "./lib/api-client";
 
 // Module-level guard against React StrictMode double-invocation
@@ -141,6 +145,12 @@ export function App() {
   const [renameValue, setRenameValue] = useState("");
   const [showArchived, setShowArchived] = useState<string | undefined>();
   const [projectToDelete, setProjectToDelete] = useState<string | undefined>();
+  const [reconnectPrompt, setReconnectPrompt] = useState<
+    | { projectId: string; sessionId?: string; action: "project" | "session" | "menu" }
+    | undefined
+  >();
+  const [reconnecting, setReconnecting] = useState(false);
+  const [reconnectError, setReconnectError] = useState<string | undefined>();
   const [inspectData, setInspectData] = useState<SessionContextResponse | undefined>(undefined);
   const [expandedWorkerGroups, setExpandedWorkerGroups] = useState<Set<string>>(new Set());
   const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -259,16 +269,20 @@ export function App() {
   const [showMobileActions, setShowMobileActions] = useState(false);
 
   useEffect(() => {
-    if (projectToDelete === undefined && !showPrompt) return;
+    if (projectToDelete === undefined && reconnectPrompt === undefined && !showPrompt) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (projectToDelete !== undefined) setProjectToDelete(undefined);
+        if (reconnectPrompt !== undefined && !reconnecting) {
+          setReconnectPrompt(undefined);
+          setReconnectError(undefined);
+        }
         if (showPrompt) setShowPrompt(false);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [projectToDelete, showPrompt]);
+  }, [projectToDelete, reconnectPrompt, reconnecting, showPrompt]);
 
   const resetDragState = useCallback(() => {
     setDraggingProjectId(undefined);
@@ -838,11 +852,16 @@ export function App() {
                     setShowArchived(undefined);
                     if (scopedProjectId === project.id) {
                       setSidebarScope("all");
-                    } else {
-                      setSidebarScope(project.id);
-                      if (project.id !== activeProjectId) {
-                        void loadProjectSessions(project.id);
-                      }
+                      return;
+                    }
+                    if (project.remote && project.remoteDisconnected) {
+                      setReconnectError(undefined);
+                      setReconnectPrompt({ projectId: project.id, action: "project" });
+                      return;
+                    }
+                    setSidebarScope(project.id);
+                    if (project.id !== activeProjectId) {
+                      void loadProjectSessions(project.id);
                     }
                   }}
                   title={
@@ -877,14 +896,23 @@ export function App() {
                           letterSpacing: "0.03em",
                           padding: "1px 4px",
                           borderRadius: "4px",
-                          background: "var(--accent-subtle)",
-                          color: "var(--accent-text, var(--accent))",
+                          background: project.remoteDisconnected
+                            ? "var(--bg-glass-active, rgba(128,128,128,0.16))"
+                            : "var(--accent-subtle)",
+                          color: project.remoteDisconnected
+                            ? "var(--text-dim)"
+                            : "var(--accent-text, var(--accent))",
                           marginLeft: "4px",
                           flexShrink: 0,
+                          opacity: project.remoteDisconnected ? 0.85 : 1,
                         }}
-                        title={`SSH remote: ${project.remote.host}`}
+                        title={
+                          project.remoteDisconnected
+                            ? `SSH disconnected (${project.remote.host}) — click to reconnect`
+                            : `SSH remote: ${project.remote.host}`
+                        }
                       >
-                        SSH
+                        {project.remoteDisconnected ? "SSH off" : "SSH"}
                       </span>
                     )}
                     {parentHint && (
@@ -970,6 +998,40 @@ export function App() {
                             >
                               {copiedProjectId === project.id ? <Check size={13} /> : <Copy size={13} />}
                               <span>{copiedProjectId === project.id ? "Copied path" : "Copy path"}</span>
+                            </button>
+                          )}
+                          {project.remote && (
+                            <button
+                              type="button"
+                              className="project-context-menu-item"
+                              onClick={() => {
+                                setActiveMenuProjectId(undefined);
+                                if (project.remoteDisconnected) {
+                                  setReconnectError(undefined);
+                                  setReconnectPrompt({ projectId: project.id, action: "menu" });
+                                  return;
+                                }
+                                void disconnectRemoteProjectAPI(project.id)
+                                  .then(async ({ closedPtys }) => {
+                                    await loadProjects();
+                                    useExtensionUIStore.getState().pushNotification({
+                                      type: "info",
+                                      message:
+                                        closedPtys > 0
+                                          ? `Disconnected SSH (${project.remote!.host}) and closed ${closedPtys} terminal${closedPtys === 1 ? "" : "s"}.`
+                                          : `Disconnected SSH (${project.remote!.host}).`,
+                                    });
+                                  })
+                                  .catch((err) => {
+                                    useExtensionUIStore.getState().pushNotification({
+                                      type: "error",
+                                      message: err instanceof Error ? err.message : "Failed to disconnect SSH",
+                                    });
+                                  });
+                              }}
+                            >
+                              <Unplug size={13} />
+                              <span>{project.remoteDisconnected ? "Reconnect SSH" : "Disconnect SSH"}</span>
                             </button>
                           )}
                           {project.name !== "Default" && (
@@ -1138,6 +1200,19 @@ export function App() {
               hideSearch
               hideNewSessionRow
               onSelect={(sessionId, targetProjectId) => {
+                const resolvedProjectId = targetProjectId ?? scopedProjectId ?? activeProjectId;
+                const targetProject = resolvedProjectId
+                  ? projects.find((p) => p.id === resolvedProjectId)
+                  : undefined;
+                if (targetProject?.remote && targetProject.remoteDisconnected) {
+                  setReconnectError(undefined);
+                  setReconnectPrompt({
+                    projectId: targetProject.id,
+                    sessionId,
+                    action: "session",
+                  });
+                  return;
+                }
                 if (targetProjectId && targetProjectId !== activeProjectId) {
                   try {
                     localStorage.setItem("pi-kot/active-project-id", targetProjectId);
@@ -1576,6 +1651,157 @@ export function App() {
 
       {/* Settings Panel overlay */}
       {/* Confirm project delete — matches settings/rewind modal animation */}
+      {reconnectPrompt !== undefined && (() => {
+        const proj = projects.find((p) => p.id === reconnectPrompt.projectId);
+        const openWithoutReconnect = () => {
+          const prompt = reconnectPrompt;
+          setReconnectPrompt(undefined);
+          setReconnectError(undefined);
+          if (prompt.action === "project") {
+            setSidebarScope(prompt.projectId);
+            if (prompt.projectId !== activeProjectId) {
+              void loadProjectSessions(prompt.projectId);
+            }
+          } else if (prompt.action === "session" && prompt.sessionId) {
+            if (prompt.projectId !== activeProjectId) {
+              try {
+                localStorage.setItem("pi-kot/active-project-id", prompt.projectId);
+              } catch {
+                /* private */
+              }
+              useSessionStore.setState({
+                activeProjectId: prompt.projectId,
+                sessions: projectSessions[prompt.projectId] ?? [],
+              });
+            }
+            void setActiveSession(prompt.sessionId);
+            closeSidebarOnMobile();
+          }
+        };
+        const confirmReconnect = async () => {
+          const prompt = reconnectPrompt;
+          setReconnecting(true);
+          setReconnectError(undefined);
+          try {
+            const res = await reconnectRemoteProjectAPI(prompt.projectId);
+            if (!res.ok) {
+              setReconnectError(res.error ?? "Failed to reconnect SSH");
+              return;
+            }
+            await loadProjects();
+            useExtensionUIStore.getState().pushNotification({
+              type: "info",
+              message: `Reconnected SSH${res.hostname ? ` (${res.hostname})` : proj?.remote ? ` (${proj.remote.host})` : ""}.`,
+            });
+            setReconnectPrompt(undefined);
+            setReconnectError(undefined);
+            if (prompt.action === "project") {
+              setSidebarScope(prompt.projectId);
+              if (prompt.projectId !== activeProjectId) {
+                void loadProjectSessions(prompt.projectId);
+              }
+            } else if (prompt.action === "session" && prompt.sessionId) {
+              if (prompt.projectId !== activeProjectId) {
+                try {
+                  localStorage.setItem("pi-kot/active-project-id", prompt.projectId);
+                } catch {
+                  /* private */
+                }
+                useSessionStore.setState({
+                  activeProjectId: prompt.projectId,
+                  sessions: projectSessions[prompt.projectId] ?? [],
+                });
+              }
+              void setActiveSession(prompt.sessionId);
+              closeSidebarOnMobile();
+            }
+          } catch (err) {
+            setReconnectError(err instanceof Error ? err.message : "Failed to reconnect SSH");
+          } finally {
+            setReconnecting(false);
+          }
+        };
+        return (
+          <div className="settings-overlay">
+            <div
+              className="settings-panel rewind-panel"
+              onClick={(e) => e.stopPropagation()}
+              style={{ width: 420, maxWidth: "90vw", height: "auto", minHeight: 0 }}
+            >
+              <header className="settings-header">
+                <span style={{ fontSize: 14, fontWeight: 600 }}>Reconnect SSH?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (reconnecting) return;
+                    setReconnectPrompt(undefined);
+                    setReconnectError(undefined);
+                  }}
+                  className="settings-close"
+                  title="Close"
+                  disabled={reconnecting}
+                >
+                  ✕
+                </button>
+              </header>
+              <div className="settings-body" style={{ padding: "16px" }}>
+                <p style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 14, lineHeight: 1.5 }}>
+                  <strong>{proj?.name ?? "Remote workspace"}</strong>
+                  {proj?.remote && (
+                    <>
+                      {" "}(<code>{proj.remote.user ? `${proj.remote.user}@` : ""}{proj.remote.host}:{proj.remote.remotePath}</code>)
+                    </>
+                  )}{" "}
+                  is currently disconnected. Reconnect now to use remote tools and terminal?
+                </p>
+                {reconnectError && (
+                  <div
+                    className="add-project-dialog-error"
+                    style={{ marginBottom: 14 }}
+                  >
+                    {reconnectError}
+                  </div>
+                )}
+                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReconnectPrompt(undefined);
+                      setReconnectError(undefined);
+                    }}
+                    className="settings-tab"
+                    style={{ padding: "6px 12px", fontSize: 12 }}
+                    disabled={reconnecting}
+                  >
+                    Cancel
+                  </button>
+                  {reconnectPrompt.action !== "menu" && (
+                    <button
+                      type="button"
+                      onClick={openWithoutReconnect}
+                      className="settings-tab"
+                      style={{ padding: "6px 12px", fontSize: 12 }}
+                      disabled={reconnecting}
+                    >
+                      View history only
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void confirmReconnect()}
+                    className="settings-tab settings-tab-active"
+                    style={{ padding: "6px 14px", fontSize: 12 }}
+                    disabled={reconnecting}
+                  >
+                    {reconnecting ? "Reconnecting…" : "Reconnect"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {projectToDelete !== undefined && (
         <div className="settings-overlay">
           <div
