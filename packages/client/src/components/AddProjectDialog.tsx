@@ -779,6 +779,19 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
           {remoteMode ? (
             !sshConnected ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "6px 0" }}>
+                <div
+                  style={{
+                    fontSize: "11px",
+                    lineHeight: 1.4,
+                    padding: "7px 10px",
+                    borderRadius: "var(--radius-sm)",
+                    background: "rgba(245, 158, 11, 0.12)",
+                    border: "1px solid rgba(245, 158, 11, 0.28)",
+                    color: "#d97706",
+                  }}
+                >
+                  <strong>Experimental:</strong> Remote SSH currently supports remote coding tools and a plain SSH login shell. File Explorer, Git panel, and remote <code>.pi</code> / <code>AGENTS.md</code> are not supported yet.
+                </div>
                 {sshHosts.length > 0 && (
                   <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                     <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>

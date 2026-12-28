@@ -363,3 +363,9 @@ Update 2 files to show the extension in the web UI:
 ### SSE observation only (don't use as interception)
 
 `session.subscribe()` events (`tool_execution_start`, `tool_execution_end`, `tool_result`) are **observable only** — they fire after the tool has already executed. You cannot change a tool's return value from these events. Tool replacement via `customTools` is the only way to change behavior.
+
+## 🧪 Remote SSH Workspace (Experimental)
+
+- **Status:** Experimental — isolated on `feature/remote-ssh-workspace`.
+- **Architecture:** The agent loop and JSONL session history still run locally on the pi-kot server; coding tools (`read`, `write`, `edit`, `ls`, `find`, `grep`, `bash`) execute over multiplexed system `ssh` (`BatchMode=yes`, `ControlPersist=5m`), and remote terminals open a plain login shell (`cd <remotePath> && exec "${SHELL:-/bin/sh}" -l`, no `tmux`).
+- **Known limits / guards:** File Explorer and Git routes return `501` for `project.remote` (avoiding macOS `/home` `autofs` hangs), local `process` tool is disabled, and remote `.pi/` / `AGENTS.md` are not loaded yet (`agentsFilesOverride: () => ({ agentsFiles: [] })`). Skills/extensions load from the pi-kot server's `config.piConfigDir`.

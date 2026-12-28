@@ -39,6 +39,7 @@ This project was built out of **love and curiosity**.
 | **🔄 Session persistence** | Sessions survive restarts via JSONL on disk; full chat history stays visible across compaction with inline markers; 15s SSE heartbeats keep backgrounded tabs connected |
 | **🎨 Unified Theme System** | Consistent light/dark theme tokens across panels, modals, inputs, and terminal chrome |
 | **🔌 Remote Access** | Built-in tunnel helper UI for exposing local pi-kot traffic via supported providers, with install checks, diagnostics, and one-click start/stop |
+| **🛰️ Remote SSH (Experimental)** | Connect to a remote host via system `ssh` (key/agent auth), browse and mount a remote folder as a workspace, run agent coding tools over multiplexed SSH, and open a plain remote login shell. File Explorer, Git panel, and remote `.pi` / `AGENTS.md` are not yet supported |
 | **📦 Extensions** | Discover and install pi extensions from the UI — some features only appear after installing the right extension |
 | **🎨 Artifacts** | Agent-created HTML, SVG, Mermaid diagrams, and other files render inline in chat via double-sandboxed previews |
 | **📎 Per-Turn Changes & Composer Bar** | Per-turn changes card with live `+N −M` deltas and `A`/`M` badges, plus a composer status bar with project switcher (new sessions), branch picker, and repo-wide pending changes popover |
