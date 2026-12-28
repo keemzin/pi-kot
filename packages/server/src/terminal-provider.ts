@@ -50,6 +50,10 @@ function ensureSpawnHelperExecutable(): void {
 
 export interface SpawnOptions {
   shell?: string;
+  /** Optional explicit argv for the spawned command (e.g. ssh -t ...). */
+  args?: string[];
+  /** Optional display cwd reported back to the client. */
+  displayCwd?: string;
   cwd: string;
   env?: NodeJS.ProcessEnv;
   cols?: number;
@@ -108,7 +112,7 @@ export function spawnPty(opts: SpawnOptions): ManagedPty {
   delete env.PI_API_KEY;
 
   ensureSpawnHelperExecutable();
-  const proc = nodePty.spawn(shell, [], {
+  const proc = nodePty.spawn(shell, opts.args ?? [], {
     name: "xterm-color",
     cols,
     rows,
@@ -122,7 +126,7 @@ export function spawnPty(opts: SpawnOptions): ManagedPty {
     tabId: opts.tabId,
     projectId: opts.projectId,
     process: proc,
-    cwd: opts.cwd,
+    cwd: opts.displayCwd ?? opts.cwd,
   };
 
   const entry: Entry = {

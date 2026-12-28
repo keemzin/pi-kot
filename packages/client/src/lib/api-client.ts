@@ -320,11 +320,63 @@ export async function deleteArchivedSession(
 
 // ---- Projects ----
 
+export interface SshRemoteConfig {
+  type: "ssh";
+  host: string;
+  user?: string;
+  port?: number;
+  keyPath?: string;
+  remotePath: string;
+}
+
+export interface SshConfigHost {
+  alias: string;
+  hostName?: string;
+  user?: string;
+  port?: number;
+  identityFile?: string;
+}
+
+export interface RemoteTestResult {
+  ok: boolean;
+  error?: string;
+  hostname?: string;
+  resolvedPath?: string;
+  shell?: string;
+  isGitRepo?: boolean;
+}
+
+export interface RemoteProjectRequest {
+  name?: string;
+  host: string;
+  user?: string;
+  port?: number;
+  keyPath?: string;
+  remotePath: string;
+}
+
 export interface Project {
   id: string;
   name: string;
   path: string;
   createdAt: string;
+  remote?: SshRemoteConfig;
+}
+
+export async function listSshHosts(): Promise<{ hosts: SshConfigHost[] }> {
+  return request<{ hosts: SshConfigHost[] }>("GET", "/api/v1/projects/remote/ssh-hosts");
+}
+
+export async function testRemoteProject(
+  payload: RemoteProjectRequest,
+): Promise<RemoteTestResult> {
+  return request<RemoteTestResult>("POST", "/api/v1/projects/remote/test", payload);
+}
+
+export async function createRemoteProjectAPI(
+  payload: RemoteProjectRequest,
+): Promise<Project> {
+  return request<Project>("POST", "/api/v1/projects/remote", payload);
 }
 
 export interface BrowseSuggestions {

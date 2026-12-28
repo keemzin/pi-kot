@@ -845,7 +845,13 @@ export function App() {
                       }
                     }
                   }}
-                  title={project.path ? `${project.name} (${project.path})` : project.name}
+                  title={
+                    project.remote
+                      ? `${project.name} (ssh://${project.remote.user ? `${project.remote.user}@` : ""}${project.remote.host}${project.remote.port && project.remote.port !== 22 ? `:${project.remote.port}` : ""}${project.remote.remotePath})`
+                      : project.path
+                        ? `${project.name} (${project.path})`
+                        : project.name
+                  }
                   role="button"
                   tabIndex={0}
                   style={{ opacity: isDragging ? 0.55 : 1 }}
@@ -863,6 +869,24 @@ export function App() {
 
                   <div className="project-name-wrapper">
                     <span className="sidebar-project-name">{project.name}</span>
+                    {project.remote && (
+                      <span
+                        style={{
+                          fontSize: "9px",
+                          fontWeight: 600,
+                          letterSpacing: "0.03em",
+                          padding: "1px 4px",
+                          borderRadius: "4px",
+                          background: "var(--accent-subtle)",
+                          color: "var(--accent-text, var(--accent))",
+                          marginLeft: "4px",
+                          flexShrink: 0,
+                        }}
+                        title={`SSH remote: ${project.remote.host}`}
+                      >
+                        SSH
+                      </span>
+                    )}
                     {parentHint && (
                       <span className="project-path-tag" title={project.path}>
                         {parentHint}

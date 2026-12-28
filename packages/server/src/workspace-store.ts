@@ -3,12 +3,21 @@ import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
+import {
+  formatRemoteDisplayPath,
+  isValidSshRemoteConfig,
+  normalizeSshRemoteConfig,
+  type SshRemoteConfig,
+} from "./ssh/config.js";
+
+export type { SshRemoteConfig } from "./ssh/config.js";
 
 export interface Project {
   id: string;
   name: string;
   path: string;
   createdAt: string;
+  remote?: SshRemoteConfig;
 }
 
 export class ProjectNotFoundError extends Error {
@@ -56,6 +65,7 @@ function withProjectsLock<T>(fn: () => Promise<T>): Promise<T> {
 function isProject(v: unknown): v is Project {
   if (typeof v !== "object" || v === null) return false;
   const r = v as Record<string, unknown>;
+  if (r.remote !== undefined && !isValidSshRemoteConfig(r.remote)) return false;
   return (
     typeof r.id === "string" &&
     typeof r.name === "string" &&
@@ -142,6 +152,40 @@ export async function createProject(
       name: trimmed,
       path: resolvedPath,
       createdAt: new Date().toISOString(),
+    };
+
+    projects.push(project);
+    await writeProjects(projects);
+    return project;
+  });
+}
+
+export async function createRemoteProject(
+  name: string,
+  remoteInput: SshRemoteConfig,
+): Promise<Project> {
+  const remote = normalizeSshRemoteConfig(remoteInput);
+  const trimmed = name.trim();
+  const displayName =
+    trimmed.length > 0
+      ? trimmed
+      : remote.remotePath.split("/").filter(Boolean).pop() || remote.host;
+  const displayKey = formatRemoteDisplayPath(remote);
+
+  return withProjectsLock(async () => {
+    const projects = await readProjects();
+    for (const p of projects) {
+      if (p.remote && formatRemoteDisplayPath(p.remote) === displayKey) {
+        throw new DuplicatePathError(displayKey);
+      }
+    }
+
+    const project: Project = {
+      id: randomUUID(),
+      name: displayName,
+      path: remote.remotePath,
+      createdAt: new Date().toISOString(),
+      remote,
     };
 
     projects.push(project);

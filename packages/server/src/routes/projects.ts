@@ -3,6 +3,7 @@ import {
   listProjects,
   getProject,
   createProject,
+  createRemoteProject,
   updateProject,
   deleteProject,
   reorderProjects,
@@ -11,6 +12,12 @@ import {
   DuplicatePathError,
   InvalidProjectOrderError,
 } from "../workspace-store.js";
+import {
+  listSshConfigHosts,
+  normalizeSshRemoteConfig,
+  type SshRemoteConfig,
+} from "../ssh/config.js";
+import { testSshConnection } from "../ssh/transport.js";
 import {
   validateCloneUrl,
   cloneRepository,
@@ -52,6 +59,18 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
                     name: { type: "string" },
                     path: { type: "string" },
                     createdAt: { type: "string" },
+                    remote: {
+                      type: "object",
+                      required: ["type", "host", "remotePath"],
+                      properties: {
+                        type: { type: "string", enum: ["ssh"] },
+                        host: { type: "string" },
+                        user: { type: "string" },
+                        port: { type: "integer" },
+                        keyPath: { type: "string" },
+                        remotePath: { type: "string" },
+                      },
+                    },
                   },
                 },
               },
@@ -219,6 +238,18 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
                     name: { type: "string" },
                     path: { type: "string" },
                     createdAt: { type: "string" },
+                    remote: {
+                      type: "object",
+                      required: ["type", "host", "remotePath"],
+                      properties: {
+                        type: { type: "string", enum: ["ssh"] },
+                        host: { type: "string" },
+                        user: { type: "string" },
+                        port: { type: "integer" },
+                        keyPath: { type: "string" },
+                        remotePath: { type: "string" },
+                      },
+                    },
                   },
                 },
               },
@@ -656,6 +687,158 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       close();
+    },
+  );
+
+  const remoteBodySchema = {
+    type: "object",
+    required: ["host", "remotePath"],
+    additionalProperties: false,
+    properties: {
+      name: { type: "string" },
+      host: { type: "string", minLength: 1 },
+      user: { type: "string" },
+      port: { type: "integer", minimum: 1, maximum: 65535 },
+      keyPath: { type: "string" },
+      remotePath: { type: "string", minLength: 1 },
+    },
+  } as const;
+
+  // GET /api/v1/projects/remote/ssh-hosts — parsed concrete Host aliases from ~/.ssh/config
+  fastify.get(
+    "/projects/remote/ssh-hosts",
+    {
+      schema: {
+        description: "List concrete Host aliases parsed from ~/.ssh/config.",
+        tags: ["projects"],
+        response: {
+          200: {
+            type: "object",
+            required: ["hosts"],
+            properties: {
+              hosts: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["alias"],
+                  properties: {
+                    alias: { type: "string" },
+                    hostName: { type: "string" },
+                    user: { type: "string" },
+                    port: { type: "integer" },
+                    identityFile: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    async () => {
+      const hosts = await listSshConfigHosts();
+      return { hosts };
+    },
+  );
+
+  // POST /api/v1/projects/remote/test — verify SSH key/agent connection & remote directory
+  fastify.post<{
+    Body: {
+      host: string;
+      user?: string;
+      port?: number;
+      keyPath?: string;
+      remotePath: string;
+    };
+  }>(
+    "/projects/remote/test",
+    {
+      schema: {
+        description: "Test SSH key/agent connectivity and verify remotePath is a directory.",
+        tags: ["projects"],
+        body: remoteBodySchema,
+      },
+    },
+    async (req, reply) => {
+      let remote: SshRemoteConfig;
+      try {
+        remote = normalizeSshRemoteConfig({
+          type: "ssh",
+          host: req.body.host,
+          user: req.body.user,
+          port: req.body.port,
+          keyPath: req.body.keyPath,
+          remotePath: req.body.remotePath,
+        });
+      } catch (err) {
+        return reply.code(400).send({
+          ok: false,
+          error: err instanceof Error ? err.message : "Invalid SSH configuration",
+        });
+      }
+      const result = await testSshConnection(remote);
+      return result;
+    },
+  );
+
+  // POST /api/v1/projects/remote — verify and register an SSH remote project
+  fastify.post<{
+    Body: {
+      name?: string;
+      host: string;
+      user?: string;
+      port?: number;
+      keyPath?: string;
+      remotePath: string;
+    };
+  }>(
+    "/projects/remote",
+    {
+      schema: {
+        description: "Create a remote SSH workspace project after verifying connection.",
+        tags: ["projects"],
+        body: remoteBodySchema,
+      },
+    },
+    async (req, reply) => {
+      let remote: SshRemoteConfig;
+      try {
+        remote = normalizeSshRemoteConfig({
+          type: "ssh",
+          host: req.body.host,
+          user: req.body.user,
+          port: req.body.port,
+          keyPath: req.body.keyPath,
+          remotePath: req.body.remotePath,
+        });
+      } catch (err) {
+        return reply.code(400).send({
+          error: "invalid_remote",
+          message: err instanceof Error ? err.message : "Invalid SSH configuration",
+        });
+      }
+
+      const test = await testSshConnection(remote);
+      if (!test.ok) {
+        return reply.code(400).send({
+          error: "ssh_connection_failed",
+          message: test.error ?? "Failed to connect to remote host",
+        });
+      }
+
+      const resolvedRemote: SshRemoteConfig = {
+        ...remote,
+        remotePath: test.resolvedPath ?? remote.remotePath,
+      };
+      try {
+        const project = await createRemoteProject(req.body.name ?? "", resolvedRemote);
+        return reply.code(201).send(project);
+      } catch (err) {
+        if (err instanceof DuplicatePathError) {
+          return reply.code(409).send({ error: "duplicate_path", message: err.message });
+        }
+        throw err;
+      }
     },
   );
 };

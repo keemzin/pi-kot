@@ -552,7 +552,7 @@ function friendlySourceName(src: string): string {
       let projectPath: string | undefined;
       if (projectId !== undefined) {
         const project = await getProject(projectId);
-        if (project !== undefined) {
+        if (project !== undefined && !project.remote) {
           projectPath = project.path;
         }
       }
@@ -600,7 +600,7 @@ function friendlySourceName(src: string): string {
       let discoveryCwd = config.workspacePath;
       if (projectId !== undefined) {
         const project = await getProject(projectId);
-        if (project !== undefined) {
+        if (project !== undefined && !project.remote) {
           discoveryCwd = project.path;
         }
       }

@@ -167,7 +167,7 @@ export const promptRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Expand @-file references before sending to the LLM
       const project = await getProject(live.projectId);
-      if (project !== undefined) {
+      if (project !== undefined && !project.remote) {
         text = await expandFileReferences(text, project.path);
       }
 
@@ -344,7 +344,7 @@ export const promptRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Expand @-file references
       const project = await getProject(live.projectId);
-      if (project !== undefined) {
+      if (project !== undefined && !project.remote) {
         text = await expandFileReferences(text, project.path);
       }
 

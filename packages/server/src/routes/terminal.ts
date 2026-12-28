@@ -118,12 +118,15 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
-      // Resolve project for cwd
+      // Resolve project for cwd (or SSH remote PTY)
       const projectId = query.projectId;
       let projectCwd: string | undefined;
+      let remoteProject: Awaited<ReturnType<typeof getProject>> | undefined;
       if (projectId) {
         const project = await getProject(projectId);
-        if (project && existsSync(project.path)) {
+        if (project?.remote) {
+          remoteProject = project;
+        } else if (project && existsSync(project.path)) {
           projectCwd = project.path;
         }
       }
@@ -132,6 +135,8 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Reattach path: if tabId is provided and a PTY exists, reuse it
       const requestedTabId = query.tabId;
+      const effectiveTabId = requestedTabId ?? `srv-${Date.now().toString(36)}`;
+      const effectiveProjectId = projectId ?? "_default";
       let managed: ReturnType<typeof spawnPty> | undefined;
       let reattached = false;
 
@@ -145,11 +150,24 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
 
       if (managed === undefined) {
         try {
-          managed = spawnPty({
-            cwd,
-            tabId: requestedTabId ?? `srv-${Date.now().toString(36)}`,
-            projectId: projectId ?? "_default",
-          });
+          if (remoteProject?.remote) {
+            const { buildSshPtyArgs, buildTmuxSessionName, formatRemoteDisplayPath } = await import("../ssh/config.js");
+            const tmuxSessionName = buildTmuxSessionName(effectiveProjectId, effectiveTabId);
+            managed = spawnPty({
+              shell: "ssh",
+              args: buildSshPtyArgs(remoteProject.remote, tmuxSessionName),
+              cwd: existsSync(config.workspacePath) ? config.workspacePath : "/tmp",
+              displayCwd: formatRemoteDisplayPath(remoteProject.remote),
+              tabId: effectiveTabId,
+              projectId: effectiveProjectId,
+            });
+          } else {
+            managed = spawnPty({
+              cwd,
+              tabId: effectiveTabId,
+              projectId: effectiveProjectId,
+            });
+          }
         } catch (err) {
           log.error({ err }, "pty spawn failed");
           socket.send(JSON.stringify({ type: "error", message: "Failed to spawn PTY" }));
@@ -164,7 +182,7 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
       );
 
       // Send open confirmation
-      socket.send(JSON.stringify({ type: "open", id: managed.ptyId, cwd, reattached }));
+      socket.send(JSON.stringify({ type: "open", id: managed.ptyId, cwd: managed.cwd, reattached }));
 
       // Attach sink: PTY output → binary WebSocket frames
       const closeOnDisplace = (): void => {
@@ -219,6 +237,18 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
         exitDisposable.dispose();
         if (killOnClose) {
           killPty(managed.ptyId);
+          if (remoteProject?.remote) {
+            const remoteCfg = remoteProject.remote;
+            void Promise.all([
+              import("../ssh/config.js"),
+              import("../ssh/transport.js"),
+            ]).then(([{ buildTmuxSessionName }, { killRemoteTmuxSession }]) =>
+              killRemoteTmuxSession(
+                remoteCfg,
+                buildTmuxSessionName(effectiveProjectId, managed.tabId),
+              ),
+            ).catch(() => undefined);
+          }
           log.info({ ptyId: managed.ptyId, tabId: managed.tabId, reason }, "terminal closed");
           return;
         }

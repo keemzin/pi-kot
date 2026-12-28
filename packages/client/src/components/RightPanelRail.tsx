@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { getStoredToken } from "../lib/api-client";
 import { useLayoutStore, type ExplorerTab } from "../stores/layout-store";
+import { useSessionStore } from "../stores/session-store";
 import type { SessionContextResponse } from "../lib/api-client/types";
 import { ContextInspectPopover, ContextRing } from "./ContextBar";
 import { useI18n } from "../hooks/useI18n";
@@ -38,10 +39,13 @@ interface RightPanelRailProps {
 
 function useGitChangedCount(projectId: string | undefined): number {
 	const fileChangeTick = useLayoutStore((s) => s.fileChangeTick);
+	const isRemoteProject = useSessionStore(
+		(s) => Boolean(projectId && s.projects.find((p) => p.id === projectId)?.remote),
+	);
 	const [count, setCount] = useState(0);
 
 	useEffect(() => {
-		if (!projectId) {
+		if (!projectId || isRemoteProject) {
 			setCount(0);
 			return;
 		}
@@ -84,7 +88,7 @@ function useGitChangedCount(projectId: string | undefined): number {
 			window.removeEventListener("focus", onFocus);
 			document.removeEventListener("visibilitychange", onFocus);
 		};
-	}, [projectId, fileChangeTick]);
+	}, [projectId, isRemoteProject, fileChangeTick]);
 
 	return count;
 }

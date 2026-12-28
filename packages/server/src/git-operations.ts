@@ -269,6 +269,7 @@ async function runGit(cwd: string, args: string[]): Promise<RunResult> {
       cwd,
       maxBuffer: MAX_BUFFER,
       env: gitEnv(),
+      timeout: 15_000,
     });
     return { stdout, stderr, exitCode: 0 };
   } catch (err) {
@@ -335,6 +336,7 @@ export async function runGitRaw(
       cwd,
       maxBuffer: opts.maxBuffer ?? MAX_BUFFER,
       env: gitEnv(),
+      timeout: 15_000,
     });
     return { stdout, stderr };
   } catch (err) {

@@ -951,6 +951,11 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
         typeof req.query.endIndex === "number" && Number.isInteger(req.query.endIndex)
           ? req.query.endIndex
           : undefined;
+      const { getProject } = await import("../workspace-store.js");
+      const proj = await getProject(live.projectId);
+      if (proj?.remote) {
+        return { entries: [] };
+      }
       const displayMessages = buildDisplayMessages(live.sessionManager);
       const entries = await buildTurnDiff(
         { messages: displayMessages },

@@ -245,6 +245,13 @@ async function resolveProject(
     await reply.code(404).send({ error: "project_not_found", message: "no project with that id" });
     return undefined;
   }
+  if (project.remote) {
+    await reply.code(501).send({
+      error: "remote_files_unsupported",
+      message: "File Explorer for remote SSH projects is coming in Phase 2.",
+    });
+    return undefined;
+  }
   const effectivePath = existsSync(project.path) ? project.path : config.workspacePath;
   return { id: project.id, path: effectivePath };
 }

@@ -247,11 +247,21 @@ export interface McpToolSummary {
   description: string;
 }
 
+export interface SshRemoteConfig {
+  type: "ssh";
+  host: string;
+  user?: string;
+  port?: number;
+  keyPath?: string;
+  remotePath: string;
+}
+
 export interface Project {
   id: string;
   name: string;
   path: string;
   createdAt: string;
+  remote?: SshRemoteConfig;
 }
 
 export interface BrowseEntry {

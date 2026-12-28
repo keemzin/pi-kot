@@ -167,7 +167,11 @@ export function streamSessionSSE(
                 } catch {
                   continue; // skip malformed events per forwards-compat
                 }
-                await onEvent(payload as never);
+                try {
+                  await onEvent(payload as never);
+                } catch (handlerErr) {
+                  console.error("[SSE] Event handler error:", handlerErr);
+                }
               }
               // Comment lines (`: keepalive`) already bumped lastActivityAt above.
             }

@@ -274,7 +274,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
       if (projectId !== undefined) {
         const project = await getProject(projectId);
         if (project !== undefined) {
-          projectPath = project.path;
+          projectPath = project.remote ? undefined : project.path;
           stdioTrust = { trusted: await isStdioTrustedForProject(project.id) };
         }
       }
@@ -399,7 +399,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
         if (project === undefined) {
           return reply.code(404).send({ error: "project_not_found" });
         }
-        projectPath = project.path;
+        projectPath = project.remote ? undefined : project.path;
       }
 
       await rebuildTooling(projectId);
@@ -497,7 +497,7 @@ export const mcpRoutes: FastifyPluginAsync = async (fastify) => {
       const { tools, hasLiveSession } = collectLiveMcpTools(project.id);
       const { status } = buildMcpStatusList({
         projectId: project.id,
-        projectPath: project.path,
+        projectPath: project.remote ? undefined : project.path,
         sessionTools: tools,
         hasLiveSession,
       });

@@ -6,6 +6,7 @@ import {
   createToolSearchExtension,
   DefaultResourceLoader,
   SessionManager,
+  SettingsManager,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { compactionContinuationExtension } from "./compaction-continuation.js";
@@ -24,6 +25,9 @@ import { getProjectSystemPromptAddendum } from "./system-prompt-overrides.js";
 import { registerArtifactCwd } from "./routes/artifacts.js";
 import { createProcessTool } from "./processes/tool.js";
 import { processManager } from "./processes/manager.js";
+import { getProject } from "./workspace-store.js";
+import { formatRemoteDisplayPath, type SshRemoteConfig } from "./ssh/config.js";
+import { createRemoteCodingToolDefinitions } from "./ssh/remote-tools.js";
 
 /**
  * Build a DefaultResourceLoader with pi-kot's always-on extensions and
@@ -45,8 +49,18 @@ const containerContextFile = fileURLToPath(
 export async function buildResourceLoader(
   cwd: string,
   projectId?: string,
+  remote?: SshRemoteConfig,
 ): Promise<DefaultResourceLoader> {
   const appendSystemPrompt: string[] = [];
+  if (remote) {
+    appendSystemPrompt.push(
+      `# Remote SSH Workspace\n\n` +
+        `This entire session operates on the remote host over SSH at \`${formatRemoteDisplayPath(remote)}\`.\n` +
+        `- Working directory: \`${remote.remotePath}\` (remote POSIX path — there is NO local macOS/host workspace attached).\n` +
+        `- All coding tools (\`read\`, \`write\`, \`edit\`, \`ls\`, \`find\`, \`grep\`, \`bash\`) execute directly on the remote host inside \`${remote.remotePath}\`.\n` +
+        `- The local \`process\` background-job tool is disabled for remote SSH sessions.`,
+    );
+  }
   if (projectId !== undefined) {
     const addendum = await getProjectSystemPromptAddendum(projectId);
     if (addendum.length > 0) {
@@ -95,6 +109,7 @@ export async function buildResourceLoader(
       skills: base.skills.filter((s) => isSkillEffective(skillOverrides, projectId, s.name)),
       diagnostics: base.diagnostics,
     }),
+    ...(remote ? { agentsFilesOverride: () => ({ agentsFiles: [] }) } : {}),
   });
   await loader.reload();
   return loader;
@@ -320,6 +335,26 @@ function resolveSafeWorkspacePath(targetPath: string): string {
   return process.cwd();
 }
 
+async function resolveSessionBackend(projectId: string, rawWorkspacePath: string) {
+  const project = await getProject(projectId);
+  const remote = project?.remote;
+  if (remote) {
+    return {
+      remote,
+      workspacePath: remote.remotePath,
+      localCwd: existsSync(config.workspacePath) ? config.workspacePath : process.cwd(),
+      remoteTools: createRemoteCodingToolDefinitions(remote),
+    };
+  }
+  const workspacePath = resolveSafeWorkspacePath(rawWorkspacePath);
+  return {
+    remote: undefined,
+    workspacePath,
+    localCwd: workspacePath,
+    remoteTools: [] as ToolDefinition[],
+  };
+}
+
 /**
  * Create a new session. Uses disk-backed SessionManager for persistence.
  */
@@ -327,32 +362,40 @@ export async function createSession(
   projectId: string,
   rawWorkspacePath: string,
 ): Promise<LiveSession> {
-  const workspacePath = resolveSafeWorkspacePath(rawWorkspacePath);
+  const backend = await resolveSessionBackend(projectId, rawWorkspacePath);
+  const workspacePath = backend.workspacePath;
   const dir = await ensureSessionDir(projectId);
   const sessionManager = SessionManager.create(workspacePath, dir);
   const sessionId = sessionManager.getSessionId();
   const orchestrationTools = await resolveOrchestrationTools(sessionId);
   const customTools: ToolDefinition[] = [
+    ...backend.remoteTools,
     createAskUserQuestionTool(sessionId),
     createPlanModeQuestionTool(sessionId),
     createSubmitPlanTool(sessionId),
-    createProcessTool(sessionId, workspacePath),
+    ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
     ...orchestrationTools,
   ];
 
   // Register this CWD so artifact route can find files here
-  registerArtifactCwd(workspacePath);
+  if (!backend.remote) registerArtifactCwd(workspacePath);
 
-  const resourceLoader = await buildResourceLoader(workspacePath, projectId);
+  const resourceLoader = await buildResourceLoader(backend.localCwd, projectId, backend.remote);
   const excludeTools = await buildExcludedTools(
     customTools,
     projectId,
-    workspacePath,
+    backend.localCwd,
   );
   const { session } = await createAgentSession({
-    cwd: workspacePath,
+    cwd: backend.remote ? backend.remote.remotePath : backend.localCwd,
     sessionManager,
     agentDir: config.piConfigDir,
+    ...(backend.remote
+      ? {
+          noTools: "builtin" as const,
+          settingsManager: SettingsManager.create(backend.localCwd, config.piConfigDir),
+        }
+      : {}),
     customTools,
     resourceLoader,
     ...(excludeTools.length > 0 ? { excludeTools } : {}),
@@ -775,14 +818,16 @@ export async function rebuildSessionTools(
   const live = registry.get(sessionId);
   if (live === undefined) return;
 
-  live.workspacePath = resolveSafeWorkspacePath(live.workspacePath);
+  const backend = await resolveSessionBackend(live.projectId, live.workspacePath);
+  live.workspacePath = backend.workspacePath;
 
   const orchestrationTools = await resolveOrchestrationTools(sessionId);
   const customTools: ToolDefinition[] = [
+    ...backend.remoteTools,
     createAskUserQuestionTool(sessionId),
     createPlanModeQuestionTool(sessionId),
     createSubmitPlanTool(sessionId),
-    createProcessTool(sessionId, live.workspacePath),
+    ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
     ...orchestrationTools,
   ];
 
@@ -803,16 +848,22 @@ export async function rebuildSessionTools(
   } catch { /* ignore */ }
 
   // Create new AgentSession with same SessionManager but updated tools
-  const resourceLoader = await buildResourceLoader(live.workspacePath, live.projectId);
+  const resourceLoader = await buildResourceLoader(backend.localCwd, live.projectId, backend.remote);
   const excludeTools = await buildExcludedTools(
     customTools,
     live.projectId,
-    live.workspacePath,
+    backend.localCwd,
   );
   const { session } = await createAgentSession({
-    cwd: live.workspacePath,
+    cwd: backend.remote ? backend.remote.remotePath : backend.localCwd,
     sessionManager: live.sessionManager,
     agentDir: config.piConfigDir,
+    ...(backend.remote
+      ? {
+          noTools: "builtin" as const,
+          settingsManager: SettingsManager.create(backend.localCwd, config.piConfigDir),
+        }
+      : {}),
     customTools,
     resourceLoader,
     ...(excludeTools.length > 0 ? { excludeTools } : {}),
@@ -943,7 +994,12 @@ export async function findSessionLocation(
       try {
         const files = await readdir(dir);
         if (files.some((f) => f.includes(sessionId))) {
-          return { projectId: project.id, workspacePath: resolveSafeWorkspacePath(project.path) };
+          return {
+            projectId: project.id,
+            workspacePath: project.remote
+              ? project.remote.remotePath
+              : resolveSafeWorkspacePath(project.path),
+          };
         }
       } catch {
         // dir doesn't exist, skip
@@ -994,29 +1050,37 @@ async function resumeSessionByIdInternal(
   if (match === undefined) {
     throw new Error(`session_not_found: ${sessionId}`);
   }
-  registerArtifactCwd(loc.workspacePath);
+  const backend = await resolveSessionBackend(loc.projectId, loc.workspacePath);
+  if (!backend.remote) registerArtifactCwd(backend.workspacePath);
 
   const sessionPath = join(dir, match);
   const sessionManager = SessionManager.open(sessionPath, dir);
   const orchestrationTools = await resolveOrchestrationTools(sessionId);
   const customTools: ToolDefinition[] = [
+    ...backend.remoteTools,
     createAskUserQuestionTool(sessionId),
     createPlanModeQuestionTool(sessionId),
     createSubmitPlanTool(sessionId),
-    createProcessTool(sessionId, loc.workspacePath),
+    ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
     ...orchestrationTools,
   ];
 
-  const resourceLoader = await buildResourceLoader(loc.workspacePath, loc.projectId);
+  const resourceLoader = await buildResourceLoader(backend.localCwd, loc.projectId, backend.remote);
   const excludeTools = await buildExcludedTools(
     customTools,
     loc.projectId,
-    loc.workspacePath,
+    backend.localCwd,
   );
   const { session } = await createAgentSession({
-    cwd: loc.workspacePath,
+    cwd: backend.remote ? backend.remote.remotePath : backend.localCwd,
     sessionManager,
     agentDir: config.piConfigDir,
+    ...(backend.remote
+      ? {
+          noTools: "builtin" as const,
+          settingsManager: SettingsManager.create(backend.localCwd, config.piConfigDir),
+        }
+      : {}),
     customTools,
     resourceLoader,
     ...(excludeTools.length > 0 ? { excludeTools } : {}),
@@ -1035,7 +1099,7 @@ async function resumeSessionByIdInternal(
     session,
     sessionId,
     projectId: loc.projectId,
-    workspacePath: loc.workspacePath,
+    workspacePath: backend.workspacePath,
     sessionManager,
     clients,
     createdAt: now,
@@ -1096,7 +1160,8 @@ export async function forkSession(
     return forkSession(resumed.sessionId, entryId);
   }
 
-  sourceLive.workspacePath = resolveSafeWorkspacePath(sourceLive.workspacePath);
+  const backend = await resolveSessionBackend(sourceLive.projectId, sourceLive.workspacePath);
+  sourceLive.workspacePath = backend.workspacePath;
 
   // Capture the source file path
   const sourceSessionFile = sourceLive.sessionManager.getSessionFile();
@@ -1124,28 +1189,35 @@ export async function forkSession(
   const forkedId = forkedSM.getSessionId();
   const orchestrationTools = await resolveOrchestrationTools(forkedId);
   const customTools: ToolDefinition[] = [
+    ...backend.remoteTools,
     createAskUserQuestionTool(forkedId),
     createPlanModeQuestionTool(forkedId),
     createSubmitPlanTool(forkedId),
-    createProcessTool(forkedId, sourceLive.workspacePath),
+    ...(backend.remote ? [] : [createProcessTool(forkedId, backend.localCwd)]),
     ...orchestrationTools,
   ];
 
-  const resourceLoader = await buildResourceLoader(sourceLive.workspacePath, sourceLive.projectId);
+  const resourceLoader = await buildResourceLoader(backend.localCwd, sourceLive.projectId, backend.remote);
   const excludeTools = await buildExcludedTools(
     customTools,
     sourceLive.projectId,
-    sourceLive.workspacePath,
+    backend.localCwd,
   );
   const { session } = await createAgentSession({
-    cwd: sourceLive.workspacePath,
+    cwd: backend.remote ? backend.remote.remotePath : backend.localCwd,
     sessionManager: forkedSM,
     agentDir: config.piConfigDir,
+    ...(backend.remote
+      ? {
+          noTools: "builtin" as const,
+          settingsManager: SettingsManager.create(backend.localCwd, config.piConfigDir),
+        }
+      : {}),
     customTools,
     resourceLoader,
     ...(excludeTools.length > 0 ? { excludeTools } : {}),
   });
-  registerArtifactCwd(sourceLive.workspacePath);
+  if (!backend.remote) registerArtifactCwd(backend.workspacePath);
 
   // Wire real command context actions (navigateTree, etc.) and uiContext so
   // extension commands like /rewind can navigate the conversation.
