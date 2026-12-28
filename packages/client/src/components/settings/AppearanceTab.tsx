@@ -80,11 +80,14 @@ const BUBBLE_PRESETS = [
 	},
 ];
 
+// Module-level flag so revisiting Appearance doesn't flash "Local only" → "Saved".
+let _appearanceSyncedOnce = false;
+
 export function AppearanceTab() {
 	const { t } = useI18n();
 	const [theme, setTheme] = useState<ThemeMode>(() => getSavedTheme());
 	const [accent, setAccent] = useState(() => getSavedAccent());
-	const [serverSynced, setServerSynced] = useState(false);
+	const [serverSynced, setServerSynced] = useState(_appearanceSyncedOnce);
 
 	// ── Visual toggle state ──
 	const zAccentInline = usePreferencesStore((s) => s.accentInlineCode);
@@ -101,7 +104,15 @@ export function AppearanceTab() {
 	const [bubbleBorder, setBubbleBorder] = useState<string | null>(() =>
 		loadLocalBubble(LS_BUBBLE_BORDER),
 	);
-	const [selectedPreset, setSelectedPreset] = useState(0);
+	const [selectedPreset, setSelectedPreset] = useState(() => {
+		const bg = loadLocalBubble(LS_BUBBLE_BG);
+		const text = loadLocalBubble(LS_BUBBLE_TEXT);
+		const border = loadLocalBubble(LS_BUBBLE_BORDER);
+		const idx = BUBBLE_PRESETS.findIndex(
+			(p) => p.bg === bg && p.text === text && p.border === border,
+		);
+		return idx >= 0 ? idx : BUBBLE_PRESETS.length - 1;
+	});
 	const bubbleRef = useRef({
 		bg: null as string | null,
 		text: null as string | null,
@@ -121,6 +132,7 @@ export function AppearanceTab() {
 		getUiSettings()
 			.then((server: UiSettings) => {
 				if (cancelled) return;
+				_appearanceSyncedOnce = true;
 				setServerSynced(true);
 
 				// Theme + accent (save both together)
@@ -138,8 +150,8 @@ export function AppearanceTab() {
 					server.accent && accents.some((a) => a.id === server.accent)
 						? server.accent
 						: getSavedAccent();
-				setTheme(t);
-				setAccent(a);
+				setTheme((prev) => (prev === t ? prev : t));
+				setAccent((prev) => (prev === a ? prev : a));
 				applyTheme(t, a);
 
 				// Also persist theme+accent to server if they don't exist yet
@@ -148,8 +160,12 @@ export function AppearanceTab() {
 				}
 
 				if (typeof server.accentInlineCode === "boolean") {
-					setAccentInlineCode(server.accentInlineCode);
-					zSetAccentInline(server.accentInlineCode);
+					setAccentInlineCode((prev) =>
+						prev === server.accentInlineCode ? prev : server.accentInlineCode!,
+					);
+					if (usePreferencesStore.getState().accentInlineCode !== server.accentInlineCode) {
+						zSetAccentInline(server.accentInlineCode);
+					}
 				}
 
 				// Bubble overrides — use server value, or fallback to localStorage, or null
@@ -165,10 +181,15 @@ export function AppearanceTab() {
 					server.userBubbleBorderColor !== undefined
 						? server.userBubbleBorderColor
 						: loadLocalBubble(LS_BUBBLE_BORDER);
-				setBubbleBg(bg);
-				setBubbleText(text);
-				setBubbleBorder(border);
-				applyBubbleOverrides(bg, text, border);
+				const curBg = loadLocalBubble(LS_BUBBLE_BG);
+				const curText = loadLocalBubble(LS_BUBBLE_TEXT);
+				const curBorder = loadLocalBubble(LS_BUBBLE_BORDER);
+				setBubbleBg((prev) => (prev === bg ? prev : bg));
+				setBubbleText((prev) => (prev === text ? prev : text));
+				setBubbleBorder((prev) => (prev === border ? prev : border));
+				if (bg !== curBg || text !== curText || border !== curBorder) {
+					applyBubbleOverrides(bg, text, border);
+				}
 
 				// Sync server values to localStorage for future fallback
 				saveLocalBubble(LS_BUBBLE_BG, bg);
@@ -178,7 +199,8 @@ export function AppearanceTab() {
 				const matchIdx = BUBBLE_PRESETS.findIndex(
 					(p) => p.bg === bg && p.text === text && p.border === border,
 				);
-				setSelectedPreset(matchIdx >= 0 ? matchIdx : BUBBLE_PRESETS.length - 1);
+				const nextPreset = matchIdx >= 0 ? matchIdx : BUBBLE_PRESETS.length - 1;
+				setSelectedPreset((prev) => (prev === nextPreset ? prev : nextPreset));
 			})
 			.catch(() => {});
 		return () => {

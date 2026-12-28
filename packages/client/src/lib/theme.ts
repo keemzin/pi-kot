@@ -90,6 +90,18 @@ let _themeSwitchRaf2 = 0;
 
 export function applyTheme(theme: ThemeMode, accent?: string): void {
   const root = document.documentElement;
+  const sameTheme = root.getAttribute("data-theme") === theme;
+  const sameAccent = !accent || root.getAttribute("data-accent") === accent;
+
+  try {
+    localStorage.setItem(STORAGE_KEY, theme);
+    if (accent) localStorage.setItem(STORAGE_ACCENT, accent);
+  } catch {}
+
+  // Skip toggling `.theme-switching` and mutating attributes when nothing changed
+  // so opening Appearance doesn't flash the whole page.
+  if (sameTheme && sameAccent) return;
+
   root.classList.add("theme-switching");
   if (_themeSwitchRaf1) window.cancelAnimationFrame(_themeSwitchRaf1);
   if (_themeSwitchRaf2) window.cancelAnimationFrame(_themeSwitchRaf2);
@@ -98,10 +110,6 @@ export function applyTheme(theme: ThemeMode, accent?: string): void {
   if (accent) {
     root.setAttribute("data-accent", accent);
   }
-  try {
-    localStorage.setItem(STORAGE_KEY, theme);
-    if (accent) localStorage.setItem(STORAGE_ACCENT, accent);
-  } catch {}
 
   _themeSwitchRaf1 = window.requestAnimationFrame(() => {
     _themeSwitchRaf1 = 0;
