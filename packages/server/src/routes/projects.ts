@@ -17,7 +17,7 @@ import {
   normalizeSshRemoteConfig,
   type SshRemoteConfig,
 } from "../ssh/config.js";
-import { testSshConnection } from "../ssh/transport.js";
+import { listRemoteDirs, testSshConnection } from "../ssh/transport.js";
 import {
   validateCloneUrl,
   cloneRepository,
@@ -690,6 +690,20 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
     },
   );
 
+  const remoteConnectSchema = {
+    type: "object",
+    required: ["host"],
+    additionalProperties: false,
+    properties: {
+      host: { type: "string", minLength: 1 },
+      user: { type: "string" },
+      port: { type: "integer", minimum: 1, maximum: 65535 },
+      keyPath: { type: "string" },
+      remotePath: { type: "string" },
+      path: { type: "string" },
+    },
+  } as const;
+
   const remoteBodySchema = {
     type: "object",
     required: ["host", "remotePath"],
@@ -741,22 +755,22 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
     },
   );
 
-  // POST /api/v1/projects/remote/test — verify SSH key/agent connection & remote directory
+  // POST /api/v1/projects/remote/test — verify SSH key/agent connection (remotePath optional → $HOME)
   fastify.post<{
     Body: {
       host: string;
       user?: string;
       port?: number;
       keyPath?: string;
-      remotePath: string;
+      remotePath?: string;
     };
   }>(
     "/projects/remote/test",
     {
       schema: {
-        description: "Test SSH key/agent connectivity and verify remotePath is a directory.",
+        description: "Test SSH key/agent connectivity and optionally verify remotePath is a directory.",
         tags: ["projects"],
-        body: remoteBodySchema,
+        body: remoteConnectSchema,
       },
     },
     async (req, reply) => {
@@ -768,7 +782,7 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
           user: req.body.user,
           port: req.body.port,
           keyPath: req.body.keyPath,
-          remotePath: req.body.remotePath,
+          remotePath: req.body.remotePath?.trim() || "/",
         });
       } catch (err) {
         return reply.code(400).send({
@@ -776,8 +790,49 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
           error: err instanceof Error ? err.message : "Invalid SSH configuration",
         });
       }
-      const result = await testSshConnection(remote);
-      return result;
+      return await testSshConnection(remote, req.body.remotePath?.trim() || "");
+    },
+  );
+
+  // POST /api/v1/projects/remote/list — browse subdirectories on a remote SSH host
+  fastify.post<{
+    Body: {
+      host: string;
+      user?: string;
+      port?: number;
+      keyPath?: string;
+      path?: string;
+    };
+  }>(
+    "/projects/remote/list",
+    {
+      schema: {
+        description: "List subdirectories inside a remote SSH path (defaults to remote $HOME).",
+        tags: ["projects"],
+        body: remoteConnectSchema,
+      },
+    },
+    async (req, reply) => {
+      let remote: SshRemoteConfig;
+      try {
+        remote = normalizeSshRemoteConfig({
+          type: "ssh",
+          host: req.body.host,
+          user: req.body.user,
+          port: req.body.port,
+          keyPath: req.body.keyPath,
+          remotePath: "/",
+        });
+      } catch (err) {
+        return reply.code(400).send({
+          ok: false,
+          error: err instanceof Error ? err.message : "Invalid SSH configuration",
+          path: req.body.path || "/",
+          home: "/",
+          entries: [],
+        });
+      }
+      return await listRemoteDirs(remote, req.body.path);
     },
   );
 
@@ -818,7 +873,7 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const test = await testSshConnection(remote);
+      const test = await testSshConnection(remote, remote.remotePath);
       if (!test.ok) {
         return reply.code(400).send({
           error: "ssh_connection_failed",

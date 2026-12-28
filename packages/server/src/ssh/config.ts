@@ -150,18 +150,9 @@ export function buildSshBaseArgs(
   return args;
 }
 
-/** Deterministic, tmux-safe session name for a (projectId, tabId) pair. */
-export function buildTmuxSessionName(projectId: string, tabId: string): string {
-  const hash = createHash("sha256").update(`${projectId}:${tabId}`).digest("hex").slice(0, 12);
-  return `pikot-${hash}`;
-}
-
 /** Build args for spawning an interactive SSH PTY rooted in `remote.remotePath`. */
-export function buildSshPtyArgs(remote: SshRemoteConfig, tmuxSessionName?: string): string[] {
-  const qPath = shellQuote(remote.remotePath);
-  const remoteCmd = tmuxSessionName
-    ? `cd ${qPath} && if command -v tmux >/dev/null 2>&1; then exec tmux new-session -A -s ${shellQuote(tmuxSessionName)}; else exec "\${SHELL:-/bin/sh}" -l; fi`
-    : `cd ${qPath} && exec "\${SHELL:-/bin/sh}" -l`;
+export function buildSshPtyArgs(remote: SshRemoteConfig): string[] {
+  const remoteCmd = `cd ${shellQuote(remote.remotePath)} && exec "\${SHELL:-/bin/sh}" -l`;
   return [...buildSshBaseArgs(remote, { interactive: true, controlMaster: true }), remoteCmd];
 }
 

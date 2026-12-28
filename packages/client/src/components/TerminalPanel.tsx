@@ -24,7 +24,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
-import { Check, ClipboardPaste, Copy, Maximize2, Minimize2, Trash2 } from "lucide-react";
+import { Check, ClipboardPaste, Copy, Maximize2, Minimize2, Trash2, X } from "lucide-react";
 import { useTerminalStore, type TerminalTab } from "../stores/terminal-store";
 import { getStoredToken } from "../lib/api-client";
 import { useSessionStore } from "../stores/session-store";
@@ -210,7 +210,14 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
   const setActiveTab = useTerminalStore((s) => s.setActiveTab);
 
   // Track exact visualViewport rect on mobile so the overlay stays flush above the soft keyboard
-  const [vvRect, setVvRect] = useState<{ top: number; height: number; keyboardOpen: boolean } | null>(null);
+  // and matches the visible screen width (preventing horizontal overflow when the layout viewport is wider).
+  const [vvRect, setVvRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+    keyboardOpen: boolean;
+  } | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [modifier, setModifier] = useState<TerminalModifier | null>(null);
   const ctrlActive = modifier === "ctrl";
@@ -250,19 +257,23 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
     if (!vv) return;
     const update = () => {
       const keyboardOpen =
-        vv.offsetTop > 0 || window.screen.height - vv.height > 180 && window.innerHeight - vv.height > 60;
+        vv.offsetTop > 0 || (window.screen.height - vv.height > 180 && window.innerHeight - vv.height > 60);
       setVvRect({
         top: Math.max(0, Math.round(vv.offsetTop)),
-        height: Math.round(vv.height),
+        left: Math.max(0, Math.round(vv.offsetLeft)),
+        width: Math.max(1, Math.round(vv.width)),
+        height: Math.max(1, Math.round(vv.height)),
         keyboardOpen,
       });
     };
     update();
     vv.addEventListener("resize", update);
     vv.addEventListener("scroll", update);
+    window.addEventListener("orientationchange", update);
     return () => {
       vv.removeEventListener("resize", update);
       vv.removeEventListener("scroll", update);
+      window.removeEventListener("orientationchange", update);
     };
   }, [isMobile, open]);
 
@@ -418,14 +429,26 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
         overscrollBehavior: "none",
         ...(isFullScreen
           ? {
-              // Mobile full-screen: pin directly to visualViewport so nothing bleeds behind the keyboard
+              // Mobile full-screen: pin exact rect to visualViewport so nothing overflows horizontally
+              // or bleeds behind the soft keyboard.
               position: "fixed",
               zIndex: 300,
-              left: 0,
-              right: 0,
+              boxSizing: "border-box",
+              overflow: "hidden",
               ...(vvRect
-                ? { top: vvRect.top, height: vvRect.height, bottom: "auto" }
-                : { inset: 0 }),
+                ? {
+                    top: vvRect.top,
+                    left: vvRect.left,
+                    width: vvRect.width,
+                    height: vvRect.height,
+                    right: "auto",
+                    bottom: "auto",
+                  }
+                : {
+                    inset: 0,
+                    width: "100%",
+                    maxWidth: "100vw",
+                  }),
               paddingTop: "env(safe-area-inset-top, 0px)",
               paddingBottom: vvRect?.keyboardOpen ? 0 : "env(safe-area-inset-bottom, 0px)",
             }
@@ -467,19 +490,34 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 6,
+          width: "100%",
+          minWidth: 0,
+          boxSizing: "border-box",
           padding: "0 8px",
-          height: 32,
+          height: isFullScreen ? 40 : 32,
           fontSize: 12,
           color: "var(--text-dim, #6c7086)",
           userSelect: "none",
           flexShrink: 0,
+          overflow: "hidden",
           borderBottom: "1px solid var(--border-color, #313244)",
           background: "var(--bg-glass, rgba(255,255,255,0.04))",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 2, overflow: "hidden" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 2,
+            flex: "1 1 0%",
+            minWidth: 0,
+            overflowX: "auto",
+            scrollbarWidth: "none",
+          }}
+        >
           {projectTabs.length === 0 && (
-            <span style={{ padding: "0 8px", fontSize: 11, fontStyle: "italic", color: "var(--text-dim)" }}>
+            <span style={{ padding: "0 8px", fontSize: 11, fontStyle: "italic", color: "var(--text-dim)", whiteSpace: "nowrap" }}>
               No terminals open.
             </span>
           )}
@@ -492,6 +530,7 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
                   display: "flex",
                   alignItems: "center",
                   gap: 4,
+                  flexShrink: 0,
                   borderRadius: 4,
                   padding: "2px 8px",
                   fontSize: 11,
@@ -543,45 +582,57 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
               color: "var(--text-dim, #6c7086)",
               marginLeft: 4,
               whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
             title="New terminal"
           >
-            + New
+            {isFullScreen ? "+" : "+ New"}
           </button>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-          {/* Quick paste button */}
-          <button
-            type="button"
-            onClick={handlePaste}
-            className="terminal-action-btn"
-            title="Paste from clipboard"
-          >
-            <ClipboardPaste size={12} />
-            <span>Paste</span>
-          </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+          {/* Quick paste button (desktop; mobile has Paste in bottom keybar) */}
+          {!isFullScreen && (
+            <button
+              type="button"
+              onClick={handlePaste}
+              className="terminal-action-btn"
+              title="Paste from clipboard"
+              aria-label="Paste from clipboard"
+            >
+              <ClipboardPaste size={12} />
+              <span>Paste</span>
+            </button>
+          )}
 
-          {/* Quick copy button */}
-          <button
-            type="button"
-            onClick={handleCopy}
-            disabled={!hasSelection}
-            className="terminal-action-btn"
-            style={{ opacity: hasSelection ? 1 : 0.4 }}
-            title={copied ? "Copied!" : hasSelection ? "Copy selected text" : "Select text to copy"}
-          >
-            {copied ? <Check size={12} style={{ color: "var(--success, #22c55e)" }} /> : <Copy size={12} />}
-            <span>{copied ? "Copied" : "Copy"}</span>
-          </button>
+          {/* Quick copy button (on mobile show only when text is selected to keep header compact) */}
+          {(!isFullScreen || hasSelection) && (
+            <button
+              type="button"
+              onClick={handleCopy}
+              disabled={!hasSelection}
+              className="terminal-action-btn"
+              style={{
+                opacity: hasSelection ? 1 : 0.4,
+                ...(isFullScreen ? { padding: "0 6px" } : undefined),
+              }}
+              title={copied ? "Copied!" : hasSelection ? "Copy selected text" : "Select text to copy"}
+              aria-label={copied ? "Copied" : "Copy selected text"}
+            >
+              {copied ? <Check size={12} style={{ color: "var(--success, #22c55e)" }} /> : <Copy size={12} />}
+              {!isFullScreen && <span>{copied ? "Copied" : "Copy"}</span>}
+            </button>
+          )}
 
           {/* Clear button */}
           <button
             type="button"
             onClick={handleClear}
             className="terminal-action-btn"
+            style={isFullScreen ? { padding: "0 6px" } : undefined}
             title="Clear terminal buffer"
+            aria-label="Clear terminal buffer"
           >
-            <Trash2 size={12} />
+            <Trash2 size={isFullScreen ? 14 : 12} />
           </button>
 
           {/* Maximize / Restore button (desktop) */}
@@ -600,25 +651,32 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
           <div style={{ width: 1, height: 14, background: "var(--border-color, #313244)", margin: "0 3px" }} />
 
           <button
+            type="button"
             onClick={onClose}
             style={{
               all: "unset",
               cursor: "pointer",
-              padding: "2px 6px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              minWidth: isFullScreen ? 32 : 24,
+              height: isFullScreen ? 32 : 24,
               borderRadius: 4,
-              fontSize: 13,
-              color: "var(--text-dim, #6c7086)",
+              color: "var(--text-primary, #cdd6f4)",
+              opacity: isFullScreen ? 0.9 : 0.7,
               lineHeight: 1,
+              flexShrink: 0,
             }}
             title="Close terminal panel"
+            aria-label="Close terminal panel"
           >
-            ✕
+            <X size={isFullScreen ? 16 : 14} />
           </button>
         </div>
       </div>
 
       {/* Terminal hosts */}
-      <div style={{ position: "relative", flex: 1, overflow: "hidden" }}>
+      <div style={{ position: "relative", flex: 1, width: "100%", minWidth: 0, overflow: "hidden" }}>
         {projectTabs.length === 0 && (
           <div
             style={{
@@ -653,6 +711,9 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
             display: "flex",
             alignItems: "center",
             gap: 4,
+            width: "100%",
+            minWidth: 0,
+            boxSizing: "border-box",
             padding: "4px 8px",
             background: "var(--bg-frosted, rgba(33, 33, 33, 0.85))",
             borderTop: "1px solid var(--border-color, #313244)",

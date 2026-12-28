@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   buildSshBaseArgs,
   buildSshPtyArgs,
-  buildTmuxSessionName,
   formatRemoteDisplayPath,
   isSafeSshToken,
   isValidRemotePath,
@@ -12,6 +11,7 @@ import {
   resolveRemotePath,
   shellQuote,
 } from "./config.js";
+import { buildSshTestProbe } from "./transport.js";
 
 describe("ssh/config", () => {
   it("shell-quotes arbitrary strings safely", () => {
@@ -121,17 +121,23 @@ Host devbox
 
     const pty = buildSshPtyArgs(remote);
     expect(pty[0]).toBe("-t");
-    expect(pty[pty.length - 1]).toContain("cd '/srv/my app'");
-
-    const name = buildTmuxSessionName("proj-1", "tab-1");
-    expect(name).toMatch(/^pikot-[a-f0-9]{12}$/);
-    const tmuxPty = buildSshPtyArgs(remote, name);
-    expect(tmuxPty[tmuxPty.length - 1]).toContain(`tmux new-session -A -s '${name}'`);
-    expect(tmuxPty[tmuxPty.length - 1]).toContain(`exec "\${SHELL:-/bin/sh}" -l`);
+    expect(pty[pty.length - 1]).toBe(`cd '/srv/my app' && exec "\${SHELL:-/bin/sh}" -l`);
   });
 
   it("resolves relative and absolute remote POSIX paths", () => {
     expect(resolveRemotePath("/srv/app", "src/index.ts")).toBe("/srv/app/src/index.ts");
     expect(resolveRemotePath("/srv/app", "/etc/hosts")).toBe("/etc/hosts");
+  });
+
+  it("buildSshTestProbe defaults to remote.remotePath and checks $HOME only for empty string", () => {
+    const remote = {
+      type: "ssh" as const,
+      host: "comfy",
+      user: "comfy",
+      remotePath: "/home/comfy/HAKEEM/SCAFFOLD/FlowCraft",
+    };
+    expect(buildSshTestProbe(remote)).toContain("p='/home/comfy/HAKEEM/SCAFFOLD/FlowCraft'");
+    expect(buildSshTestProbe(remote, "")).toContain('p="$HOME"');
+    expect(buildSshTestProbe(remote, "/opt/app")).toContain("p='/opt/app'");
   });
 });

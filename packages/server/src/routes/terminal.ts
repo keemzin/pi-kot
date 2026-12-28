@@ -151,11 +151,10 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
       if (managed === undefined) {
         try {
           if (remoteProject?.remote) {
-            const { buildSshPtyArgs, buildTmuxSessionName, formatRemoteDisplayPath } = await import("../ssh/config.js");
-            const tmuxSessionName = buildTmuxSessionName(effectiveProjectId, effectiveTabId);
+            const { buildSshPtyArgs, formatRemoteDisplayPath } = await import("../ssh/config.js");
             managed = spawnPty({
               shell: "ssh",
-              args: buildSshPtyArgs(remoteProject.remote, tmuxSessionName),
+              args: buildSshPtyArgs(remoteProject.remote),
               cwd: existsSync(config.workspacePath) ? config.workspacePath : "/tmp",
               displayCwd: formatRemoteDisplayPath(remoteProject.remote),
               tabId: effectiveTabId,
@@ -237,18 +236,6 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
         exitDisposable.dispose();
         if (killOnClose) {
           killPty(managed.ptyId);
-          if (remoteProject?.remote) {
-            const remoteCfg = remoteProject.remote;
-            void Promise.all([
-              import("../ssh/config.js"),
-              import("../ssh/transport.js"),
-            ]).then(([{ buildTmuxSessionName }, { killRemoteTmuxSession }]) =>
-              killRemoteTmuxSession(
-                remoteCfg,
-                buildTmuxSessionName(effectiveProjectId, managed.tabId),
-              ),
-            ).catch(() => undefined);
-          }
           log.info({ ptyId: managed.ptyId, tabId: managed.tabId, reason }, "terminal closed");
           return;
         }

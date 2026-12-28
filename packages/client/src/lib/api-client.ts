@@ -341,9 +341,18 @@ export interface RemoteTestResult {
   ok: boolean;
   error?: string;
   hostname?: string;
+  home?: string;
   resolvedPath?: string;
   shell?: string;
   isGitRepo?: boolean;
+}
+
+export interface RemoteDirListResult {
+  ok: boolean;
+  error?: string;
+  path: string;
+  home: string;
+  entries: FsEntry[];
 }
 
 export interface RemoteProjectRequest {
@@ -352,7 +361,7 @@ export interface RemoteProjectRequest {
   user?: string;
   port?: number;
   keyPath?: string;
-  remotePath: string;
+  remotePath?: string;
 }
 
 export interface Project {
@@ -373,8 +382,14 @@ export async function testRemoteProject(
   return request<RemoteTestResult>("POST", "/api/v1/projects/remote/test", payload);
 }
 
+export async function listRemoteDirAPI(
+  payload: Omit<RemoteProjectRequest, "remotePath" | "name"> & { path?: string },
+): Promise<RemoteDirListResult> {
+  return request<RemoteDirListResult>("POST", "/api/v1/projects/remote/list", payload);
+}
+
 export async function createRemoteProjectAPI(
-  payload: RemoteProjectRequest,
+  payload: RemoteProjectRequest & { remotePath: string },
 ): Promise<Project> {
   return request<Project>("POST", "/api/v1/projects/remote", payload);
 }

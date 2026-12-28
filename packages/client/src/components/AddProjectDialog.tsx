@@ -23,13 +23,13 @@ import {
   createFsDir,
   listSshHosts,
   testRemoteProject,
+  listRemoteDirAPI,
   createRemoteProjectAPI,
 } from "../lib/api-client";
 import type {
   FsEntry,
   CloneRepoRequest,
   SshConfigHost,
-  RemoteTestResult,
 } from "../lib/api-client";
 import { useSessionStore } from "../stores/session-store";
 
@@ -104,7 +104,11 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
   const [sshRemotePath, setSshRemotePath] = useState("");
   const [sshProjectName, setSshProjectName] = useState("");
   const [sshTesting, setSshTesting] = useState(false);
-  const [sshTestResult, setSshTestResult] = useState<RemoteTestResult | null>(null);
+  const [sshConnected, setSshConnected] = useState<{ hostname: string; home: string } | null>(null);
+  const [sshBrowsePath, setSshBrowsePath] = useState("");
+  const [sshEntries, setSshEntries] = useState<FsEntry[]>([]);
+  const [sshBrowsing, setSshBrowsing] = useState(false);
+  const [sshShowHidden, setSshShowHidden] = useState(false);
   const [sshAdding, setSshAdding] = useState(false);
   const [adding, setAdding] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -114,6 +118,7 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const cloneInputRef = useRef<HTMLInputElement>(null);
   const newFolderInputRef = useRef<HTMLInputElement>(null);
+  const remoteReqIdRef = useRef(0);
   const projects = useSessionStore((s) => s.projects);
   const loadProjects = useSessionStore((s) => s.loadProjects);
   const setActiveProject = useSessionStore((s) => s.setActiveProject);
@@ -126,6 +131,24 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
         .filter(Boolean),
     );
   }, [projects]);
+
+  const remoteKey = useCallback(
+    (host: string, remotePath: string, user?: string, port?: number) => {
+      const normalizedPath = remotePath.trim().replace(/\/+$/, "") || "/";
+      return `${user?.trim() ?? ""}@${host.trim()}:${port ?? ""}:${normalizedPath}`;
+    },
+    [],
+  );
+
+  const existingRemoteSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of projects) {
+      if (p.remote?.type === "ssh") {
+        set.add(remoteKey(p.remote.host, p.remote.remotePath, p.remote.user, p.remote.port));
+      }
+    }
+    return set;
+  }, [projects, remoteKey]);
 
   // ---- reset on open ----
   useEffect(() => {
@@ -142,8 +165,13 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
     setSshRemotePath("");
     setSshProjectName("");
     setSshTesting(false);
-    setSshTestResult(null);
+    setSshConnected(null);
+    setSshBrowsePath("");
+    setSshEntries([]);
+    setSshBrowsing(false);
+    setSshShowHidden(false);
     setSshAdding(false);
+    remoteReqIdRef.current += 1;
     listSshHosts()
       .then((res) => {
         if (!dead) setSshHosts(res.hosts ?? []);
@@ -519,53 +547,164 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
     [filtered, hoverIdx, leafFilter, path, enterDir, goUp, hasParent, onClose],
   );
 
-  const buildRemotePayload = useCallback(() => {
+  const buildRemoteCreds = useCallback(() => {
     const portNum = sshPort.trim() ? Number.parseInt(sshPort.trim(), 10) : undefined;
     return {
       host: sshHost.trim(),
-      remotePath: sshRemotePath.trim(),
       ...(sshUser.trim() ? { user: sshUser.trim() } : {}),
       ...(portNum && Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535
         ? { port: portNum }
         : {}),
       ...(sshKeyPath.trim() ? { keyPath: sshKeyPath.trim() } : {}),
-      ...(sshProjectName.trim() ? { name: sshProjectName.trim() } : {}),
     };
-  }, [sshHost, sshUser, sshPort, sshKeyPath, sshRemotePath, sshProjectName]);
+  }, [sshHost, sshUser, sshPort, sshKeyPath]);
 
-  const handleTestRemote = useCallback(async () => {
-    if (!sshHost.trim() || !sshRemotePath.trim()) return;
+  const resetRemoteConnection = useCallback(() => {
+    remoteReqIdRef.current += 1;
+    setSshConnected(null);
+    setSshBrowsePath("");
+    setSshEntries([]);
+    setSshBrowsing(false);
+    setSshRemotePath("");
+    setError(undefined);
+  }, []);
+
+  const loadRemoteDir = useCallback(
+    async (targetPath?: string) => {
+      if (!sshHost.trim()) return;
+      const reqId = ++remoteReqIdRef.current;
+      setSshBrowsing(true);
+      setError(undefined);
+      try {
+        const res = await listRemoteDirAPI({
+          ...buildRemoteCreds(),
+          ...(targetPath?.trim() ? { path: targetPath.trim() } : {}),
+        });
+        if (reqId !== remoteReqIdRef.current) return;
+        if (!res.ok) {
+          setError(res.error ?? "Failed to list remote directory");
+          return;
+        }
+        setSshBrowsePath(res.path);
+        setSshRemotePath(res.path);
+        setSshEntries(res.entries);
+        setSshConnected((prev) =>
+          prev ? { ...prev, home: res.home || prev.home } : prev,
+        );
+      } catch (err) {
+        if (reqId !== remoteReqIdRef.current) return;
+        setError(err instanceof Error ? err.message : "Failed to list remote directory");
+      } finally {
+        if (reqId === remoteReqIdRef.current) setSshBrowsing(false);
+      }
+    },
+    [sshHost, buildRemoteCreds],
+  );
+
+  const handleConnectRemote = useCallback(async () => {
+    if (!sshHost.trim()) return;
+    const reqId = ++remoteReqIdRef.current;
     setSshTesting(true);
-    setSshTestResult(null);
     setError(undefined);
     try {
-      const res = await testRemoteProject(buildRemotePayload());
-      setSshTestResult(res);
-      if (!res.ok) setError(res.error ?? "SSH connection failed");
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "SSH connection failed";
-      setSshTestResult({ ok: false, error: msg });
-      setError(msg);
-    } finally {
-      setSshTesting(false);
-    }
-  }, [sshHost, sshRemotePath, buildRemotePayload]);
+      const creds = buildRemoteCreds();
+      const res = await testRemoteProject(creds);
+      if (reqId !== remoteReqIdRef.current) return;
+      if (!res.ok) {
+        setError(res.error ?? "SSH connection failed");
+        return;
+      }
+      const home = res.home || res.resolvedPath || "/";
+      setSshConnected({ hostname: res.hostname || sshHost.trim(), home });
+      setSshBrowsePath(home);
+      setSshRemotePath(home);
+      setSshEntries([]);
+      setSshBrowsing(true);
 
-  const handleAddRemote = useCallback(async () => {
-    if (!sshHost.trim() || !sshRemotePath.trim()) return;
-    setSshAdding(true);
-    setError(undefined);
-    try {
-      const project = await createRemoteProjectAPI(buildRemotePayload());
-      await loadProjects();
-      setActiveProject(project.id);
-      onClose();
+      const listRes = await listRemoteDirAPI({ ...creds, path: home });
+      if (reqId !== remoteReqIdRef.current) return;
+      if (!listRes.ok) {
+        setError(listRes.error ?? "Connected, but failed to list remote directory");
+        return;
+      }
+      setSshBrowsePath(listRes.path);
+      setSshRemotePath(listRes.path);
+      setSshEntries(listRes.entries);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add remote project");
+      if (reqId !== remoteReqIdRef.current) return;
+      setError(err instanceof Error ? err.message : "SSH connection failed");
     } finally {
-      setSshAdding(false);
+      if (reqId === remoteReqIdRef.current) {
+        setSshTesting(false);
+        setSshBrowsing(false);
+      }
     }
-  }, [sshHost, sshRemotePath, buildRemotePayload, loadProjects, setActiveProject, onClose]);
+  }, [sshHost, buildRemoteCreds]);
+
+  const goUpRemote = useCallback(() => {
+    if (!sshBrowsePath || sshBrowsePath === "/") return;
+    const trimmed = sshBrowsePath.replace(/\/+$/, "");
+    const idx = trimmed.lastIndexOf("/");
+    const parent = idx <= 0 ? "/" : trimmed.slice(0, idx);
+    void loadRemoteDir(parent);
+  }, [sshBrowsePath, loadRemoteDir]);
+
+  const filteredRemoteEntries = useMemo(() => {
+    return sshEntries.filter((e) => sshShowHidden || !e.name.startsWith("."));
+  }, [sshEntries, sshShowHidden]);
+
+  const resolveRemoteTilde = useCallback(
+    (rawPath: string) => {
+      const trimmed = rawPath.trim();
+      const home = sshConnected?.home || "";
+      if (!home) return trimmed;
+      if (trimmed === "~") return home;
+      if (trimmed.startsWith("~/")) return `${home.replace(/\/+$/, "")}${trimmed.slice(1)}`;
+      return trimmed;
+    },
+    [sshConnected],
+  );
+
+  const isCurrentRemoteAdded = useMemo(() => {
+    if (!sshConnected || !sshRemotePath.trim()) return false;
+    const creds = buildRemoteCreds();
+    const resolved = resolveRemoteTilde(sshRemotePath);
+    return existingRemoteSet.has(remoteKey(creds.host, resolved, creds.user, creds.port));
+  }, [sshConnected, sshRemotePath, buildRemoteCreds, resolveRemoteTilde, existingRemoteSet, remoteKey]);
+
+  const handleAddRemote = useCallback(
+    async (overridePath?: string) => {
+      const creds = buildRemoteCreds();
+      const rawTarget = overridePath ?? sshRemotePath;
+      const targetPath = resolveRemoteTilde(rawTarget);
+      if (!creds.host || !targetPath) return;
+      setSshAdding(true);
+      setError(undefined);
+      try {
+        const project = await createRemoteProjectAPI({
+          ...creds,
+          remotePath: targetPath,
+          ...(!overridePath && sshProjectName.trim() ? { name: sshProjectName.trim() } : {}),
+        });
+        await loadProjects();
+        setActiveProject(project.id);
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to add remote project");
+      } finally {
+        setSshAdding(false);
+      }
+    },
+    [
+      buildRemoteCreds,
+      sshRemotePath,
+      sshProjectName,
+      resolveRemoteTilde,
+      loadProjects,
+      setActiveProject,
+      onClose,
+    ],
+  );
 
   const inputFieldStyle: React.CSSProperties = {
     width: "100%",
@@ -638,91 +777,83 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
           </div>
 
           {remoteMode ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "6px 0" }}>
-              {sshHosts.length > 0 && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>
-                    From ~/.ssh/config
-                  </label>
-                  <select
-                    style={inputFieldStyle}
-                    value=""
-                    onChange={(e) => {
-                      const picked = sshHosts.find((h) => h.alias === e.target.value);
-                      if (!picked) return;
-                      setSshHost(picked.alias);
-                      if (picked.user) setSshUser(picked.user);
-                      if (picked.port) setSshPort(String(picked.port));
-                      if (picked.identityFile) setSshKeyPath(picked.identityFile);
-                      setSshTestResult(null);
-                    }}
-                  >
-                    <option value="">Select host alias…</option>
-                    {sshHosts.map((h) => (
-                      <option key={h.alias} value={h.alias}>
-                        {h.alias}
-                        {h.hostName ? ` (${h.user ? `${h.user}@` : ""}${h.hostName}${h.port ? `:${h.port}` : ""})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            !sshConnected ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "6px 0" }}>
+                {sshHosts.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>
+                      From ~/.ssh/config
+                    </label>
+                    <select
+                      style={inputFieldStyle}
+                      value=""
+                      onChange={(e) => {
+                        const picked = sshHosts.find((h) => h.alias === e.target.value);
+                        if (!picked) return;
+                        setSshHost(picked.alias);
+                        setSshUser(picked.user ?? "");
+                        setSshPort(picked.port ? String(picked.port) : "");
+                        setSshKeyPath(picked.identityFile ?? "");
+                        resetRemoteConnection();
+                      }}
+                    >
+                      <option value="">Select host alias…</option>
+                      {sshHosts.map((h) => (
+                        <option key={h.alias} value={h.alias}>
+                          {h.alias}
+                          {h.hostName ? ` (${h.user ? `${h.user}@` : ""}${h.hostName}${h.port ? `:${h.port}` : ""})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 120px 80px", gap: "8px" }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>Host / Alias *</label>
-                  <input
-                    type="text"
-                    style={inputFieldStyle}
-                    value={sshHost}
-                    onChange={(e) => {
-                      setSshHost(e.target.value);
-                      setSshTestResult(null);
-                    }}
-                    placeholder="my-server or 100.x.x.x"
-                    spellCheck={false}
-                  />
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 120px 80px", gap: "8px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>Host / Alias *</label>
+                    <input
+                      type="text"
+                      style={inputFieldStyle}
+                      value={sshHost}
+                      onChange={(e) => {
+                        setSshHost(e.target.value);
+                        setError(undefined);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && sshHost.trim() && !sshTesting) {
+                          e.preventDefault();
+                          void handleConnectRemote();
+                        }
+                      }}
+                      placeholder="my-server or 100.x.x.x"
+                      spellCheck={false}
+                      autoFocus
+                    />
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>User</label>
+                    <input
+                      type="text"
+                      style={inputFieldStyle}
+                      value={sshUser}
+                      onChange={(e) => setSshUser(e.target.value)}
+                      placeholder="ubuntu"
+                      spellCheck={false}
+                    />
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>Port</label>
+                    <input
+                      type="text"
+                      style={inputFieldStyle}
+                      value={sshPort}
+                      onChange={(e) => setSshPort(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="22"
+                      inputMode="numeric"
+                    />
+                  </div>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>User</label>
-                  <input
-                    type="text"
-                    style={inputFieldStyle}
-                    value={sshUser}
-                    onChange={(e) => setSshUser(e.target.value)}
-                    placeholder="ubuntu"
-                    spellCheck={false}
-                  />
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>Port</label>
-                  <input
-                    type="text"
-                    style={inputFieldStyle}
-                    value={sshPort}
-                    onChange={(e) => setSshPort(e.target.value.replace(/[^0-9]/g, ""))}
-                    placeholder="22"
-                    inputMode="numeric"
-                  />
-                </div>
-              </div>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>Remote folder path *</label>
-                <input
-                  type="text"
-                  style={inputFieldStyle}
-                  value={sshRemotePath}
-                  onChange={(e) => {
-                    setSshRemotePath(e.target.value);
-                    setSshTestResult(null);
-                  }}
-                  placeholder="/home/ubuntu/my-project"
-                  spellCheck={false}
-                />
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                   <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>
                     Key path (optional)
@@ -736,68 +867,224 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
                     spellCheck={false}
                   />
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>
-                    Project name (optional)
-                  </label>
-                  <input
-                    type="text"
-                    style={inputFieldStyle}
-                    value={sshProjectName}
-                    onChange={(e) => setSshProjectName(e.target.value)}
-                    placeholder="Defaults to folder name"
-                  />
+
+                <div style={{ fontSize: "11px", color: "var(--text-dim)", lineHeight: 1.4 }}>
+                  Uses system <code>ssh</code> with key/agent auth (<code>BatchMode=yes</code>, multiplexed). Connect first to browse remote folders.
+                </div>
+
+                {error && <div className="add-project-dialog-error">{error}</div>}
+
+                <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "4px" }}>
+                  <button
+                    type="button"
+                    className="add-project-dialog-btn"
+                    onClick={() => void handleConnectRemote()}
+                    disabled={!sshHost.trim() || sshTesting}
+                    style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                  >
+                    {sshTesting ? <Loader2 size={13} className="spin" /> : <Server size={13} />}
+                    <span>{sshTesting ? "Connecting…" : "Connect & Browse"}</span>
+                  </button>
                 </div>
               </div>
-
-              <div style={{ fontSize: "11px", color: "var(--text-dim)", lineHeight: 1.4 }}>
-                Uses system <code>ssh</code> with key/agent auth (<code>BatchMode=yes</code>, multiplexed). No passwords are stored.
-              </div>
-
-              {error && <div className="add-project-dialog-error">{error}</div>}
-
-              {sshTestResult?.ok && (
+            ) : (
+              <>
+                {/* Connected host status bar */}
                 <div
                   style={{
                     fontSize: "11px",
-                    padding: "7px 10px",
+                    padding: "6px 10px",
                     borderRadius: "var(--radius-sm)",
                     background: "rgba(16, 185, 129, 0.12)",
                     color: "#10b981",
                     display: "flex",
                     alignItems: "center",
-                    gap: "6px",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    marginBottom: "8px",
                   }}
                 >
-                  <Check size={13} />
-                  <span>
-                    Connected to <strong>{sshTestResult.hostname}</strong> · {sshTestResult.resolvedPath}
-                    {sshTestResult.isGitRepo ? " (git)" : ""}
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                    <Check size={13} />
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      Connected to <strong>{sshConnected.hostname}</strong>
+                      {sshUser.trim() ? ` (${sshUser.trim()}@${sshHost.trim()})` : ` (${sshHost.trim()})`}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="add-project-dialog-tool"
+                    onClick={resetRemoteConnection}
+                    style={{ padding: "2px 8px", fontSize: "11px", flexShrink: 0 }}
+                  >
+                    Change host
+                  </button>
+                </div>
+
+                {/* Remote path bar with Mount button */}
+                <div className="add-project-dialog-path-row">
+                  <Server size={14} className="add-project-dialog-icon" />
+                  <input
+                    type="text"
+                    value={sshRemotePath}
+                    onChange={(e) => setSshRemotePath(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const resolved = resolveRemoteTilde(sshRemotePath);
+                        if (!resolved) return;
+                        if (resolved !== sshBrowsePath) {
+                          void loadRemoteDir(resolved);
+                        } else if (!isCurrentRemoteAdded && !sshAdding) {
+                          void handleAddRemote();
+                        }
+                      }
+                    }}
+                    placeholder="/home/ubuntu/my-project"
+                    className="add-project-dialog-input"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="button"
+                    className={
+                      "add-project-dialog-btn" + (isCurrentRemoteAdded ? " already-added" : "")
+                    }
+                    onClick={() => void handleAddRemote()}
+                    disabled={!sshRemotePath.trim() || sshAdding || isCurrentRemoteAdded}
+                  >
+                    {sshAdding ? (
+                      "Mounting…"
+                    ) : isCurrentRemoteAdded ? (
+                      <>
+                        <Check size={12} />
+                        <span>Added</span>
+                      </>
+                    ) : (
+                      "Mount"
+                    )}
+                  </button>
+                </div>
+
+                {/* Optional project name */}
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+                  <label style={{ fontSize: "11px", color: "var(--text-dim)", flexShrink: 0 }}>
+                    Project name (optional)
+                  </label>
+                  <input
+                    type="text"
+                    style={{ ...inputFieldStyle, padding: "4px 8px", fontSize: "11px" }}
+                    value={sshProjectName}
+                    onChange={(e) => setSshProjectName(e.target.value)}
+                    placeholder="Defaults to folder name"
+                  />
+                </div>
+
+                {/* Remote toolbar */}
+                <div className="add-project-dialog-tools">
+                  <button
+                    type="button"
+                    className="add-project-dialog-tool"
+                    onClick={() => void loadRemoteDir(sshConnected.home)}
+                    disabled={sshBrowsing || sshBrowsePath === sshConnected.home}
+                    title={`Home (${sshConnected.home})`}
+                  >
+                    <Home size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="add-project-dialog-tool"
+                    onClick={goUpRemote}
+                    disabled={sshBrowsing || !sshBrowsePath || sshBrowsePath === "/"}
+                    title="Go up (..)"
+                  >
+                    <ArrowLeft size={13} />
+                    <span>..</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="add-project-dialog-tool"
+                    onClick={() => setSshShowHidden((v) => !v)}
+                    title={sshShowHidden ? "Hide hidden folders" : "Show hidden folders"}
+                  >
+                    {sshShowHidden ? <EyeOff size={13} /> : <Eye size={13} />}
+                    <span>{sshShowHidden ? "Hide" : "Hidden"}</span>
+                  </button>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      color: "var(--text-dim)",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      marginLeft: "4px",
+                    }}
+                    title={sshBrowsePath}
+                  >
+                    {sshBrowsePath}
                   </span>
                 </div>
-              )}
 
-              <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "4px" }}>
-                <button
-                  type="button"
-                  className="add-project-dialog-tool"
-                  onClick={handleTestRemote}
-                  disabled={!sshHost.trim() || !sshRemotePath.trim() || sshTesting || sshAdding}
-                  style={{ padding: "6px 12px" }}
-                >
-                  {sshTesting ? <Loader2 size={13} className="spin" /> : <Server size={13} />}
-                  <span>{sshTesting ? "Testing…" : "Test Connection"}</span>
-                </button>
-                <button
-                  type="button"
-                  className="add-project-dialog-btn"
-                  onClick={handleAddRemote}
-                  disabled={!sshHost.trim() || !sshRemotePath.trim() || sshAdding || sshTesting}
-                >
-                  {sshAdding ? "Adding…" : "Add Remote Project"}
-                </button>
-              </div>
-            </div>
+                {error && <div className="add-project-dialog-error">{error}</div>}
+
+                {/* Remote directory list */}
+                <div className="add-project-dialog-list">
+                  {sshBrowsing ? (
+                    <div className="add-project-dialog-empty">
+                      <Loader2 size={14} className="spin" style={{ marginRight: "6px" }} />
+                      Loading remote folders…
+                    </div>
+                  ) : filteredRemoteEntries.length === 0 ? (
+                    <div className="add-project-dialog-empty">No subdirectories</div>
+                  ) : (
+                    filteredRemoteEntries.map((entry) => {
+                      const creds = buildRemoteCreds();
+                      const isAdded = existingRemoteSet.has(
+                        remoteKey(creds.host, entry.path, creds.user, creds.port),
+                      );
+                      return (
+                        <div
+                          key={entry.path}
+                          className="add-project-dialog-entry"
+                          onClick={() => void loadRemoteDir(entry.path)}
+                        >
+                          <ChevronRight size={14} className="add-project-dialog-entry-arrow" />
+                          <Folder size={14} className="add-project-dialog-entry-folder" />
+                          <span className="add-project-dialog-entry-name">{entry.name}</span>
+                          {entry.isGitRepo && (
+                            <span className="add-project-dialog-git-badge" title="Git repository">
+                              <GitBranch size={10} />
+                              <span>git</span>
+                            </span>
+                          )}
+                          {isAdded ? (
+                            <span
+                              className="add-project-dialog-entry-added-pill"
+                              title="Already added as remote project"
+                            >
+                              <Check size={11} />
+                              <span>Added</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="add-project-dialog-entry-add"
+                              disabled={sshAdding}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleAddRemote(entry.path);
+                              }}
+                              title={`Mount ${entry.name}`}
+                            >
+                              <Plus size={14} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )
           ) : (
           <>
           {/* Clone URL */}
@@ -1062,7 +1349,9 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
         {/* Footer */}
         <div className="add-project-dialog-footer">
           {remoteMode
-            ? "SSH key/agent auth · Phase 1: remote agent tools + SSH terminal"
+            ? sshConnected
+              ? "Click a folder to browse · + quick-mount · Mount adds current folder"
+              : "SSH key/agent auth · Connect first to browse and pick a remote folder"
             : "↑↓ Navigate · Enter / Tab / → browse · ← .. · + quick-add"}
         </div>
       </div>

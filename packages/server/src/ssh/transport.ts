@@ -278,22 +278,49 @@ export interface SshTestResult {
   ok: boolean;
   error?: string;
   hostname?: string;
+  home?: string;
   resolvedPath?: string;
   shell?: string;
   isGitRepo?: boolean;
 }
 
-/** Verify SSH key/agent access and confirm `remote.remotePath` exists and is a directory. */
-export async function testSshConnection(remote: SshRemoteConfig): Promise<SshTestResult> {
-  const probe = [
-    `p=${shellQuote(remote.remotePath)}`,
+export interface RemoteDirEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  isGitRepo: boolean;
+}
+
+export interface RemoteDirListResult {
+  ok: boolean;
+  error?: string;
+  path: string;
+  home: string;
+  entries: RemoteDirEntry[];
+}
+
+/** Build the POSIX probe command for `testSshConnection`. Defaults to `remote.remotePath`; pass `""` to check remote `$HOME`. */
+export function buildSshTestProbe(remote: SshRemoteConfig, checkPath?: string): string {
+  const target = checkPath !== undefined ? checkPath.trim() : remote.remotePath;
+  return [
+    `hm="$HOME"`,
+    `p=${target ? shellQuote(target) : '"$HOME"'}`,
     `if [ ! -d "$p" ]; then echo "__PIKOT_ERR__:NOT_DIR"; exit 2; fi`,
     `rp=$(cd "$p" && pwd -P)`,
     `hn=$(hostname)`,
     `sh="\${SHELL:-/bin/sh}"`,
     `gr=$(if [ -e "$rp/.git" ]; then echo 1; else echo 0; fi)`,
-    `printf '__PIKOT_OK__\\n%s\\n%s\\n%s\\n%s\\n' "$hn" "$rp" "$sh" "$gr"`,
+    `printf '__PIKOT_OK__\\n%s\\n%s\\n%s\\n%s\\n%s\\n' "$hn" "$hm" "$rp" "$sh" "$gr"`,
   ].join("; ");
+}
+
+/** Verify SSH key/agent access and confirm `checkPath` (defaults to `remote.remotePath`; pass `""` for remote `$HOME`) is a directory. */
+export async function testSshConnection(
+  remote: SshRemoteConfig,
+  checkPath?: string,
+): Promise<SshTestResult> {
+  const target = checkPath !== undefined ? checkPath.trim() : remote.remotePath;
+  const probe = buildSshTestProbe(remote, checkPath);
 
   try {
     const res = await sshExec(remote, probe, { timeoutMs: 15_000 });
@@ -303,7 +330,7 @@ export async function testSshConnection(remote: SshRemoteConfig): Promise<SshTes
     if (out.includes("__PIKOT_ERR__:NOT_DIR")) {
       return {
         ok: false,
-        error: `Remote directory does not exist: ${remote.remotePath}`,
+        error: `Remote directory does not exist: ${target || "$HOME"}`,
       };
     }
     if (res.exitCode !== 0) {
@@ -322,9 +349,10 @@ export async function testSshConnection(remote: SshRemoteConfig): Promise<SshTes
     return {
       ok: true,
       hostname: lines[marker + 1] || remote.host,
-      resolvedPath: lines[marker + 2] || remote.remotePath,
-      shell: lines[marker + 3] || "/bin/sh",
-      isGitRepo: lines[marker + 4] === "1",
+      home: lines[marker + 2] || "/",
+      resolvedPath: lines[marker + 3] || target || "/",
+      shell: lines[marker + 4] || "/bin/sh",
+      isGitRepo: lines[marker + 5] === "1",
     };
   } catch (err) {
     return {
@@ -334,17 +362,95 @@ export async function testSshConnection(remote: SshRemoteConfig): Promise<SshTes
   }
 }
 
-/** Kill a named tmux session on the remote host (best-effort, ignores missing session). */
-export async function killRemoteTmuxSession(
+/** List subdirectories inside `dirPath` (or remote `$HOME` if omitted/empty). */
+export async function listRemoteDirs(
   remote: SshRemoteConfig,
-  sessionName: string,
-): Promise<void> {
-  if (!/^pikot-[a-f0-9]+$/.test(sessionName)) return;
-  await sshExec(
-    remote,
-    `if command -v tmux >/dev/null 2>&1; then tmux kill-session -t ${shellQuote(sessionName)} 2>/dev/null || true; fi`,
-    { timeoutMs: 10_000 },
-  ).catch(() => undefined);
+  dirPath?: string,
+): Promise<RemoteDirListResult> {
+  const target = dirPath?.trim() || "";
+  // Safe POSIX script: prints marker, home, resolved path, then `gitFlag\tname` lines for subdirs.
+  const script = [
+    `hm="$HOME"`,
+    `p=${target ? shellQuote(target) : '"$HOME"'}`,
+    `if [ "$p" = "~" ]; then p="$HOME"; fi`,
+    `case "$p" in ~/*) p="$HOME/\${p#~/}";; esac`,
+    `if [ ! -d "$p" ]; then echo "__PIKOT_ERR__:NOT_DIR"; exit 2; fi`,
+    `rp=$(cd "$p" && pwd -P)`,
+    `printf '__PIKOT_OK__\\n%s\\n%s\\n' "$hm" "$rp"`,
+    `for entry in "$rp"/* "$rp"/.[!.]* "$rp"/..?*; do`,
+    `  [ -d "$entry" ] || continue`,
+    `  name=\${entry##*/}`,
+    `  if [ -e "$entry/.git" ]; then g=1; else g=0; fi`,
+    `  printf '%s\\t%s\\n' "$g" "$name"`,
+    `done`,
+  ].join("\n");
+
+  try {
+    const res = await sshExec(remote, script, { timeoutMs: 15_000 });
+    const out = res.stdout.toString("utf8");
+    const errText = res.stderr.toString("utf8").trim();
+
+    if (out.includes("__PIKOT_ERR__:NOT_DIR")) {
+      return {
+        ok: false,
+        error: `Remote directory does not exist: ${target || "$HOME"}`,
+        path: target || "/",
+        home: "/",
+        entries: [],
+      };
+    }
+    if (res.exitCode !== 0) {
+      return {
+        ok: false,
+        error: errText || `SSH exited with code ${String(res.exitCode)}`,
+        path: target || "/",
+        home: "/",
+        entries: [],
+      };
+    }
+
+    const lines = out.split(/\r?\n/);
+    const marker = lines.indexOf("__PIKOT_OK__");
+    if (marker === -1) {
+      return {
+        ok: false,
+        error: errText || "Unexpected response from remote host",
+        path: target || "/",
+        home: "/",
+        entries: [],
+      };
+    }
+
+    const home = lines[marker + 1] || "/";
+    const resolvedPath = lines[marker + 2] || "/";
+    const entries: RemoteDirEntry[] = [];
+    for (let i = marker + 3; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line) continue;
+      const tab = line.indexOf("\t");
+      if (tab === -1) continue;
+      const gitFlag = line.slice(0, tab);
+      const name = line.slice(tab + 1);
+      if (!name || name === "." || name === "..") continue;
+      const fullPath = resolvedPath === "/" ? `/${name}` : `${resolvedPath.replace(/\/+$/, "")}/${name}`;
+      entries.push({
+        name,
+        path: fullPath,
+        isDirectory: true,
+        isGitRepo: gitFlag === "1",
+      });
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    return { ok: true, path: resolvedPath, home, entries };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      path: target || "/",
+      home: "/",
+      entries: [],
+    };
+  }
 }
 
 /** Close a multiplexed SSH control socket if active (best-effort). */
