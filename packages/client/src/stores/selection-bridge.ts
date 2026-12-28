@@ -29,9 +29,9 @@ interface SelectionBridgeState {
   sendSelection: (req: SendSelectionRequest) => void;
   /** Remove the request once the input has acted on it. */
   consumeSend: () => void;
-  pendingInsert: { text: string; nonce: number } | undefined;
-  /** Populate the chat composer with text without auto-sending. */
-  insertPrompt: (text: string) => void;
+  pendingInsert: { text: string; mode?: "replace" | "append"; nonce: number } | undefined;
+  /** Populate (or append to) the chat composer without auto-sending. */
+  insertPrompt: (text: string, mode?: "replace" | "append") => void;
   /** Clear pending prompt insertion after the composer applies it. */
   consumeInsert: () => void;
 }
@@ -42,7 +42,7 @@ export const useSelectionBridge = create<SelectionBridgeState>((set) => ({
     set((s) => ({ pendingSend: { ...req, nonce: (s.pendingSend?.nonce ?? 0) + 1 } })),
   consumeSend: () => set({ pendingSend: undefined }),
   pendingInsert: undefined,
-  insertPrompt: (text) =>
-    set((s) => ({ pendingInsert: { text, nonce: (s.pendingInsert?.nonce ?? 0) + 1 } })),
+  insertPrompt: (text, mode = "replace") =>
+    set((s) => ({ pendingInsert: { text, mode, nonce: (s.pendingInsert?.nonce ?? 0) + 1 } })),
   consumeInsert: () => set({ pendingInsert: undefined }),
 }));

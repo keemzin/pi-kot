@@ -38,6 +38,7 @@ import { ShimmerGlint } from "./ShimmerGlint";
 import { ElapsedTimer } from "./ElapsedTimer";
 import { AmbientWallpaper, type WallpaperPattern } from "./AmbientWallpaper";
 import { useSelectionBridge } from "../stores/selection-bridge";
+import { ChatSelectionPopover } from "./ChatSelectionPopover";
 import { useScrollShadow } from "./ScrollShadow";
 import { ScrollToBottomButton } from "./ScrollToBottomButton";
 import { PromptNavigatorRail, type PromptNavItem } from "./PromptNavigatorRail";
@@ -2840,6 +2841,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 								}}
 							/>
 							<PromptNavigatorRail items={promptNavItems} scrollRef={scrollRef} />
+							<ChatSelectionPopover containerRef={scrollRef} />
 						</>
 					)}
 				</div>

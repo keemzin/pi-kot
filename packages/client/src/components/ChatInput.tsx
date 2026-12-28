@@ -602,8 +602,13 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     if (pendingInsert === undefined) return;
     const el = textareaRef.current;
     if (el !== null) {
-      el.value = pendingInsert.text;
-      el.setSelectionRange(pendingInsert.text.length, pendingInsert.text.length);
+      if (pendingInsert.mode === "append" && el.value.trim().length > 0) {
+        const sep = el.value.endsWith("\n") ? "\n" : "\n\n";
+        el.value = `${el.value}${sep}${pendingInsert.text}`;
+      } else {
+        el.value = pendingInsert.text;
+      }
+      el.setSelectionRange(el.value.length, el.value.length);
       el.style.height = "auto";
       el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
       el.focus();

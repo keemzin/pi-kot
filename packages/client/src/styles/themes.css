@@ -6346,6 +6346,65 @@ strong {
 	}
 }
 
+/* ── Floating chat selection popover ────────────────── */
+
+.chat-selection-popover {
+	position: fixed;
+	z-index: 120;
+	transform: translate(-50%, -100%);
+	display: inline-flex;
+	align-items: center;
+	width: fit-content;
+	max-width: calc(100vw - 24px);
+	right: auto;
+	bottom: auto;
+	gap: 2px;
+	padding: 4px;
+	border-radius: var(--radius-pill);
+	background: var(--bg-solid);
+	border: 1px solid var(--border);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+	white-space: nowrap;
+}
+
+.chat-selection-popover.is-below {
+	transform: translate(-50%, 0);
+}
+
+.chat-selection-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 8px;
+	border: none;
+	border-radius: var(--radius-pill);
+	background: transparent;
+	color: var(--text-secondary);
+	font-size: 11px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.chat-selection-btn:hover {
+	background: var(--surface-2);
+	color: var(--text-primary);
+}
+
+.chat-selection-btn.is-primary {
+	color: var(--accent-text);
+}
+
+.chat-selection-btn.is-primary:hover {
+	background: var(--accent-subtle);
+}
+
+.chat-selection-divider {
+	width: 1px;
+	height: 14px;
+	background: var(--border);
+}
+
 /* ── Steer / Queued messages ──────────────────────────── */
 
 .steer-tag {
