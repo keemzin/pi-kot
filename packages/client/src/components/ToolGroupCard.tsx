@@ -1415,15 +1415,20 @@ function TrailEventRow({ message }: { message: Record<string, unknown> }) {
 export const ToolGroupCard = memo(function ToolGroupCard({
 	entries,
 	isStreaming = false,
+	startedAt,
+	durationMs,
 	renderInlineCard,
 	renderInlineEvent,
 }: {
 	entries: ToolGroupEntry[];
 	isStreaming?: boolean;
+	startedAt?: number;
+	durationMs?: number;
 	renderInlineCard?: (ct: CustomToolCall) => React.ReactNode;
 	renderInlineEvent?: (msg: Record<string, unknown>) => React.ReactNode;
 }) {
 	const { t } = useI18n();
+	const showTurnDuration = usePreferencesStore((s) => s.showTurnDuration);
 	const hasJustifications = entries.some((e) => e.kind === "justification");
 	const toolEntries = entries.filter((e) => e.kind === "tool");
 	const isSingleStandaloneTool =
@@ -1690,6 +1695,15 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 						</span>
 					)}
 				</button>
+				{showTurnDuration && (isStreaming || (durationMs !== undefined && durationMs > 0)) && (
+					<ElapsedTimer
+						running={isStreaming}
+						startedAt={startedAt}
+						durationMs={durationMs}
+						intervalMs={1000}
+						className="trail-duration"
+					/>
+				)}
 			</div>
 
 			<div className="trail-body trail-body-justify" ref={scrollRef}>

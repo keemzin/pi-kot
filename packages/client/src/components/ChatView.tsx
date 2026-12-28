@@ -2169,10 +2169,20 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 			return null;
 		};
 
+		const parseTimestampMs = (ts: unknown): number | undefined => {
+			if (typeof ts === "number" && Number.isFinite(ts)) return ts;
+			if (typeof ts === "string") {
+				const parsed = Date.parse(ts);
+				return Number.isFinite(parsed) ? parsed : undefined;
+			}
+			return undefined;
+		};
+
 		const renderGroupedTurn = (
 			turn: GroupedTurn,
 			turnKey: string,
 			isLive: boolean,
+			timing?: { startedAt?: number; durationMs?: number },
 		): React.ReactNode[] => {
 			const elements: React.ReactNode[] = [];
 			// Only the newest (live) turn's trail may show the streaming "full"
@@ -2230,6 +2240,8 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 							<ToolGroupCard
 								entries={seg.entries}
 								isStreaming={trailIsStreaming}
+								startedAt={idx === 0 ? timing?.startedAt : undefined}
+								durationMs={idx === 0 ? timing?.durationMs : undefined}
 								renderInlineCard={renderInlineTrailCard}
 							/>
 						</div>
@@ -2437,7 +2449,19 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 					.filter((p) => p.type === "text")
 					.map((p) => p.text)
 					.join("\n\n");
-				assistantElements = renderGroupedTurn(turn, turnKey, isLastTurn);
+				const startMs =
+					parseTimestampMs(currentUser?.timestamp) ??
+					parseTimestampMs(currentAssistants[0]?.timestamp);
+				const lastAssistant = currentAssistants[currentAssistants.length - 1];
+				const endMs = parseTimestampMs(lastAssistant?.timestamp);
+				const durationMs =
+					startMs !== undefined && endMs !== undefined && endMs > startMs
+						? endMs - startMs
+						: undefined;
+				assistantElements = renderGroupedTurn(turn, turnKey, isLastTurn, {
+					startedAt: startMs,
+					durationMs: isLastTurn && isStreaming ? undefined : durationMs,
+				});
 			} else {
 				combinedAssistantText = currentAssistants
 					.map((m) => extractContentText(m.content))

@@ -55,6 +55,9 @@ export function applyServerUiSettings(settings: Record<string, unknown> | null |
   if (typeof settings.showTurnFiles === "boolean") {
     setState({ showTurnFiles: settings.showTurnFiles });
   }
+  if (typeof settings.showTurnDuration === "boolean") {
+    setState({ showTurnDuration: settings.showTurnDuration });
+  }
   if (typeof settings.swipeToOpenSidebar === "boolean") {
     setState({ swipeToOpenSidebar: settings.swipeToOpenSidebar });
   }

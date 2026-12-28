@@ -6405,6 +6405,15 @@ strong {
 	background: var(--border);
 }
 
+.trail-duration {
+	margin-left: auto;
+	padding-right: 4px;
+	font-size: 11px;
+	color: var(--text-dim);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
 /* ── Steer / Queued messages ──────────────────────────── */
 
 .steer-tag {

@@ -14,6 +14,7 @@ type ChatUiSettings = {
 	groupedToolDisplay?: boolean;
 	trailDefaultView?: "full" | "justify";
 	showTurnFiles?: boolean;
+	showTurnDuration?: boolean;
 	swipeToOpenSidebar?: boolean;
 };
 
@@ -32,6 +33,7 @@ export function ChatTab() {
 	const zGrouped = usePreferencesStore((s) => s.groupedToolDisplay);
 	const zTrailView = usePreferencesStore((s) => s.trailDefaultView);
 	const zTurnFiles = usePreferencesStore((s) => s.showTurnFiles);
+	const zTurnDuration = usePreferencesStore((s) => s.showTurnDuration);
 	const zSwipeSidebar = usePreferencesStore((s) => s.swipeToOpenSidebar);
 
 	const zSetSticky = usePreferencesStore((s) => s.setStickyUserHeader);
@@ -42,6 +44,7 @@ export function ChatTab() {
 	const zSetGrouped = usePreferencesStore((s) => s.setGroupedToolDisplay);
 	const zSetTrailView = usePreferencesStore((s) => s.setTrailDefaultView);
 	const zSetTurnFiles = usePreferencesStore((s) => s.setShowTurnFiles);
+	const zSetTurnDuration = usePreferencesStore((s) => s.setShowTurnDuration);
 	const zSetSwipeSidebar = usePreferencesStore((s) => s.setSwipeToOpenSidebar);
 
 	const [stickyUserHeader, setStickyUserHeader] = useState(zSticky);
@@ -52,6 +55,7 @@ export function ChatTab() {
 	const [groupedToolDisplay, setGroupedToolDisplay] = useState(zGrouped);
 	const [trailView, setTrailView] = useState<"full" | "justify">(zTrailView);
 	const [showTurnFiles, setShowTurnFiles] = useState(zTurnFiles);
+	const [showTurnDuration, setShowTurnDuration] = useState(zTurnDuration);
 	const [swipeToOpenSidebar, setSwipeToOpenSidebar] = useState(zSwipeSidebar);
 
 	useEffect(() => {
@@ -93,6 +97,10 @@ export function ChatTab() {
 				if (typeof server.showTurnFiles === "boolean") {
 					setShowTurnFiles(server.showTurnFiles);
 					zSetTurnFiles(server.showTurnFiles);
+				}
+				if (typeof server.showTurnDuration === "boolean") {
+					setShowTurnDuration(server.showTurnDuration);
+					zSetTurnDuration(server.showTurnDuration);
 				}
 				if (typeof server.swipeToOpenSidebar === "boolean") {
 					setSwipeToOpenSidebar(server.swipeToOpenSidebar);
@@ -179,6 +187,23 @@ export function ChatTab() {
 							persist({ showTurnFiles: val });
 						}}
 						ariaLabel={t("settings.appearance.showTurnFiles")}
+					/>
+				</SettingRow>
+
+				<SettingDivider />
+
+				<SettingRow
+					label="Turn duration"
+					hint="Show how long the agent spent on each turn beside the Trail header"
+				>
+					<SettingToggle
+						checked={showTurnDuration}
+						onChange={(val) => {
+							setShowTurnDuration(val);
+							zSetTurnDuration(val);
+							persist({ showTurnDuration: val });
+						}}
+						ariaLabel="Turn duration"
 					/>
 				</SettingRow>
 

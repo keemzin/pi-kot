@@ -8,6 +8,7 @@ const LS_SHOW_THINKING = "pi-kot/show-thinking";
 const LS_GROUPED_TOOL_DISPLAY = "pi-kot/grouped-tool-display";
 const LS_TRAIL_DEFAULT_VIEW = "pi-kot/trail-default-view";
 const LS_SHOW_TURN_FILES = "pi-kot/show-turn-files";
+const LS_SHOW_TURN_DURATION = "pi-kot/show-turn-duration";
 const LS_SWIPE_TO_OPEN_SIDEBAR = "pi-kot/swipe-to-open-sidebar";
 const LS_ACCENT_INLINE_CODE = "pi-kot/accent-inline-code";
 
@@ -108,6 +109,15 @@ function loadShowTurnFiles(): boolean {
 	}
 }
 
+function loadShowTurnDuration(): boolean {
+	if (typeof window === "undefined") return false;
+	try {
+		return localStorage.getItem(LS_SHOW_TURN_DURATION) === "true";
+	} catch {
+		return false;
+	}
+}
+
 function loadSwipeToOpenSidebar(): boolean {
 	if (typeof window === "undefined") return true;
 	try {
@@ -140,6 +150,9 @@ export interface PreferencesState {
 	/** Turn-written-file chips under each reply. */
 	showTurnFiles: boolean;
 	setShowTurnFiles: (enabled: boolean) => void;
+	/** Per-turn elapsed duration beside the Trail header (default off). */
+	showTurnDuration: boolean;
+	setShowTurnDuration: (enabled: boolean) => void;
 	/** Horizontal swipe (left/right) on touch screens opens/collapses the sidebar. */
 	swipeToOpenSidebar: boolean;
 	setSwipeToOpenSidebar: (enabled: boolean) => void;
@@ -233,6 +246,17 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
 			// private mode
 		}
 		set({ showTurnFiles: enabled });
+	},
+
+	showTurnDuration: loadShowTurnDuration(),
+
+	setShowTurnDuration: (enabled) => {
+		try {
+			localStorage.setItem(LS_SHOW_TURN_DURATION, String(enabled));
+		} catch {
+			// private mode
+		}
+		set({ showTurnDuration: enabled });
 	},
 
 	swipeToOpenSidebar: loadSwipeToOpenSidebar(),

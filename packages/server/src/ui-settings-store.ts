@@ -31,6 +31,8 @@ export type UiSettings = {
 	trailDefaultView: "full" | "justify";
 	/** Turn-written-file chips under each reply. */
 	showTurnFiles: boolean;
+	/** Per-turn elapsed duration beside the Trail header (default off). */
+	showTurnDuration: boolean;
 	/** Horizontal swipe on touch screens opens/collapses the sidebar. */
 	swipeToOpenSidebar: boolean;
 	viewerWidth: number;
@@ -62,6 +64,7 @@ const DEFAULTS: UiSettings = {
 	groupedToolDisplay: true,
 	trailDefaultView: "justify",
 	showTurnFiles: true,
+	showTurnDuration: false,
 	swipeToOpenSidebar: true,
 	viewerWidth: 480,
 	artifactViewerWidth: 480,
@@ -106,6 +109,8 @@ function normalize(value: unknown): UiSettings {
 		settings.trailDefaultView = v.trailDefaultView;
 	if (typeof v.showTurnFiles === "boolean")
 		settings.showTurnFiles = v.showTurnFiles;
+	if (typeof v.showTurnDuration === "boolean")
+		settings.showTurnDuration = v.showTurnDuration;
 	if (typeof v.swipeToOpenSidebar === "boolean")
 		settings.swipeToOpenSidebar = v.swipeToOpenSidebar;
 	if (typeof v.viewerWidth === "number") settings.viewerWidth = v.viewerWidth;
