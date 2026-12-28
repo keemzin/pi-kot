@@ -64,7 +64,7 @@ const DEFAULTS: UiSettings = {
 	groupedToolDisplay: true,
 	trailDefaultView: "justify",
 	showTurnFiles: true,
-	showTurnDuration: false,
+	showTurnDuration: true,
 	swipeToOpenSidebar: true,
 	viewerWidth: 480,
 	artifactViewerWidth: 480,

@@ -157,6 +157,26 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [batchDownloading, setBatchDownloading] = useState(false);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!actionsMenuOpen) return;
+    const handleClick = (e: MouseEvent) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+        setActionsMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActionsMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [actionsMenuOpen]);
 
   useEffect(() => {
     setSelectedPaths(new Set());
@@ -972,65 +992,165 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
           </button>
         ))}
 
-        {/* When in Files tab: action icons integrated directly into the tab bar */}
+        {/* When in Files tab: compact actions menu + refresh integrated into the tab bar */}
         {tab === "files" && (
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "1px", flexShrink: 0 }}>
-            {/* Multi-select toggle */}
-            <button
-              onClick={() => {
-                const next = !selectMode;
-                setSelectMode(next);
-                if (!next) {
-                  clearSelection();
-                }
-              }}
-              title={selectMode ? "Exit selection mode" : "Select multiple files"}
-              className={`fe-toolbar-btn${selectMode ? " fe-toolbar-btn-active" : ""}`}
-              style={selectMode ? { color: "var(--accent)", background: "var(--accent-subtle)" } : undefined}
-              type="button"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="9 11 12 14 22 4"/>
-                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-              </svg>
-            </button>
+            <div ref={actionsMenuRef} style={{ position: "relative" }}>
+              <button
+                onClick={() => setActionsMenuOpen((v) => !v)}
+                title={selectMode ? "File actions (selection mode active)" : "File actions"}
+                aria-label="File actions"
+                aria-haspopup="menu"
+                aria-expanded={actionsMenuOpen}
+                className={`fe-toolbar-btn${actionsMenuOpen || selectMode ? " fe-toolbar-btn-active" : ""}`}
+                style={selectMode ? { color: "var(--accent)", background: "var(--accent-subtle)" } : undefined}
+                type="button"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="5" cy="12" r="2" />
+                  <circle cx="12" cy="12" r="2" />
+                  <circle cx="19" cy="12" r="2" />
+                </svg>
+              </button>
 
-            {/* Upload files */}
-            <button onClick={() => uploadRef.current?.click()} title="Upload files" disabled={uploading} className="fe-toolbar-btn" type="button">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
-            </button>
-
-            {/* Upload folder */}
-            <button onClick={() => uploadFolderRef.current?.click()} title="Upload folder" disabled={uploading} className="fe-toolbar-btn" type="button">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-                <polyline points="12 11 12 17"/>
-                <polyline points="9 14 12 11 15 14"/>
-              </svg>
-            </button>
-
-            {/* New file */}
-            <button onClick={() => { setCreateParent(""); setShowCreate("file"); setCreateName(""); }} title="New file" className="fe-toolbar-btn" type="button">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-                <line x1="12" y1="18" x2="12" y2="12"/>
-                <line x1="9" y1="15" x2="15" y2="15"/>
-              </svg>
-            </button>
-
-            {/* New folder */}
-            <button onClick={() => { setCreateParent(""); setShowCreate("folder"); setCreateName(""); }} title="New folder" className="fe-toolbar-btn" type="button">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-                <line x1="12" y1="11" x2="12" y2="17"/>
-                <line x1="9" y1="14" x2="15" y2="14"/>
-              </svg>
-            </button>
+              {actionsMenuOpen && (
+                <div
+                  role="menu"
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 4px)",
+                    right: 0,
+                    minWidth: "176px",
+                    background: "var(--bg-solid)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "var(--radius-md)",
+                    boxShadow: "var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.25))",
+                    padding: "4px",
+                    zIndex: 200,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "1px",
+                  }}
+                >
+                  {[
+                    {
+                      label: "New file",
+                      onClick: () => {
+                        setCreateParent("");
+                        setShowCreate("file");
+                        setCreateName("");
+                      },
+                      icon: (
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                          <polyline points="14 2 14 8 20 8"/>
+                          <line x1="12" y1="18" x2="12" y2="12"/>
+                          <line x1="9" y1="15" x2="15" y2="15"/>
+                        </svg>
+                      ),
+                    },
+                    {
+                      label: "New folder",
+                      onClick: () => {
+                        setCreateParent("");
+                        setShowCreate("folder");
+                        setCreateName("");
+                      },
+                      icon: (
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                          <line x1="12" y1="11" x2="12" y2="17"/>
+                          <line x1="9" y1="14" x2="15" y2="14"/>
+                        </svg>
+                      ),
+                    },
+                    "divider" as const,
+                    {
+                      label: uploading ? "Uploading…" : "Upload files",
+                      disabled: uploading,
+                      onClick: () => uploadRef.current?.click(),
+                      icon: (
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                          <polyline points="17 8 12 3 7 8"/>
+                          <line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                      ),
+                    },
+                    {
+                      label: uploading ? "Uploading…" : "Upload folder",
+                      disabled: uploading,
+                      onClick: () => uploadFolderRef.current?.click(),
+                      icon: (
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                          <polyline points="12 11 12 17"/>
+                          <polyline points="9 14 12 11 15 14"/>
+                        </svg>
+                      ),
+                    },
+                    "divider" as const,
+                    {
+                      label: selectMode ? "Exit selection mode" : "Select multiple",
+                      active: selectMode,
+                      onClick: () => {
+                        const next = !selectMode;
+                        setSelectMode(next);
+                        if (!next) clearSelection();
+                      },
+                      icon: (
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="9 11 12 14 22 4"/>
+                          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                        </svg>
+                      ),
+                    },
+                  ].map((item, idx) =>
+                    item === "divider" ? (
+                      <div
+                        key={`div-${idx}`}
+                        style={{
+                          height: "1px",
+                          background: "var(--border)",
+                          margin: "3px 6px",
+                        }}
+                      />
+                    ) : (
+                      <button
+                        key={item.label}
+                        role="menuitem"
+                        type="button"
+                        disabled={item.disabled}
+                        onClick={() => {
+                          setActionsMenuOpen(false);
+                          item.onClick();
+                        }}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          width: "100%",
+                          padding: "6px 8px",
+                          border: "none",
+                          borderRadius: "var(--radius-sm)",
+                          background: item.active ? "var(--accent-subtle)" : "transparent",
+                          color: item.active ? "var(--accent)" : "var(--text-primary)",
+                          fontSize: "12px",
+                          textAlign: "left",
+                          cursor: item.disabled ? "not-allowed" : "pointer",
+                          opacity: item.disabled ? 0.5 : 1,
+                        }}
+                      >
+                        <span style={{ display: "flex", alignItems: "center", opacity: 0.85, flexShrink: 0 }}>
+                          {item.icon}
+                        </span>
+                        <span>{item.label}</span>
+                      </button>
+                    ),
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Refresh */}
             <button onClick={loadTree} title="Refresh" className="fe-toolbar-btn" type="button">

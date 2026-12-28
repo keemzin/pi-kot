@@ -56,12 +56,6 @@ interface GitLogEntry {
   date: string;
 }
 
-interface GitBranch {
-  name: string;
-  current: boolean;
-  remote: boolean;
-}
-
 type CacheEntry<T> =
   | { state: "loading" }
   | { state: "error"; message: string }
@@ -90,11 +84,8 @@ interface Props {
 export function GitPanel({ projectId }: Props) {
   const [status, setStatus] = useState<GitStatus | undefined>(undefined);
   const [statusError, setStatusError] = useState<string | undefined>();
-  const [branchBusy, setBranchBusy] = useState<string | undefined>();
   const [log, setLog] = useState<GitLogEntry[] | undefined>();
-  const [branches, setBranches] = useState<GitBranch[] | undefined>();
   const [showLog, setShowLog] = useState(false);
-  const [showBranches, setShowBranches] = useState(false);
   const [showWorktrees, setShowWorktrees] = useState(false);
   const [worktrees, setWorktrees] = useState<GitWorktreeEntry[] | undefined>();
   const [worktreeBusy, setWorktreeBusy] = useState<string | undefined>();
@@ -219,17 +210,6 @@ export function GitPanel({ projectId }: Props) {
         .catch(() => setLog([]));
     }
   }, [showLog, projectId]);
-
-  // Lazy-load branches
-  useEffect(() => {
-    if (showBranches) {
-      const qs = new URLSearchParams({ projectId });
-      authFetch(`/api/v1/git/branches?${qs}`)
-        .then((r) => r.json() as Promise<{ branches: GitBranch[] }>)
-        .then((d) => setBranches(d.branches))
-        .catch(() => setBranches([]));
-    }
-  }, [showBranches, projectId]);
 
   // Lazy-load worktrees
   useEffect(() => {
@@ -388,29 +368,6 @@ export function GitPanel({ projectId }: Props) {
       setOpResult(data.output.trim().split("\n").pop() ?? "Fetched");
     } catch (err) { setOpError(err instanceof Error ? err.message : "fetch failed"); }
     finally { setBusy(false); }
-  };
-
-  const checkout = async (branch: string) => {
-    setBranchBusy(branch); setOpError(undefined);
-    try {
-      const res = await authFetch("/api/v1/git/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, branch }),
-      });
-      if (!res.ok) throw new Error("checkout failed");
-      await Promise.all([fetchStatus(), reloadBranches()]);
-    } catch (err) { setOpError(err instanceof Error ? err.message : "checkout failed"); }
-    finally { setBranchBusy(undefined); }
-  };
-
-  const reloadBranches = async () => {
-    const qs = new URLSearchParams({ projectId });
-    try {
-      const res = await authFetch(`/api/v1/git/branches?${qs}`);
-      const d = await res.json() as { branches: GitBranch[] };
-      setBranches(d.branches);
-    } catch { /* ignore */ }
   };
 
   const reloadWorktrees = async () => {
@@ -648,7 +605,7 @@ export function GitPanel({ projectId }: Props) {
         </div>
       )}
 
-      {/* Scrollable content — file groups only (Log/Worktrees/Branches in bottom panel) */}
+      {/* Scrollable content — file groups only (Log/Worktrees in bottom panel) */}
       <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden", display: "flex", flexDirection: "column" }}>
         {status === undefined && (
           <div style={{ padding: "16px", textAlign: "center", color: "var(--text-dim)", fontSize: "11px" }}>Loading git status…</div>
@@ -718,7 +675,7 @@ export function GitPanel({ projectId }: Props) {
 
       </div>
 
-      {/* ── Bottom: Log / Worktrees / Branches ── */}
+      {/* ── Bottom: Log / Worktrees ── */}
       <div style={{ flexShrink: 0, overflowY: "auto", maxHeight: "40%", borderTop: "1px solid var(--border)", background: "var(--bg-subtle)" }}>
 
       {/* ── Log ── */}
@@ -940,67 +897,6 @@ export function GitPanel({ projectId }: Props) {
                         >
                           {busy ? "…" : "✕"}
                         </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-
-      {/* ── Branches ── */}
-      <div style={{ borderTop: "1px solid var(--border)" }}>
-          <button
-            onClick={() => setShowBranches((v) => !v)}
-            className="git-section-toggle"
-            type="button"
-          >
-            <span>Branches</span>
-            <span className={`git-section-chevron${showBranches ? " open" : ""}`}>▾</span>
-          </button>
-          {showBranches && (
-            <div style={{ padding: "0 12px 8px" }}>
-              {branches === undefined ? (
-                <div style={{ fontSize: "10px", color: "var(--text-dim)", fontStyle: "italic" }}>Loading…</div>
-              ) : branches.length === 0 ? (
-                <div style={{ fontSize: "10px", color: "var(--text-dim)", fontStyle: "italic" }}>No branches.</div>
-              ) : (
-                <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-                  {branches.map((b) => {
-                    const busy = branchBusy === b.name;
-                    return (
-                      <li key={b.name} style={{
-                        display: "flex", alignItems: "center", gap: "4px",
-                        padding: "3px 4px", borderRadius: "var(--radius-sm)",
-                        fontSize: "11px", fontFamily: "monospace",
-                        color: b.current ? "var(--accent-text)" : "var(--text-secondary)",
-                      }}>
-                        <span style={{ width: "12px", flexShrink: 0 }}>
-                          {b.current ? "✓" : ""}
-                        </span>
-                        <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {b.name}
-                        </span>
-                        {b.remote && (
-                          <span style={{ fontSize: "9px", color: "var(--text-dim)" }}>remote</span>
-                        )}
-                        {!b.current && !b.remote && (
-                          <div style={{ display: "flex", gap: "2px" }}>
-                            <button
-                              onClick={() => checkout(b.name)}
-                              disabled={busy}
-                              style={{
-                                background: "none", border: "none", cursor: "pointer",
-                                fontSize: "10px", color: "var(--text-dim)", padding: "1px 4px",
-                                opacity: busy ? 0.4 : 0.7,
-                              }}
-                              type="button"
-                            >
-                              checkout
-                            </button>
-                          </div>
-                        )}
                       </li>
                     );
                   })}

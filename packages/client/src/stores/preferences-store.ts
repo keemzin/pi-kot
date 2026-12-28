@@ -110,11 +110,12 @@ function loadShowTurnFiles(): boolean {
 }
 
 function loadShowTurnDuration(): boolean {
-	if (typeof window === "undefined") return false;
+	if (typeof window === "undefined") return true;
 	try {
-		return localStorage.getItem(LS_SHOW_TURN_DURATION) === "true";
+		const v = localStorage.getItem(LS_SHOW_TURN_DURATION);
+		return v === null ? true : v === "true";
 	} catch {
-		return false;
+		return true;
 	}
 }
 
