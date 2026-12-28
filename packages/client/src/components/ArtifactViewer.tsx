@@ -252,16 +252,160 @@ function CodeView({ item }: { item: ArtifactItem }) {
   );
 }
 
+function escapeHtmlTitle(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function buildStandaloneMarkdownHtml(title: string, bodyHtml: string, isLight: boolean): string {
+  const palette = isLight
+    ? {
+        bg: "#fafaf9",
+        surface: "#f3f4f6",
+        text: "#18181b",
+        muted: "#52525b",
+        border: "#e4e4e7",
+        accent: "#2563eb",
+        codeBg: "#f1f5f9",
+        quoteBg: "#f4f4f5",
+        rowAlt: "#f8fafc",
+      }
+    : {
+        bg: "#141416",
+        surface: "#1c1c20",
+        text: "#ececf1",
+        muted: "#a1a1aa",
+        border: "#2e2e34",
+        accent: "#60a5fa",
+        codeBg: "#1e2028",
+        quoteBg: "#1a1a1f",
+        rowAlt: "#19191d",
+      };
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:;">
+<title>${escapeHtmlTitle(title)}</title>
+<style>
+  :root { color-scheme: ${isLight ? "light" : "dark"}; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: ${palette.bg};
+    color: ${palette.text};
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", "Amiri", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 15.5px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+  main {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 36px 24px 64px;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+  }
+  main :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th) {
+    unicode-bidi: plaintext;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    margin: 1.5em 0 0.6em;
+    line-height: 1.3;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  h1 { font-size: 1.9em; padding-bottom: 0.3em; border-bottom: 1px solid ${palette.border}; margin-top: 0; }
+  h2 { font-size: 1.45em; padding-bottom: 0.25em; border-bottom: 1px solid ${palette.border}; }
+  h3 { font-size: 1.2em; }
+  p { margin: 0 0 1em; }
+  a { color: ${palette.accent}; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 1em; padding-inline-start: 1.6em; }
+  li { margin: 0.25em 0; }
+  blockquote {
+    margin: 1em 0;
+    padding: 0.6em 1em;
+    border-inline-start: 3px solid ${palette.accent};
+    background: ${palette.quoteBg};
+    color: ${palette.muted};
+    border-radius: 6px;
+  }
+  blockquote > :last-child { margin-bottom: 0; }
+  hr { border: none; border-top: 1px solid ${palette.border}; margin: 1.8em 0; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.88em;
+    background: ${palette.codeBg};
+    padding: 0.15em 0.38em;
+    border-radius: 4px;
+    border: 1px solid ${palette.border};
+  }
+  pre {
+    margin: 1em 0;
+    padding: 14px 16px;
+    background: ${palette.codeBg};
+    border: 1px solid ${palette.border};
+    border-radius: 8px;
+    overflow-x: auto;
+    line-height: 1.5;
+    direction: ltr;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 13.5px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.1em 0;
+    display: block;
+    overflow-x: auto;
+    font-size: 0.94em;
+  }
+  th, td {
+    border: 1px solid ${palette.border};
+    padding: 8px 12px;
+    text-align: start;
+    vertical-align: top;
+  }
+  th { background: ${palette.surface}; font-weight: 600; }
+  tbody tr:nth-child(even) { background: ${palette.rowAlt}; }
+  img { max-width: 100%; height: auto; border-radius: 6px; }
+  button, [role="button"] { display: none !important; }
+  @media (max-width: 600px) {
+    main { padding: 20px 16px 48px; }
+    html, body { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+<main dir="auto">${bodyHtml}</main>
+</body>
+</html>`;
+}
+
 function ArtifactContentRenderer({
   item,
   mode,
   renderKey,
   canvasTheme,
+  markdownRef,
 }: {
   item: ArtifactItem;
   mode: "preview" | "code";
   renderKey: number;
   canvasTheme: CanvasTheme;
+  markdownRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   if (mode === "code" && item.type !== "image") {
     return <CodeView item={item} />;
@@ -273,7 +417,11 @@ function ArtifactContentRenderer({
       return <SandboxPreview item={item} renderKey={renderKey} canvasTheme={canvasTheme} />;
     case "markdown":
       return (
-        <div style={{ flex: 1, overflow: "auto", padding: "16px 20px", background: "var(--bg-primary)" }}>
+        <div
+          ref={markdownRef}
+          dir="auto"
+          style={{ flex: 1, overflow: "auto", padding: "16px 20px", background: "var(--bg-primary)" }}
+        >
           <ChatMarkdown text={item.content} />
         </div>
       );
@@ -314,6 +462,7 @@ export function ArtifactViewer() {
   const [copied, setCopied] = useState<boolean>(false);
 
   const resizeRef = useRef<{ startX: number; startW: number } | undefined>(undefined);
+  const markdownRef = useRef<HTMLDivElement>(null);
   const [isResizing, setIsResizing] = useState(false);
 
   const activeTab =
@@ -442,6 +591,20 @@ export function ArtifactViewer() {
       return;
     }
     let html = activeItem.content;
+    if (activeItem.type === "markdown" && mode === "preview" && markdownRef.current) {
+      const currentTheme = document.documentElement.getAttribute("data-theme") ?? "";
+      const isLight = currentTheme === "light" || currentTheme === "light-warm";
+      const doc = buildStandaloneMarkdownHtml(
+        activeItem.title || "Markdown",
+        markdownRef.current.innerHTML,
+        isLight,
+      );
+      const blob = new Blob([doc], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return;
+    }
     if (activeItem.type === "svg") {
       html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${activeItem.title}</title>
         <style>body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#1e1e2e;}</style>
@@ -865,6 +1028,7 @@ export function ArtifactViewer() {
                 mode={mode}
                 renderKey={renderKey}
                 canvasTheme={canvasTheme}
+                markdownRef={markdownRef}
               />
             ) : (
               <div

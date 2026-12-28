@@ -85,13 +85,25 @@ export function ArtifactsPanel() {
     fetchSaved();
   }, [fetchSaved]);
 
-  const openFullView = (filename: string) => {
+  const openRawUrl = (filename: string) => {
     const qs = projectPath ? `?cwd=${encodeURIComponent(projectPath)}` : "";
     const encoded = filename
       .split("/")
       .map((part) => encodeURIComponent(part))
       .join("/");
     window.open(`/api/v1/artifacts/${encoded}${qs}`, "_blank");
+  };
+
+  const openFullView = (filename: string) => {
+    const ext = filename.split(".").pop()?.toLowerCase() || "";
+    if (ext === "md" || ext === "markdown") {
+      const found = savedFiles.find((f) => f.name === filename);
+      if (found) {
+        void openSavedArtifact(found);
+        return;
+      }
+    }
+    openRawUrl(filename);
   };
 
   // Open saved artifact in-app inside ArtifactViewer
@@ -137,8 +149,8 @@ export function ArtifactsPanel() {
       openArtifactViewer(id, baseName, type);
       if (isMobile) setExplorerTab(undefined);
     } catch {
-      // Fallback: open in new tab if fetch failed
-      openFullView(file.name);
+      // Fallback: open raw URL directly if fetch failed (avoid looping via openFullView)
+      openRawUrl(file.name);
     } finally {
       setOpeningSavedName(null);
     }
