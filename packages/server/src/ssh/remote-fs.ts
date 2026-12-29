@@ -1,12 +1,15 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import {
+  DirectoryNotEmptyError,
   FileTooLargeError,
+  InvalidNameError,
   MAX_READ_BYTES,
   NotAFileError,
   NotFoundError,
   PathOutsideRootError,
   TREE_SKIP_DIRS,
+  TargetExistsError,
   detectLanguage,
   looksBinary,
   type ReadResult,
@@ -17,8 +20,27 @@ import { shellQuote, type SshRemoteConfig } from "./config.js";
 import { sshExec } from "./transport.js";
 
 export const MAX_REMOTE_BINARY_BYTES = 25 * 1024 * 1024;
+export const MAX_REMOTE_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const REMOTE_FILE_MARKER = "__PIKOT_FILE__\n";
 const REMOTE_SEARCH_ENGINE_MARKER = "__PIKOT_ENGINE__:";
+
+/** Validate a single directory/file basename for remote create/rename/upload operations. */
+export function validateRemoteEntryName(name: string): string {
+  const trimmed = name.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("\0") ||
+    trimmed.includes("\n") ||
+    trimmed.includes("\r")
+  ) {
+    throw new InvalidNameError(`Invalid file or folder name: ${name}`);
+  }
+  return trimmed;
+}
 
 /**
  * Resolve a client-supplied path against `remoteRoot` and verify it stays inside `remoteRoot`.
@@ -37,6 +59,26 @@ export function assertRemoteInsideRoot(remoteRoot: string, inputPath: string): s
     return resolved;
   }
   throw new PathOutsideRootError(inputPath, remoteRoot);
+}
+
+/**
+ * Resolve a UI-supplied project-relative path (matching local `join(project.path, p)`),
+ * which may carry a leading `/` from FileExplorer (e.g. `"/"` or `"/newfile.txt"`),
+ * OR an absolute path already inside `remoteRoot`. Still rejects any `..` traversal.
+ */
+export function resolveRemoteProjectPath(remoteRoot: string, inputPath: string): string {
+  if (inputPath.includes("\0") || inputPath.includes("\n") || inputPath.includes("\r")) {
+    throw new PathOutsideRootError(inputPath, remoteRoot);
+  }
+  const root = remoteRoot === "/" ? "/" : posix.normalize(remoteRoot).replace(/\/+$/, "");
+  if (inputPath === "" || inputPath === "/" || inputPath === ".") {
+    return root;
+  }
+  if (inputPath === root || inputPath.startsWith(`${root}/`)) {
+    return assertRemoteInsideRoot(root, inputPath);
+  }
+  const stripped = inputPath.replace(/^\/+/, "");
+  return assertRemoteInsideRoot(root, stripped);
 }
 
 function buildFindPruneExpr(): string {
@@ -280,7 +322,7 @@ export async function writeRemoteFileAtomic(
   inputPath: string,
   content: string,
 ): Promise<string> {
-  const absPath = assertRemoteInsideRoot(remote.remotePath, inputPath);
+  const absPath = resolveRemoteProjectPath(remote.remotePath, inputPath);
   const dir = posix.dirname(absPath);
   const tmpPath = `${absPath}.pikot.${randomUUID().slice(0, 8)}.tmp`;
   const script = [
@@ -417,4 +459,262 @@ export async function searchRemoteFiles(
     limit,
     Boolean(opts.caseSensitive),
   );
+}
+
+/** Create a single directory under `parentPath` inside `remote.remotePath`. */
+export async function makeRemoteDirectory(
+  remote: SshRemoteConfig,
+  parentPath: string,
+  name: string,
+): Promise<string> {
+  const trimmed = validateRemoteEntryName(name);
+  const parentAbs = resolveRemoteProjectPath(remote.remotePath, parentPath);
+  const targetAbs = assertRemoteInsideRoot(remote.remotePath, posix.join(parentAbs, trimmed));
+  const qp = shellQuote(parentAbs);
+  const qt = shellQuote(targetAbs);
+  const script = [
+    `if [ ! -d ${qp} ]; then echo "__PIKOT_ERR__:PARENT_MISSING"; exit 2; fi`,
+    `if [ -e ${qt} ] || [ -L ${qt} ]; then echo "__PIKOT_ERR__:EXISTS"; exit 3; fi`,
+    `mkdir -- ${qt}`,
+  ].join("\n");
+  const res = await sshExec(remote, script, { timeoutMs: 15_000 });
+  const out = res.stdout.toString("utf8");
+  if (out.includes("__PIKOT_ERR__:PARENT_MISSING")) throw new NotFoundError(parentAbs);
+  if (out.includes("__PIKOT_ERR__:EXISTS")) throw new TargetExistsError(targetAbs);
+  if (res.exitCode !== 0) {
+    throw new Error(res.stderr.toString("utf8").trim() || `Failed to create directory: ${targetAbs}`);
+  }
+  return targetAbs;
+}
+
+/** Rename a file or directory in place (basename only). */
+export async function renameRemoteEntry(
+  remote: SshRemoteConfig,
+  targetPath: string,
+  newName: string,
+): Promise<string> {
+  const trimmed = validateRemoteEntryName(newName);
+  const root = remote.remotePath === "/" ? "/" : posix.normalize(remote.remotePath).replace(/\/+$/, "");
+  const srcAbs = resolveRemoteProjectPath(root, targetPath);
+  if (srcAbs === root) throw new InvalidNameError("Cannot rename the project root");
+  const dstAbs = assertRemoteInsideRoot(root, posix.join(posix.dirname(srcAbs), trimmed));
+  if (srcAbs === dstAbs) return dstAbs;
+
+  const qs = shellQuote(srcAbs);
+  const qd = shellQuote(dstAbs);
+  const script = [
+    `if [ ! -e ${qs} ] && [ ! -L ${qs} ]; then echo "__PIKOT_ERR__:NOT_FOUND"; exit 2; fi`,
+    `if [ -e ${qd} ] || [ -L ${qd} ]; then echo "__PIKOT_ERR__:EXISTS"; exit 3; fi`,
+    `mv -- ${qs} ${qd}`,
+  ].join("\n");
+  const res = await sshExec(remote, script, { timeoutMs: 15_000 });
+  const out = res.stdout.toString("utf8");
+  if (out.includes("__PIKOT_ERR__:NOT_FOUND")) throw new NotFoundError(srcAbs);
+  if (out.includes("__PIKOT_ERR__:EXISTS")) throw new TargetExistsError(dstAbs);
+  if (res.exitCode !== 0) {
+    throw new Error(res.stderr.toString("utf8").trim() || `Failed to rename: ${srcAbs}`);
+  }
+  return dstAbs;
+}
+
+/** Move a file or directory to `destPath` inside `remote.remotePath`. */
+export async function moveRemoteEntry(
+  remote: SshRemoteConfig,
+  srcPath: string,
+  destPath: string,
+): Promise<string> {
+  const root = remote.remotePath === "/" ? "/" : posix.normalize(remote.remotePath).replace(/\/+$/, "");
+  const srcAbs = resolveRemoteProjectPath(root, srcPath);
+  const dstAbs = resolveRemoteProjectPath(root, destPath);
+  if (srcAbs === root) throw new InvalidNameError("Cannot move the project root");
+  if (dstAbs === srcAbs) return dstAbs;
+  if (dstAbs.startsWith(`${srcAbs}/`)) {
+    throw new InvalidNameError("Cannot move a directory into itself");
+  }
+
+  const qs = shellQuote(srcAbs);
+  const qd = shellQuote(dstAbs);
+  const qdDir = shellQuote(posix.dirname(dstAbs));
+  const script = [
+    `if [ ! -e ${qs} ] && [ ! -L ${qs} ]; then echo "__PIKOT_ERR__:NOT_FOUND"; exit 2; fi`,
+    `if [ -e ${qd} ] || [ -L ${qd} ]; then echo "__PIKOT_ERR__:EXISTS"; exit 3; fi`,
+    `mkdir -p -- ${qdDir}`,
+    `mv -- ${qs} ${qd}`,
+  ].join("\n");
+  const res = await sshExec(remote, script, { timeoutMs: 15_000 });
+  const out = res.stdout.toString("utf8");
+  if (out.includes("__PIKOT_ERR__:NOT_FOUND")) throw new NotFoundError(srcAbs);
+  if (out.includes("__PIKOT_ERR__:EXISTS")) throw new TargetExistsError(dstAbs);
+  if (res.exitCode !== 0) {
+    throw new Error(res.stderr.toString("utf8").trim() || `Failed to move ${srcAbs} to ${dstAbs}`);
+  }
+  return dstAbs;
+}
+
+/** Delete a remote file or directory inside `remote.remotePath`. */
+export async function deleteRemoteEntry(
+  remote: SshRemoteConfig,
+  targetPath: string,
+  opts: { recursive?: boolean } = {},
+): Promise<void> {
+  const root = remote.remotePath === "/" ? "/" : posix.normalize(remote.remotePath).replace(/\/+$/, "");
+  const targetAbs = resolveRemoteProjectPath(root, targetPath);
+  if (targetAbs === root) throw new InvalidNameError("Cannot delete the project root");
+
+  const qt = shellQuote(targetAbs);
+  const recursive = Boolean(opts.recursive);
+  const script = [
+    `if [ ! -e ${qt} ] && [ ! -L ${qt} ]; then echo "__PIKOT_ERR__:NOT_FOUND"; exit 2; fi`,
+    `if [ -d ${qt} ] && [ ! -L ${qt} ]; then`,
+    recursive
+      ? `  rm -rf -- ${qt}`
+      : `  if rmdir -- ${qt} 2>/dev/null; then exit 0; else echo "__PIKOT_ERR__:NOT_EMPTY"; exit 4; fi`,
+    `else`,
+    `  rm -f -- ${qt}`,
+    `fi`,
+  ].join("\n");
+  const res = await sshExec(remote, script, { timeoutMs: 20_000 });
+  const out = res.stdout.toString("utf8");
+  if (out.includes("__PIKOT_ERR__:NOT_FOUND")) throw new NotFoundError(targetAbs);
+  if (out.includes("__PIKOT_ERR__:NOT_EMPTY")) throw new DirectoryNotEmptyError(targetAbs);
+  if (res.exitCode !== 0) {
+    throw new Error(res.stderr.toString("utf8").trim() || `Failed to delete: ${targetAbs}`);
+  }
+}
+
+/** Atomically write raw uploaded bytes to a remote file inside `remote.remotePath`. */
+export async function writeRemoteFileBytes(
+  remote: SshRemoteConfig,
+  targetPath: string,
+  data: Buffer,
+  opts: { overwrite?: boolean } = {},
+): Promise<{ path: string; size: number; sha256: string }> {
+  const absPath = resolveRemoteProjectPath(remote.remotePath, targetPath);
+  const dir = posix.dirname(absPath);
+  const tmpPath = `${absPath}.pikot.${randomUUID().slice(0, 8)}.tmp`;
+  const overwrite = Boolean(opts.overwrite);
+  const script = [
+    overwrite
+      ? `true`
+      : `if [ -e ${shellQuote(absPath)} ] || [ -L ${shellQuote(absPath)} ]; then echo "__PIKOT_ERR__:EXISTS"; exit 3; fi`,
+    `mkdir -p -- ${shellQuote(dir)}`,
+    `tmp=${shellQuote(tmpPath)}`,
+    `dst=${shellQuote(absPath)}`,
+    `cat > "$tmp" || { rm -f -- "$tmp"; exit 1; }`,
+    `mv -f -- "$tmp" "$dst" || { rm -f -- "$tmp"; exit 1; }`,
+  ].join("\n");
+  const res = await sshExec(remote, script, {
+    stdin: data,
+    timeoutMs: 60_000,
+  });
+  if (res.stdout.toString("utf8").includes("__PIKOT_ERR__:EXISTS")) {
+    throw new TargetExistsError(absPath);
+  }
+  if (res.exitCode !== 0) {
+    throw new Error(res.stderr.toString("utf8").trim() || `Failed to upload file: ${absPath}`);
+  }
+  const sha256 = createHash("sha256").update(data).digest("hex");
+  return { path: absPath, size: data.byteLength, sha256 };
+}
+
+function buildZipSkipArgs(): string {
+  return Array.from(TREE_SKIP_DIRS)
+    .map((d) => `-x ${shellQuote(`${d}/*`)} -x ${shellQuote(`*/${d}/*`)}`)
+    .join(" ");
+}
+
+/** Download a single remote file (raw bytes) or directory (ZIP archive). */
+export async function downloadRemoteEntry(
+  remote: SshRemoteConfig,
+  inputPath?: string,
+): Promise<{ kind: "file" | "directory"; filename: string; size: number; data: Buffer }> {
+  const root = remote.remotePath === "/" ? "/" : posix.normalize(remote.remotePath).replace(/\/+$/, "");
+  const absPath = inputPath ? assertRemoteInsideRoot(root, inputPath) : root;
+  const baseName = posix.basename(absPath) || "project";
+
+  // Check whether target is a file or directory.
+  const typeRes = await sshExec(
+    remote,
+    `if [ ! -e ${shellQuote(absPath)} ]; then echo MISSING; elif [ -d ${shellQuote(absPath)} ]; then echo DIR; elif [ -f ${shellQuote(absPath)} ]; then echo FILE; else echo OTHER; fi`,
+    { timeoutMs: 10_000 },
+  );
+  const kindStr = typeRes.stdout.toString("utf8").trim();
+  if (kindStr === "MISSING") throw new NotFoundError(absPath);
+  if (kindStr === "FILE") {
+    const { size, data } = await fetchRemoteFileBuffer(remote, absPath, MAX_REMOTE_DOWNLOAD_BYTES);
+    return { kind: "file", filename: baseName, size, data };
+  }
+  if (kindStr !== "DIR") {
+    throw new NotAFileError(absPath);
+  }
+
+  const zipSkip = buildZipSkipArgs();
+  const skipJson = JSON.stringify(Array.from(TREE_SKIP_DIRS));
+  const script = [
+    `cd ${shellQuote(absPath)}`,
+    `if command -v zip >/dev/null 2>&1; then`,
+    `  zip -r -q - . ${zipSkip}`,
+    `elif command -v python3 >/dev/null 2>&1; then`,
+    `  python3 -c ${shellQuote(
+      `import os,sys,zipfile; skip=set(${skipJson}); z=zipfile.ZipFile(sys.stdout.buffer,'w',zipfile.ZIP_DEFLATED)\nfor r,ds,fs in os.walk('.'):\n ds[:]=[d for d in ds if d not in skip]\n for f in fs:\n  p=os.path.join(r,f); z.write(p,os.path.relpath(p,'.'))\nz.close()`,
+    )}`,
+    `else`,
+    `  echo "Neither zip nor python3 is installed on remote host" >&2; exit 127`,
+    `fi`,
+  ].join("\n");
+  const res = await sshExec(remote, script, {
+    timeoutMs: 60_000,
+    maxBytes: MAX_REMOTE_DOWNLOAD_BYTES,
+  });
+  if (res.exitCode !== 0 && res.stdout.length === 0) {
+    throw new Error(res.stderr.toString("utf8").trim() || "Failed to archive remote directory");
+  }
+  return {
+    kind: "directory",
+    filename: `${baseName}.zip`,
+    size: res.stdout.byteLength,
+    data: res.stdout,
+  };
+}
+
+/** Batch-download multiple remote files/directories inside `remote.remotePath` as a single ZIP. */
+export async function downloadRemoteBatch(
+  remote: SshRemoteConfig,
+  paths: string[],
+  archiveBaseName: string,
+): Promise<{ filename: string; data: Buffer }> {
+  const root = remote.remotePath === "/" ? "/" : posix.normalize(remote.remotePath).replace(/\/+$/, "");
+  const relPaths = paths.map((p) => {
+    const abs = assertRemoteInsideRoot(root, p);
+    const rel = posix.relative(root, abs) || ".";
+    return rel;
+  });
+  if (relPaths.length === 0) {
+    throw new InvalidNameError("No paths provided");
+  }
+  const qRels = relPaths.map(shellQuote).join(" ");
+  const zipSkip = buildZipSkipArgs();
+  const skipJson = JSON.stringify(Array.from(TREE_SKIP_DIRS));
+  const pathsJson = JSON.stringify(relPaths);
+  const script = [
+    `cd ${shellQuote(root)}`,
+    `if command -v zip >/dev/null 2>&1; then`,
+    `  zip -r -q - ${qRels} ${zipSkip}`,
+    `elif command -v python3 >/dev/null 2>&1; then`,
+    `  python3 -c ${shellQuote(
+      `import os,sys,zipfile; skip=set(${skipJson}); items=${pathsJson}; z=zipfile.ZipFile(sys.stdout.buffer,'w',zipfile.ZIP_DEFLATED)\nfor it in items:\n if os.path.isfile(it): z.write(it,it)\n elif os.path.isdir(it):\n  for r,ds,fs in os.walk(it):\n   ds[:]=[d for d in ds if d not in skip]\n   for f in fs:\n    p=os.path.join(r,f); z.write(p,p)\nz.close()`,
+    )}`,
+    `else`,
+    `  echo "Neither zip nor python3 is installed on remote host" >&2; exit 127`,
+    `fi`,
+  ].join("\n");
+  const res = await sshExec(remote, script, {
+    timeoutMs: 60_000,
+    maxBytes: MAX_REMOTE_DOWNLOAD_BYTES,
+  });
+  if (res.exitCode !== 0 && res.stdout.length === 0) {
+    throw new Error(res.stderr.toString("utf8").trim() || "Failed to archive selected remote files");
+  }
+  const safeBase = posix.basename(archiveBaseName).replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 80) || "selected-files";
+  return { filename: `${safeBase}.zip`, data: res.stdout };
 }

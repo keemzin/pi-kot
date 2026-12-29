@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { PathOutsideRootError } from "../file-manager.js";
+import { InvalidNameError, PathOutsideRootError } from "../file-manager.js";
 import {
   assertRemoteInsideRoot,
   buildRemoteTreeFromLines,
   parseRemoteFileProbe,
   parseRemoteSearchOutput,
+  resolveRemoteProjectPath,
+  validateRemoteEntryName,
 } from "./remote-fs.js";
 
 describe("ssh/remote-fs", () => {
@@ -94,5 +96,26 @@ describe("ssh/remote-fs", () => {
       length: 3,
       lineSnippet: "hello Foo world",
     });
+  });
+
+  it("validates single remote entry basenames", () => {
+    expect(validateRemoteEntryName("notes.md")).toBe("notes.md");
+    expect(validateRemoteEntryName("  src  ")).toBe("src");
+    expect(() => validateRemoteEntryName("")).toThrow(InvalidNameError);
+    expect(() => validateRemoteEntryName(".")).toThrow(InvalidNameError);
+    expect(() => validateRemoteEntryName("..")).toThrow(InvalidNameError);
+    expect(() => validateRemoteEntryName("a/b")).toThrow(InvalidNameError);
+    expect(() => validateRemoteEntryName("a\\b")).toThrow(InvalidNameError);
+    expect(() => validateRemoteEntryName("bad\0name")).toThrow(InvalidNameError);
+  });
+
+  it("resolves FileExplorer root-relative paths with leading slashes while blocking traversal", () => {
+    expect(resolveRemoteProjectPath("/home/u/app", "/")).toBe("/home/u/app");
+    expect(resolveRemoteProjectPath("/home/u/app", "/hello.txt")).toBe("/home/u/app/hello.txt");
+    expect(resolveRemoteProjectPath("/home/u/app", "/src/a.ts")).toBe("/home/u/app/src/a.ts");
+    expect(resolveRemoteProjectPath("/home/u/app", "/home/u/app/README.md")).toBe("/home/u/app/README.md");
+    expect(resolveRemoteProjectPath("/home/u/app", "")).toBe("/home/u/app");
+    expect(() => resolveRemoteProjectPath("/home/u/app", "/../etc/passwd")).toThrow(PathOutsideRootError);
+    expect(() => resolveRemoteProjectPath("/home/u/app", "/home/u/app/../../etc/passwd")).toThrow(PathOutsideRootError);
   });
 });

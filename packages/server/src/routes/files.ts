@@ -27,12 +27,19 @@ import { config } from "../config.js";
 import { getProject } from "../workspace-store.js";
 import type { SshRemoteConfig } from "../ssh/config.js";
 import {
+  deleteRemoteEntry,
+  downloadRemoteBatch,
+  downloadRemoteEntry,
   getRemoteTree,
   listRemoteAllFiles,
+  makeRemoteDirectory,
+  moveRemoteEntry,
   readRemoteBinaryFile,
   readRemoteFile,
+  renameRemoteEntry,
   searchRemoteFiles,
   writeRemoteFileAtomic,
+  writeRemoteFileBytes,
 } from "../ssh/remote-fs.js";
 import { searchFiles, SearchEngineUnavailableError } from "../file-searcher.js";
 import { errorSchema } from "./_schemas.js";
@@ -268,22 +275,6 @@ async function resolveProjectOrRemote(
   return { id: project.id, path: effectivePath };
 }
 
-async function resolveProject(
-  projectId: string,
-  reply: FastifyReply,
-): Promise<{ id: string; path: string } | undefined> {
-  const resolved = await resolveProjectOrRemote(projectId, reply);
-  if (resolved === undefined) return undefined;
-  if (resolved.remote) {
-    await reply.code(501).send({
-      error: "remote_files_unsupported",
-      message: "This file operation for remote SSH projects is coming in Phase 2b.",
-    });
-    return undefined;
-  }
-  return { id: resolved.id, path: resolved.path };
-}
-
 /**
  * Resolve a client-supplied path against the project root.
  *
@@ -441,10 +432,25 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.query.projectId, reply);
+      const project = await resolveProjectOrRemote(req.query.projectId, reply);
       if (project === undefined) return reply;
-      const target = req.query.path !== undefined ? resolveProjectPath(project.path, req.query.path) : project.path;
       try {
+        if (project.remote) {
+          const result = await downloadRemoteEntry(project.remote, req.query.path);
+          const asciiName = result.filename.replace(/[^\x20-\x7e]/g, "_");
+          const utfName = encodeURIComponent(result.filename);
+          reply.header(
+            "Content-Disposition",
+            `attachment; filename="${asciiName}"; filename*=UTF-8''${utfName}`,
+          );
+          reply.header(
+            "Content-Type",
+            result.kind === "file" ? "application/octet-stream" : "application/zip",
+          );
+          reply.header("Content-Length", String(result.size));
+          return reply.send(result.data);
+        }
+        const target = req.query.path !== undefined ? resolveProjectPath(project.path, req.query.path) : project.path;
         const result = await downloadStream(target, project.path);
         const asciiName = result.filename.replace(/[^\x20-\x7e]/g, "_");
         const utfName = encodeURIComponent(result.filename);
@@ -494,9 +500,26 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.body.projectId, reply);
+      const project = await resolveProjectOrRemote(req.body.projectId, reply);
       if (project === undefined) return reply;
       try {
+        if (project.remote) {
+          const projectName = basename(project.path) || "files";
+          const result = await downloadRemoteBatch(
+            project.remote,
+            req.body.paths,
+            `${projectName}-selected`,
+          );
+          const asciiName = result.filename.replace(/[^\x20-\x7e]/g, "_");
+          const utfName = encodeURIComponent(result.filename);
+          reply.header(
+            "Content-Disposition",
+            `attachment; filename="${asciiName}"; filename*=UTF-8''${utfName}`,
+          );
+          reply.header("Content-Type", "application/zip");
+          reply.header("Content-Length", String(result.data.byteLength));
+          return reply.send(result.data);
+        }
         const projectName = basename(project.path) || "files";
         const result = await downloadBatchStream(
           req.body.paths,
@@ -772,10 +795,12 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.body.projectId, reply);
+      const project = await resolveProjectOrRemote(req.body.projectId, reply);
       if (project === undefined) return reply;
       try {
-        const created = await makeDirectory(join(project.path, req.body.parentPath), project.path, req.body.name);
+        const created = project.remote
+          ? await makeRemoteDirectory(project.remote, req.body.parentPath, req.body.name)
+          : await makeDirectory(join(project.path, req.body.parentPath), project.path, req.body.name);
         return { path: created };
       } catch (err) {
         return mapError(reply, err);
@@ -812,10 +837,12 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.body.projectId, reply);
+      const project = await resolveProjectOrRemote(req.body.projectId, reply);
       if (project === undefined) return reply;
       try {
-        const renamed = await renameEntry(join(project.path, req.body.path), project.path, req.body.name);
+        const renamed = project.remote
+          ? await renameRemoteEntry(project.remote, req.body.path, req.body.name)
+          : await renameEntry(join(project.path, req.body.path), project.path, req.body.name);
         return { path: renamed };
       } catch (err) {
         return mapError(reply, err);
@@ -853,10 +880,12 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.body.projectId, reply);
+      const project = await resolveProjectOrRemote(req.body.projectId, reply);
       if (project === undefined) return reply;
       try {
-        const moved = await moveEntry(join(project.path, req.body.src), join(project.path, req.body.dest), project.path);
+        const moved = project.remote
+          ? await moveRemoteEntry(project.remote, req.body.src, req.body.dest)
+          : await moveEntry(join(project.path, req.body.src), join(project.path, req.body.dest), project.path);
         return { path: moved };
       } catch (err) {
         return mapError(reply, err);
@@ -895,11 +924,15 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.query.projectId, reply);
+      const project = await resolveProjectOrRemote(req.query.projectId, reply);
       if (project === undefined) return reply;
       try {
         const recursive = req.query.recursive === "true";
-        await deleteEntry(join(project.path, req.query.path), project.path, { recursive });
+        if (project.remote) {
+          await deleteRemoteEntry(project.remote, req.query.path, { recursive });
+        } else {
+          await deleteEntry(join(project.path, req.query.path), project.path, { recursive });
+        }
         return reply.code(204).send();
       } catch (err) {
         return mapError(reply, err);
@@ -940,7 +973,7 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.body.projectId, reply);
+      const project = await resolveProjectOrRemote(req.body.projectId, reply);
       if (project === undefined) return reply;
       const recursive = req.body.recursive ?? true;
       const deleted: string[] = [];
@@ -948,7 +981,11 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
 
       for (const p of req.body.paths) {
         try {
-          await deleteEntry(join(project.path, p), project.path, { recursive });
+          if (project.remote) {
+            await deleteRemoteEntry(project.remote, p, { recursive });
+          } else {
+            await deleteEntry(join(project.path, p), project.path, { recursive });
+          }
           deleted.push(p);
         } catch (err) {
           errors[p] = err instanceof Error ? err.message : "Delete failed";
@@ -1005,14 +1042,18 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.body.projectId, reply);
+      const project = await resolveProjectOrRemote(req.body.projectId, reply);
       if (project === undefined) return reply;
       const moved: string[] = [];
       const errors: Record<string, string> = {};
 
       for (const m of req.body.moves) {
         try {
-          await moveEntry(join(project.path, m.src), join(project.path, m.dest), project.path);
+          if (project.remote) {
+            await moveRemoteEntry(project.remote, m.src, m.dest);
+          } else {
+            await moveEntry(join(project.path, m.src), join(project.path, m.dest), project.path);
+          }
           moved.push(m.src);
         } catch (err) {
           errors[m.src] = err instanceof Error ? err.message : "Move failed";
@@ -1486,10 +1527,8 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
               message: "parentPath must precede file parts in the multipart body",
             });
           }
-          const project = await getProject(projectId);
-          if (project === undefined) {
-            return reply.code(404).send({ error: "project_not_found" });
-          }
+          const project = await resolveProjectOrRemote(projectId, reply);
+          if (project === undefined) return reply;
           const filename = part.filename;
           if (filename === undefined || filename.length === 0) {
             return reply.code(400).send({ error: "missing_filename" });
@@ -1510,6 +1549,51 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
               error: "aggregate_too_large",
               message: `Total upload size exceeds the ${MAX_TOTAL_UPLOAD_BYTES / (1024 * 1024)} MB aggregate limit.`,
             });
+          }
+
+          if (project.remote) {
+            const chunks: Buffer[] = [];
+            for await (const chunk of part.file) {
+              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              aggregateBytes += buf.byteLength;
+              if (aggregateBytes > MAX_TOTAL_UPLOAD_BYTES) {
+                for (const prior of written) {
+                  await deleteRemoteEntry(project.remote, prior.path).catch(() => undefined);
+                }
+                return reply.code(413).send({
+                  error: "aggregate_too_large",
+                  message: `Total upload size exceeds the ${MAX_TOTAL_UPLOAD_BYTES / (1024 * 1024)} MB aggregate limit.`,
+                });
+              }
+              chunks.push(buf);
+            }
+            if (part.file.truncated) {
+              for (const prior of written) {
+                await deleteRemoteEntry(project.remote, prior.path).catch(() => undefined);
+              }
+              return reply.code(413).send({
+                error: "file_too_large",
+                message: `Upload "${filename}" exceeds the ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB per-file limit.`,
+              });
+            }
+            const cleanRel = uploadPath.replace(/\\/g, "/");
+            const baseParent = parentPath.replace(/\\/g, "/").replace(/\/+$/, "");
+            const targetRel = baseParent && baseParent !== "." ? `${baseParent}/${cleanRel}` : cleanRel;
+            try {
+              const result = await writeRemoteFileBytes(
+                project.remote,
+                targetRel,
+                Buffer.concat(chunks),
+                { overwrite },
+              );
+              written.push(result);
+            } catch (err) {
+              for (const prior of written) {
+                await deleteRemoteEntry(project.remote, prior.path).catch(() => undefined);
+              }
+              throw err;
+            }
+            continue;
           }
 
           // Track aggregate as the stream flows
