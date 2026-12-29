@@ -790,7 +790,7 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
                     color: "#d97706",
                   }}
                 >
-                  <strong>Experimental:</strong> Remote SSH currently supports remote coding tools and a plain SSH login shell. File Explorer, Git panel, and remote <code>.pi</code> / <code>AGENTS.md</code> are not supported yet.
+                  <strong>Experimental:</strong> Remote SSH supports coding tools, remote <code>AGENTS.md</code>, File Explorer, Git panel, and a plain SSH login shell over a single multiplexed connection.
                 </div>
                 {sshHosts.length > 0 && (
                   <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
