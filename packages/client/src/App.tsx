@@ -910,10 +910,10 @@ export function App() {
                     {project.remote && (
                       <span
                         style={{
-                          fontSize: "9px",
+                          fontSize: "10px",
                           fontWeight: 600,
-                          letterSpacing: "0.03em",
-                          padding: "1px 4px",
+                          letterSpacing: "0.02em",
+                          padding: "1px 5px",
                           borderRadius: "4px",
                           background: project.remoteDisconnected
                             ? "var(--bg-glass-active, rgba(128,128,128,0.16))"

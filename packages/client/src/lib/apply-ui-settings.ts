@@ -93,13 +93,19 @@ export function applyServerUiSettings(settings: Record<string, unknown> | null |
     }
   }
 
-  // Apply bubble overrides to CSS
-  const bubbleBg = settings.userBubbleColor !== undefined ? (settings.userBubbleColor as string | null) : loadLocalBubble(LS_BUBBLE_BG);
-  const bubbleText = settings.userBubbleTextColor !== undefined ? (settings.userBubbleTextColor as string | null) : loadLocalBubble(LS_BUBBLE_TEXT);
-  const bubbleBorder = settings.userBubbleBorderColor !== undefined ? (settings.userBubbleBorderColor as string | null) : loadLocalBubble(LS_BUBBLE_BORDER);
-  if (bubbleBg) document.documentElement.style.setProperty("--user-bubble", bubbleBg);
-  if (bubbleText) document.documentElement.style.setProperty("--user-bubble-text", bubbleText);
-  if (bubbleBorder) document.documentElement.style.setProperty("--user-bubble-border", bubbleBorder);
+  // Apply bubble overrides to CSS (remove when cleared/null so defaults show again)
+  if (typeof document !== "undefined") {
+    const root = document.documentElement;
+    const bubbleBg = settings.userBubbleColor !== undefined ? (settings.userBubbleColor as string | null) : loadLocalBubble(LS_BUBBLE_BG);
+    const bubbleText = settings.userBubbleTextColor !== undefined ? (settings.userBubbleTextColor as string | null) : loadLocalBubble(LS_BUBBLE_TEXT);
+    const bubbleBorder = settings.userBubbleBorderColor !== undefined ? (settings.userBubbleBorderColor as string | null) : loadLocalBubble(LS_BUBBLE_BORDER);
+    if (bubbleBg) root.style.setProperty("--user-bubble", bubbleBg);
+    else root.style.removeProperty("--user-bubble");
+    if (bubbleText) root.style.setProperty("--user-bubble-text", bubbleText);
+    else root.style.removeProperty("--user-bubble-text");
+    if (bubbleBorder) root.style.setProperty("--user-bubble-border", bubbleBorder);
+    else root.style.removeProperty("--user-bubble-border");
+  }
 }
 
 export async function fetchAndApplyUiSettings(): Promise<void> {

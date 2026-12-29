@@ -72,6 +72,8 @@ const BUBBLE_PRESETS = [
 	{ name: "Teal", bg: "#115e59", text: "#ccfbf1", border: "#14b8a8" },
 	{ name: "Orange", bg: "#9a3412", text: "#ffedd5", border: "#f97316" },
 	{ name: "Slate", bg: "#334155", text: "#f1f5f9", border: "#64748b" },
+	{ name: "White", bg: "#ffffff", text: "#000000", border: "#64748b" },
+	{ name: "Black", bg: "#000000", text: "#ffffff", border: "#000000" },
 	{
 		name: "Custom",
 		bg: "__custom__",
@@ -114,17 +116,26 @@ export function AppearanceTab() {
 		return idx >= 0 ? idx : BUBBLE_PRESETS.length - 1;
 	});
 	const bubbleRef = useRef({
-		bg: null as string | null,
-		text: null as string | null,
-		border: null as string | null,
+		bg: bubbleBg,
+		text: bubbleText,
+		border: bubbleBorder,
 	});
-	const syncBubbleRef = () => {
-		bubbleRef.current = {
-			bg: bubbleBg,
-			text: bubbleText,
-			border: bubbleBorder,
-		};
-	};
+	const bubblePersistTimerRef = useRef<number | null>(null);
+	const pendingBubblePatchRef = useRef<UiSettings | null>(null);
+
+	const flushBubblePersist = useCallback(() => {
+		if (bubblePersistTimerRef.current !== null) {
+			window.clearTimeout(bubblePersistTimerRef.current);
+			bubblePersistTimerRef.current = null;
+		}
+		const patch = pendingBubblePatchRef.current;
+		if (patch) {
+			pendingBubblePatchRef.current = null;
+			updateUiSettings(patch).catch(() => {});
+		}
+	}, []);
+
+	useEffect(() => flushBubblePersist, [flushBubblePersist]);
 
 	// ── Load server settings on mount ──
 	useEffect(() => {
@@ -184,6 +195,7 @@ export function AppearanceTab() {
 				const curBg = loadLocalBubble(LS_BUBBLE_BG);
 				const curText = loadLocalBubble(LS_BUBBLE_TEXT);
 				const curBorder = loadLocalBubble(LS_BUBBLE_BORDER);
+				bubbleRef.current = { bg, text, border };
 				setBubbleBg((prev) => (prev === bg ? prev : bg));
 				setBubbleText((prev) => (prev === text ? prev : text));
 				setBubbleBorder((prev) => (prev === border ? prev : border));
@@ -208,10 +220,10 @@ export function AppearanceTab() {
 		};
 	}, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-	// Sync ref whenever state changes
+	// Keep ref synced with latest rendered state
 	useEffect(() => {
-		syncBubbleRef();
-	});
+		bubbleRef.current = { bg: bubbleBg, text: bubbleText, border: bubbleBorder };
+	}, [bubbleBg, bubbleText, bubbleBorder]);
 
 	const persist = useCallback((patch: UiSettings) => {
 		updateUiSettings(patch).catch(() => {});
@@ -240,6 +252,12 @@ export function AppearanceTab() {
 		const p = BUBBLE_PRESETS[idx];
 		setSelectedPreset(idx);
 		if (p.bg === "__custom__") return;
+		if (bubblePersistTimerRef.current !== null) {
+			window.clearTimeout(bubblePersistTimerRef.current);
+			bubblePersistTimerRef.current = null;
+		}
+		pendingBubblePatchRef.current = null;
+		bubbleRef.current = { bg: p.bg, text: p.text, border: p.border };
 		setBubbleBg(p.bg);
 		setBubbleText(p.text);
 		setBubbleBorder(p.border);
@@ -258,27 +276,40 @@ export function AppearanceTab() {
 		field: "bg" | "text" | "border",
 		value: string,
 	) => {
-		// Use ref to avoid stale closure — ref is always current
+		const normalized = value.trim() === "" ? null : value;
+		// Update ref synchronously so rapid edits never read stale state.
 		const cur = bubbleRef.current;
-		const bg = field === "bg" ? value : cur.bg;
-		const text = field === "text" ? value : cur.text;
-		const border = field === "border" ? value : cur.border;
-		if (field === "bg") setBubbleBg(value);
-		if (field === "text") setBubbleText(value);
-		if (field === "border") setBubbleBorder(value);
+		const bg = field === "bg" ? normalized : cur.bg;
+		const text = field === "text" ? normalized : cur.text;
+		const border = field === "border" ? normalized : cur.border;
+		bubbleRef.current = { bg, text, border };
+		if (field === "bg") setBubbleBg(bg);
+		if (field === "text") setBubbleText(text);
+		if (field === "border") setBubbleBorder(border);
 		setSelectedPreset(BUBBLE_PRESETS.length - 1);
 		applyBubbleOverrides(bg, text, border);
 		saveLocalBubble(LS_BUBBLE_BG, bg);
 		saveLocalBubble(LS_BUBBLE_TEXT, text);
 		saveLocalBubble(LS_BUBBLE_BORDER, border);
-		persist({
+		// Debounce server writes while dragging the native color picker.
+		pendingBubblePatchRef.current = {
 			userBubbleColor: bg,
 			userBubbleTextColor: text,
 			userBubbleBorderColor: border,
-		});
+		};
+		if (bubblePersistTimerRef.current !== null) {
+			window.clearTimeout(bubblePersistTimerRef.current);
+		}
+		bubblePersistTimerRef.current = window.setTimeout(flushBubblePersist, 150);
 	};
 
 	const resetBubble = () => {
+		if (bubblePersistTimerRef.current !== null) {
+			window.clearTimeout(bubblePersistTimerRef.current);
+			bubblePersistTimerRef.current = null;
+		}
+		pendingBubblePatchRef.current = null;
+		bubbleRef.current = { bg: null, text: null, border: null };
 		setBubbleBg(null);
 		setBubbleText(null);
 		setBubbleBorder(null);
