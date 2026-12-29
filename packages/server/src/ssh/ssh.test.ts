@@ -12,6 +12,7 @@ import {
   parseSshConfigHosts,
   resolveRemotePath,
   shellQuote,
+  supportsControlMaster,
 } from "./config.js";
 import { buildSshTestProbe, createSemaphore, parseRemoteAgentsOutput } from "./transport.js";
 
@@ -189,13 +190,30 @@ Host devbox
   it("parses remote AGENTS.md probe output and ignores empty/missing output", () => {
     expect(parseRemoteAgentsOutput("")).toEqual([]);
     expect(parseRemoteAgentsOutput("__PIKOT_AGENTS__\n/srv/app/AGENTS.md\n   \n")).toEqual([]);
-    expect(
-      parseRemoteAgentsOutput("__PIKOT_AGENTS__\n/srv/app/AGENTS.md\n# Rules\nUse pnpm\n"),
-    ).toEqual([
+    expect(parseRemoteAgentsOutput("__PIKOT_AGENTS__\n/srv/app/AGENTS.md\n# Rules\nUse pnpm\n")).toEqual([
       {
         path: "/srv/app/AGENTS.md",
         content: "# Rules\nUse pnpm\n",
       },
     ]);
+  });
+
+  it("omits ControlMaster options on Windows where OpenSSH lacks mux sockets", () => {
+    expect(supportsControlMaster("win32")).toBe(false);
+    expect(supportsControlMaster("darwin")).toBe(true);
+    expect(supportsControlMaster("linux")).toBe(true);
+    const remote = {
+      type: "ssh" as const,
+      host: "comfy",
+      user: "comfy",
+      remotePath: "/home/comfy/app",
+    };
+    const winArgs = buildSshBaseArgs(remote, { controlMaster: "no", platform: "win32" });
+    expect(winArgs.some((a) => a.startsWith("ControlMaster="))).toBe(false);
+    expect(winArgs.some((a) => a.startsWith("ControlPersist="))).toBe(false);
+    expect(winArgs.some((a) => a.startsWith("ControlPath="))).toBe(false);
+    const winPty = buildSshPtyArgs(remote, "win32");
+    expect(winPty.some((a) => a.startsWith("ControlMaster="))).toBe(false);
+    expect(winPty[0]).toBe("-t");
   });
 });

@@ -7,11 +7,12 @@ import {
   buildSshMasterStartArgs,
   getControlSocketPath,
   shellQuote,
+  supportsControlMaster,
   type SshRemoteConfig,
 } from "./config.js";
 
-/** Maximum concurrent multiplexed SSH channels per remote host (safely below sshd default MaxSessions=10). */
-export const MAX_CONCURRENT_CHANNELS_PER_HOST = 4;
+/** Maximum concurrent SSH channels per remote host (lower on Windows where OpenSSH lacks ControlMaster). */
+export const MAX_CONCURRENT_CHANNELS_PER_HOST = supportsControlMaster() ? 4 : 2;
 
 interface Waiter {
   resolve: () => void;
@@ -200,6 +201,9 @@ export async function ensureControlMaster(
   remote: SshRemoteConfig,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (!supportsControlMaster()) {
+    return;
+  }
   const socketPath = getControlSocketPath(remote);
   if (await isControlMasterAlive(remote, socketPath)) {
     return;
@@ -765,6 +769,9 @@ export async function readRemoteAgentsFiles(remote: SshRemoteConfig): Promise<Re
 
 /** Close a multiplexed SSH control socket if active (best-effort) and remove any stale socket file. */
 export async function closeControlSocket(remote: SshRemoteConfig): Promise<void> {
+  if (!supportsControlMaster()) {
+    return;
+  }
   const socketPath = getControlSocketPath(remote);
   if (!existsSync(socketPath)) return;
   try {

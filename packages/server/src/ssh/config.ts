@@ -113,13 +113,25 @@ export function getControlSocketPath(remote: SshRemoteConfig): string {
 }
 
 function expandLocalHome(p: string): string {
-  return p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
+  return p.startsWith("~/") || p.startsWith("~\\") ? join(homedir(), p.slice(2)) : p;
+}
+
+/**
+ * Windows' built-in OpenSSH does not support ControlMaster/ControlPath Unix sockets
+ * (it fails with `getsockname failed: Not a socket`).
+ */
+export function supportsControlMaster(platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== "win32";
 }
 
 /** Common OpenSSH arguments for multiplexed commands and PTYs. */
 export function buildSshBaseArgs(
   remote: SshRemoteConfig,
-  opts: { interactive?: boolean; controlMaster?: boolean | "auto" | "yes" | "no" } = {},
+  opts: {
+    interactive?: boolean;
+    controlMaster?: boolean | "auto" | "yes" | "no";
+    platform?: NodeJS.Platform;
+  } = {},
 ): string[] {
   const args: string[] = [];
   if (opts.interactive) {
@@ -134,7 +146,7 @@ export function buildSshBaseArgs(
     "-o", "StrictHostKeyChecking=accept-new",
   );
   const cm = opts.controlMaster;
-  if (cm !== false) {
+  if (cm !== false && supportsControlMaster(opts.platform)) {
     const mode = cm === true || cm === undefined ? "auto" : cm;
     args.push(
       "-o", `ControlMaster=${mode}`,
@@ -171,10 +183,13 @@ export function buildSshControlArgs(
   ];
 }
 
-/** Build args for spawning an interactive SSH PTY rooted in `remote.remotePath` (reuses the single master socket). */
-export function buildSshPtyArgs(remote: SshRemoteConfig): string[] {
+/** Build args for spawning an interactive SSH PTY rooted in `remote.remotePath` (reuses the single master socket on POSIX). */
+export function buildSshPtyArgs(
+  remote: SshRemoteConfig,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
   const remoteCmd = `cd ${shellQuote(remote.remotePath)} && exec "\${SHELL:-/bin/sh}" -l`;
-  return [...buildSshBaseArgs(remote, { interactive: true, controlMaster: "no" }), remoteCmd];
+  return [...buildSshBaseArgs(remote, { interactive: true, controlMaster: "no", platform }), remoteCmd];
 }
 
 /**
