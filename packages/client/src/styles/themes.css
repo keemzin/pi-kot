@@ -5729,6 +5729,8 @@ strong {
 }
 
 .ti-area {
+	position: relative;
+	z-index: 40;
 	width: 100%;
 	background: var(--bg-solid);
 	padding: 0px 16px 14px;
