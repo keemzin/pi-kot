@@ -88,6 +88,12 @@ interface Entry {
 const ptys = new Map<string, Entry>();
 
 function defaultShell(): string {
+  if (process.platform === "win32") {
+    const sysRoot = process.env.SystemRoot ?? "C:\\Windows";
+    const ps = join(sysRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    if (existsSync(ps)) return ps;
+    return process.env.ComSpec ?? process.env.COMSPEC ?? "cmd.exe";
+  }
   return process.env.SHELL ?? "/bin/sh";
 }
 

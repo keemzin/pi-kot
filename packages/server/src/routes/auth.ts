@@ -63,7 +63,7 @@ export function authEnabled(): boolean {
 function readSdkVersion(): string {
   try {
     let currentDir = dirname(fileURLToPath(import.meta.url));
-    for (let i = 0; i < 6 && currentDir !== "/" && currentDir !== "."; i++) {
+    for (let i = 0; i < 6; i++) {
       const candidate = resolve(
         currentDir,
         "node_modules",
@@ -75,7 +75,9 @@ function readSdkVersion(): string {
         const pkg = JSON.parse(readFileSync(candidate, "utf-8"));
         return pkg.version ?? "unknown";
       }
-      currentDir = resolve(currentDir, "..");
+      const parent = resolve(currentDir, "..");
+      if (parent === currentDir) break;
+      currentDir = parent;
     }
     return "unknown";
   } catch {
@@ -89,19 +91,23 @@ function readSdkVersion(): string {
 function readServerVersion(): string {
   try {
     let currentDir = dirname(fileURLToPath(import.meta.url));
-    while (currentDir !== "/" && currentDir !== ".") {
+    while (true) {
       const pkgPath = resolve(currentDir, "package.json");
       if (existsSync(pkgPath)) {
         const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
         if (pkg.name === "@pi-kot/server") {
-          currentDir = resolve(currentDir, "..");
+          const parent = resolve(currentDir, "..");
+          if (parent === currentDir) break;
+          currentDir = parent;
           continue;
         }
         if (pkg.name === "pi-kot" || pkg.name === "pi-kot-monorepo") {
           return pkg.version ?? "0.0.0";
         }
       }
-      currentDir = resolve(currentDir, "..");
+      const parent = resolve(currentDir, "..");
+      if (parent === currentDir) break;
+      currentDir = parent;
     }
     return "0.0.0";
   } catch {

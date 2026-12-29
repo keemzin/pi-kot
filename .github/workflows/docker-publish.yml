@@ -11,14 +11,11 @@ on:
         description: 'Image tag to publish (default: latest)'
         type: string
         default: 'latest'
-  push:
-    tags:
-      - 'v*'
 
 jobs:
   build-base:
-    # Only run if explicitly requested in workflow_dispatch or if running from a git release tag
-    if: github.event.inputs.build_base == 'true' || startsWith(github.ref, 'refs/tags/v')
+    # Only run if explicitly requested in workflow_dispatch
+    if: github.event.inputs.build_base == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code

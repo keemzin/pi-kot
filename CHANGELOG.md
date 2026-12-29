@@ -2,6 +2,25 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.3.0] — 2026-12-29
+
+### Highlights & Features
+
+- **Self-Contained GitHub Releases Installer**: Added `scripts/install.sh`, `scripts/install.ps1`, and `.github/workflows/release.yml` to build per-platform bundles (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`, `win32-arm64`) with bundled Node.js 22 and single-arch production dependencies, installable via one command (`curl | sh` or `irm | iex`). Switched Docker publish workflow to manual-only (`workflow_dispatch`) and trimmed source maps, type declarations, and test files from publish builds.
+- **Windows Runtime Compatibility**: Added Windows shell defaults (`powershell.exe` in terminal, `cmd.exe` + `taskkill /T` in process manager) and fixed drive-root directory walk guards in version lookup.
+- **pi Coding Agent SDK Upgrade (`^1.9.0` / `1.12.0`)**: Upgraded `@earendil-works/pi-*` packages, removed the legacy `patch-branch-summary` postinstall patch in favor of native SDK behavior, and passed `sessionDir` to `SessionManager.open`.
+- **SDK MCP Migration & Codemode**: Migrated MCP management to the SDK extension with codemode/direct/deferred/hidden UI modes and nested codemode tool calls.
+- **`ctx.ui.custom()` Browser Host**: Added web UI hosting for custom extension TUIs, plus native SDK slash command dispatch with a unified catalog and keyboard picker.
+- **Docked Terminal & Right Panel Rail**: Added a resizable docked terminal with Nerd Fonts and native PTY/WS fixes, right panel rail with live radial context ring, and grouped Settings panel redesign.
+- **Chat, Artifacts & Compaction Improvements**: Kept full chat history across compaction with inline markers and live streaming continuations, added formatted markdown artifacts (in-app and standalone pop-out tabs), double-sandboxed artifact previews, floating quote/copy selection popover, per-turn diff/changes card, composer status bar, configurable per-turn duration timer, and rebuilt Session Explorer.
+- **Remote SSH Workspace (Experimental)**: Added remote SSH workspace support with remote folder browsing, plain login shell terminal, and manual disconnect/reconnect flow with persisted state.
+
+### Bug Fixes & Security
+
+- Hardened security across server and client (double-sandboxed artifacts, per-session extension UI bridge scoping, shell injection guards, command serialization, and scoped tool discovery).
+- Improved SSE reliability with heartbeats across tab/app switches, immediate `/plan` and extension slash command dispatch while streaming, and snapshot broadcasts after `ctx.navigateTree()`.
+- Fixed mobile terminal overflow, mobile keyboard gap, mobile context popover overflow, theme flash on Appearance settings, and cross-project session switching.
+
 ## [1.2.3] — 2026-12-01
 
 ### Highlights & Features

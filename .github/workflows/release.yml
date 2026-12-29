@@ -1,0 +1,282 @@
+name: Build and Publish Self-Contained Release Bundles
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag override (defaults to v<package.json version>)"
+        type: string
+        default: ""
+      draft:
+        description: "Create as a draft release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  NODE_MAJOR: "22"
+
+jobs:
+  build-app:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.tag }}" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            VER="$(node -p "require('./package.json').version")"
+            TAG="v${VER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${TAG}"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build server and client
+        run: npm run build
+
+      - name: Assemble publish directory
+        run: npm run build:publish
+
+      - name: Upload publish directory
+        uses: actions/upload-artifact@v4
+        with:
+          name: pi-kot-publish-dir
+          path: publish
+          retention-days: 1
+
+  bundle:
+    needs: [build-app]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: darwin
+            arch: arm64
+            runner: ubuntu-24.04
+            cross: true
+          - os: darwin
+            arch: x64
+            runner: ubuntu-24.04
+            cross: true
+          - os: linux
+            arch: x64
+            runner: ubuntu-24.04
+            cross: false
+          - os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            cross: false
+          - os: win32
+            arch: x64
+            runner: windows-latest
+            cross: false
+          - os: win32
+            arch: arm64
+            runner: windows-latest
+            cross: true
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Download publish directory
+        uses: actions/download-artifact@v4
+        with:
+          name: pi-kot-publish-dir
+          path: stage/pi-kot
+
+      - name: Setup Node.js (for installing production dependencies)
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+
+      - name: Install production dependencies
+        working-directory: stage/pi-kot
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.cross }}" = "true" ]; then
+            npm install --omit=dev --no-audit --no-fund --os="${{ matrix.os }}" --cpu="${{ matrix.arch }}" --ignore-scripts
+          else
+            npm install --omit=dev --no-audit --no-fund
+          fi
+
+      - name: Prune foreign node-pty prebuilds
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEEP="${{ matrix.os }}-${{ matrix.arch }}"
+          PREBUILDS="stage/pi-kot/node_modules/node-pty/prebuilds"
+          if [ -d "$PREBUILDS" ]; then
+            for dir in "$PREBUILDS"/*; do
+              [ -d "$dir" ] || continue
+              base="$(basename "$dir")"
+              if [ "$base" != "$KEEP" ]; then
+                echo "Removing foreign prebuild: $base"
+                rm -rf "$dir"
+              fi
+            done
+          fi
+          if [ "${{ matrix.os }}" = "darwin" ]; then
+            test -f "$PREBUILDS/$KEEP/pty.node" || { echo "Missing $PREBUILDS/$KEEP/pty.node" >&2; exit 1; }
+            test -f "$PREBUILDS/$KEEP/spawn-helper" || { echo "Missing $PREBUILDS/$KEEP/spawn-helper" >&2; exit 1; }
+            chmod 755 "$PREBUILDS/$KEEP/spawn-helper"
+          fi
+          if [ "${{ matrix.os }}" = "win32" ]; then
+            test -f "$PREBUILDS/$KEEP/pty.node" || { echo "Missing $PREBUILDS/$KEEP/pty.node" >&2; exit 1; }
+            test -f "$PREBUILDS/$KEEP/conpty.node" || { echo "Missing $PREBUILDS/$KEEP/conpty.node" >&2; exit 1; }
+            CONPTY_DEST="stage/pi-kot/node_modules/node-pty/build/Release/conpty"
+            if [ ! -f "$CONPTY_DEST/conpty.dll" ]; then
+              CONPTY_VER_DIR="$(find stage/pi-kot/node_modules/node-pty/third_party/conpty -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+              CONPTY_SRC="$CONPTY_VER_DIR/win10-${{ matrix.arch }}"
+              test -f "$CONPTY_SRC/conpty.dll" || { echo "Missing $CONPTY_SRC/conpty.dll" >&2; exit 1; }
+              mkdir -p "$CONPTY_DEST"
+              cp "$CONPTY_SRC/conpty.dll" "$CONPTY_SRC/OpenConsole.exe" "$CONPTY_DEST/"
+            fi
+          fi
+
+      - name: Bundle portable Node.js runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_OS="${{ matrix.os }}"
+          if [ "$NODE_OS" = "win32" ]; then NODE_OS="win"; fi
+          TARGET="${NODE_OS}-${{ matrix.arch }}"
+          BASE_URL="https://nodejs.org/dist/latest-v${NODE_MAJOR}.x"
+
+          curl -fsSL "$BASE_URL/SHASUMS256.txt" -o SHASUMS256.txt
+          if [ "${{ matrix.os }}" = "win32" ]; then
+            NODE_ARCHIVE="$(awk -v t="$TARGET" '$2 ~ "^node-v[0-9.]+-" t "\\.zip$" { print $2; exit }' SHASUMS256.txt)"
+          else
+            NODE_ARCHIVE="$(awk -v t="$TARGET" '$2 ~ "^node-v[0-9.]+-" t "\\.tar\\.gz$" { print $2; exit }' SHASUMS256.txt)"
+          fi
+          if [ -z "$NODE_ARCHIVE" ]; then
+            echo "Could not find Node.js archive for $TARGET in SHASUMS256.txt" >&2
+            exit 1
+          fi
+          echo "Downloading $NODE_ARCHIVE..."
+          curl -fsSL "$BASE_URL/$NODE_ARCHIVE" -o "$NODE_ARCHIVE"
+
+          EXPECTED="$(awk -v f="$NODE_ARCHIVE" '$2 == f { print $1; exit }' SHASUMS256.txt)"
+          if command -v sha256sum >/dev/null 2>&1; then
+            ACTUAL="$(sha256sum "$NODE_ARCHIVE" | awk '{ print $1 }')"
+          else
+            ACTUAL="$(shasum -a 256 "$NODE_ARCHIVE" | awk '{ print $1 }')"
+          fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "SHA256 mismatch for $NODE_ARCHIVE: expected $EXPECTED, got $ACTUAL" >&2
+            exit 1
+          fi
+
+          rm -rf node-extract
+          if [ "${{ matrix.os }}" = "win32" ]; then
+            mkdir -p stage/pi-kot/runtime node-extract
+            7z x -y -onode-extract "$NODE_ARCHIVE" >/dev/null
+            INNER_DIR="$(find node-extract -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+            cp "$INNER_DIR/node.exe" stage/pi-kot/runtime/node.exe
+            [ -f "$INNER_DIR/LICENSE" ] && cp "$INNER_DIR/LICENSE" stage/pi-kot/runtime/LICENSE
+          else
+            mkdir -p stage/pi-kot/runtime/bin node-extract
+            tar -xzf "$NODE_ARCHIVE" --strip-components=1 -C node-extract
+            cp node-extract/bin/node stage/pi-kot/runtime/bin/node
+            chmod 755 stage/pi-kot/runtime/bin/node
+            [ -f node-extract/LICENSE ] && cp node-extract/LICENSE stage/pi-kot/runtime/LICENSE
+          fi
+          rm -rf node-extract "$NODE_ARCHIVE" SHASUMS256.txt
+
+      - name: Smoke-test bundled runtime and launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.os }}" = "win32" ]; then
+            if [ "${{ matrix.cross }}" = "true" ]; then
+              test -f stage/pi-kot/runtime/node.exe
+              node stage/pi-kot/bin/pi-kot.mjs --version
+            else
+              stage/pi-kot/runtime/node.exe --version
+              stage/pi-kot/runtime/node.exe stage/pi-kot/bin/pi-kot.mjs --version
+            fi
+          else
+            chmod 755 stage/pi-kot/bin/pi-kot.mjs
+            if [ "${{ matrix.cross }}" = "true" ]; then
+              test -x stage/pi-kot/runtime/bin/node
+              file stage/pi-kot/runtime/bin/node
+              node stage/pi-kot/bin/pi-kot.mjs --version
+            else
+              stage/pi-kot/runtime/bin/node --version
+              stage/pi-kot/runtime/bin/node stage/pi-kot/bin/pi-kot.mjs --version
+            fi
+          fi
+
+      - name: Create release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-assets
+          if [ "${{ matrix.os }}" = "win32" ]; then
+            ARCHIVE="pi-kot-${{ needs.build-app.outputs.tag }}-${{ matrix.os }}-${{ matrix.arch }}.zip"
+            (cd stage && 7z a -tzip -mx=5 "../dist-assets/${ARCHIVE}" pi-kot >/dev/null)
+          else
+            ARCHIVE="pi-kot-${{ needs.build-app.outputs.tag }}-${{ matrix.os }}-${{ matrix.arch }}.tar.gz"
+            tar -czf "dist-assets/${ARCHIVE}" -C stage pi-kot
+          fi
+          ls -lh "dist-assets/${ARCHIVE}"
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pi-kot-bundle-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist-assets/*
+          retention-days: 1
+
+  release:
+    needs: [build-app, bundle]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download all bundle artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pi-kot-bundle-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Add installer scripts and checksums
+        run: |
+          set -euo pipefail
+          cp scripts/install.sh release-assets/install.sh
+          chmod 755 release-assets/install.sh
+          cp scripts/install.ps1 release-assets/install.ps1
+          (cd release-assets && sha256sum *.tar.gz *.zip > checksums.txt)
+          ls -lh release-assets
+          cat release-assets/checksums.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build-app.outputs.tag }}
+          name: pi-kot ${{ needs.build-app.outputs.tag }}
+          draft: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.draft }}
+          generate_release_notes: true
+          files: release-assets/*

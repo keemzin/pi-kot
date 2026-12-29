@@ -89,13 +89,22 @@ export class ProcessManager {
     const stdoutFile = join(logDir, "stdout.log");
     const stderrFile = join(logDir, "stderr.log");
 
-    // Spawn under `/bin/sh -c` with detached: true so kill(-pid) kills the whole process group
-    const child = spawn("/bin/sh", ["-c", command], {
-      cwd,
-      env: sanitizeEnvironment(opts.toolEnv),
-      stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
-    });
+    const isWin = process.platform === "win32";
+    // On Unix spawn under `/bin/sh -c` with detached: true so kill(-pid) kills the whole process group.
+    // On Windows use cmd.exe /d /s /c (kill uses taskkill /T).
+    const child = isWin
+      ? spawn(process.env.ComSpec ?? process.env.COMSPEC ?? "cmd.exe", ["/d", "/s", "/c", command], {
+          cwd,
+          env: sanitizeEnvironment(opts.toolEnv),
+          stdio: ["pipe", "pipe", "pipe"],
+          windowsHide: true,
+        })
+      : spawn("/bin/sh", ["-c", command], {
+          cwd,
+          env: sanitizeEnvironment(opts.toolEnv),
+          stdio: ["pipe", "pipe", "pipe"],
+          detached: true,
+        });
 
     const info: ProcessInfo = {
       id,
@@ -297,6 +306,26 @@ export class ProcessManager {
     const sendSignal = (sig: "SIGTERM" | "SIGKILL"): void => {
       const pid = managed.child.pid;
       if (pid === undefined) return;
+      if (process.platform === "win32") {
+        const args = ["/pid", String(pid), "/T", ...(sig === "SIGKILL" ? ["/F"] : [])];
+        try {
+          const killer = spawn("taskkill", args, { stdio: "ignore", windowsHide: true });
+          killer.on("error", () => {
+            try {
+              managed.child.kill(sig);
+            } catch {
+              // already exited
+            }
+          });
+        } catch {
+          try {
+            managed.child.kill(sig);
+          } catch {
+            // already exited
+          }
+        }
+        return;
+      }
       try {
         // Signal the whole process group (detached process)
         process.kill(-pid, sig);

@@ -1,5 +1,5 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import { resolve, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,9 +29,16 @@ mkdirSync(publishDir, { recursive: true });
 mkdirSync(resolve(publishDir, "bin"), { recursive: true });
 mkdirSync(resolve(publishDir, "dist"), { recursive: true });
 
-// 3. Copy dist outputs
-cpSync(serverDist, resolve(publishDir, "dist", "server"), { recursive: true });
-cpSync(clientDist, resolve(publishDir, "dist", "client"), { recursive: true });
+// 3. Copy dist outputs (excluding source maps, type declarations, and test files)
+const shouldIncludeDistFile = (src) => {
+  const name = basename(src);
+  if (name.endsWith(".map")) return false;
+  if (name.endsWith(".d.ts")) return false;
+  if (/\.test\.(js|cjs|mjs)$/.test(name)) return false;
+  return true;
+};
+cpSync(serverDist, resolve(publishDir, "dist", "server"), { recursive: true, filter: shouldIncludeDistFile });
+cpSync(clientDist, resolve(publishDir, "dist", "client"), { recursive: true, filter: shouldIncludeDistFile });
 
 // 4. Copy launcher and docs
 cpSync(resolve(root, "bin", "pi-kot.mjs"), resolve(publishDir, "bin", "pi-kot.mjs"));
