@@ -2,6 +2,12 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.6.0] — 2026-12-29
+
+### Highlights & Features
+
+- **One-Time Password SSH Key Bootstrap (Experimental)**: Added **"No SSH key yet? Set one up with a one-time password"** in **Add Project → Remote (SSH)** (`POST /api/v1/projects/remote/bootstrap-key`, `packages/server/src/ssh/key-bootstrap.ts`). Generates or reuses a local `~/.ssh/id_ed25519_pikot_<user>_<host>` keypair via `ssh-keygen`, connects **once** in memory via `ssh2` to install the public key idempotently into `~/.ssh/authorized_keys` (`700`/`600`), redacts/discards the password immediately without saving or logging it, and optionally appends a `Host <alias>` block to `~/.ssh/config` only when checked.
+
 ## [1.5.0] — 2026-12-29
 
 ### Highlights & Features
