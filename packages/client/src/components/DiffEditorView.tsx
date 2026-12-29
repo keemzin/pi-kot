@@ -148,19 +148,17 @@ export function DiffEditorView({
             <ToolPath value={rawPath} />
           </span>
 
-          {/* Badges */}
-          {tab.commitHash ? (
-            <span className="diff-editor-badge diff-editor-badge-commit">
-              {tab.commitHash.slice(0, 7)}
-            </span>
-          ) : tab.staged ? (
-            <span className="diff-editor-badge diff-editor-badge-staged">
-              Staged
-            </span>
-          ) : (
-            <span className="diff-editor-badge diff-editor-badge-working">
-              Working
-            </span>
+          {/* Badges (commit hash is already shown in the tab header above) */}
+          {!tab.commitHash && (
+            tab.staged ? (
+              <span className="diff-editor-badge diff-editor-badge-staged">
+                Staged
+              </span>
+            ) : (
+              <span className="diff-editor-badge diff-editor-badge-working">
+                Working
+              </span>
+            )
           )}
 
           {/* Stats */}
@@ -193,12 +191,12 @@ export function DiffEditorView({
           <button
             type="button"
             onClick={() => onOpenFile(rawPath, name)}
-            className="diff-toolbar-btn"
+            className="diff-toolbar-btn diff-toolbar-btn-collapsible"
             title="Open working file in editor"
             aria-label="Open working file in editor"
           >
             <FileCode2 size={12} />
-            <span>Open File</span>
+            <span className="diff-toolbar-label">Open File</span>
           </button>
 
           {/* Stage / Unstage button */}
@@ -243,16 +241,17 @@ export function DiffEditorView({
               title="Unified line-by-line view"
             >
               <Rows2 size={11} />
-              <span>Unified</span>
+              <span className="diff-toolbar-label">Unified</span>
             </button>
             <button
               type="button"
               className={`turn-diff-view-btn ${viewType === "split" ? "active" : ""}`}
               onClick={() => setViewType("split")}
               title="Side-by-side split view"
+              aria-label="Split view"
             >
               <Columns2 size={11} />
-              <span>Split</span>
+              <span className="diff-toolbar-label">Split</span>
             </button>
           </div>
         </div>

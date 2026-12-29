@@ -10773,13 +10773,16 @@ strong {
 
 /* ── Diff editor toolbar & header ── */
 .diff-editor-toolbar {
+	container-type: inline-size;
+	container-name: diff-toolbar;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	padding: 6px 12px;
 	border-bottom: 1px solid var(--border);
 	background: color-mix(in srgb, var(--bg-glass) 70%, var(--bg-solid));
-	gap: 10px;
+	gap: 6px 8px;
 	flex-shrink: 0;
 	min-width: 0;
 }
@@ -10821,6 +10824,8 @@ strong {
 	padding: 1px 6px;
 	font-size: 10px;
 	font-weight: 500;
+	white-space: nowrap;
+	flex-shrink: 0;
 	line-height: 1.5;
 	flex-shrink: 0;
 	white-space: nowrap;
@@ -10856,6 +10861,30 @@ strong {
 	align-items: center;
 	gap: 5px;
 	flex-shrink: 0;
+	margin-left: auto;
+}
+
+@container diff-toolbar (max-width: 600px) {
+	.diff-toolbar-label {
+		display: none;
+	}
+	.diff-toolbar-btn-collapsible {
+		padding: 0 6px;
+		min-width: 24px;
+	}
+	.diff-editor-toolbar .turn-diff-view-btn {
+		padding: 0 6px;
+	}
+}
+
+@container diff-toolbar (max-width: 390px) {
+	.diff-editor-toolbar-left {
+		flex: 1 1 100%;
+	}
+	.diff-editor-toolbar-right {
+		width: 100%;
+		justify-content: flex-end;
+	}
 }
 
 /* ── Diff editor toolbar action buttons ── */
