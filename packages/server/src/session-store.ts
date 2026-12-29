@@ -17,7 +17,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { createAskUserQuestionTool } from "./ask-user-question/tool.js";
 import { createPlanModeQuestionTool } from "./ask-user-question/plan-mode-question-tool.js";
 import { createSubmitPlanTool } from "./ask-user-question/submit-plan-tool.js";
-import { join, basename, resolve } from "node:path";
+import { join, basename, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
 import { isOrchestrationEnabled } from "./orchestration/config.js";
@@ -28,6 +28,7 @@ import { processManager } from "./processes/manager.js";
 import { getProject } from "./workspace-store.js";
 import { formatRemoteDisplayPath, type SshRemoteConfig } from "./ssh/config.js";
 import { createRemoteCodingToolDefinitions } from "./ssh/remote-tools.js";
+import { readRemoteAgentsFiles, type RemoteAgentsFile } from "./ssh/transport.js";
 
 /**
  * Build a DefaultResourceLoader with pi-kot's always-on extensions and
@@ -87,6 +88,14 @@ export async function buildResourceLoader(
   }
 
   const skillOverrides = await readSkillOverrides();
+  let remoteAgentsFiles: RemoteAgentsFile[] = [];
+  if (remote) {
+    const project = projectId !== undefined ? await getProject(projectId) : undefined;
+    if (!project?.remoteDisconnected) {
+      remoteAgentsFiles = await readRemoteAgentsFiles(remote);
+    }
+  }
+  const resolvedAgentDir = resolve(config.piConfigDir);
 
   const loader = new DefaultResourceLoader({
     cwd,
@@ -109,7 +118,21 @@ export async function buildResourceLoader(
       skills: base.skills.filter((s) => isSkillEffective(skillOverrides, projectId, s.name)),
       diagnostics: base.diagnostics,
     }),
-    ...(remote ? { agentsFilesOverride: () => ({ agentsFiles: [] }) } : {}),
+    ...(remote
+      ? {
+          agentsFilesOverride: (base) => ({
+            // Keep global server-side AGENTS.md (under piConfigDir) + remote repo's AGENTS.md;
+            // never leak the local workspace's AGENTS.md into a remote session.
+            agentsFiles: [
+              ...base.agentsFiles.filter((f) => {
+                const p = resolve(f.path);
+                return p === resolvedAgentDir || p.startsWith(`${resolvedAgentDir}${sep}`);
+              }),
+              ...remoteAgentsFiles,
+            ],
+          }),
+        }
+      : {}),
   });
   await loader.reload();
   return loader;

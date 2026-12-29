@@ -13,7 +13,7 @@ import {
   resolveRemotePath,
   shellQuote,
 } from "./config.js";
-import { buildSshTestProbe, createSemaphore } from "./transport.js";
+import { buildSshTestProbe, createSemaphore, parseRemoteAgentsOutput } from "./transport.js";
 
 describe("ssh/config", () => {
   it("shell-quotes arbitrary strings safely", () => {
@@ -184,5 +184,18 @@ Host devbox
     expect(buildSshTestProbe(remote)).toContain("p='/home/comfy/HAKEEM/SCAFFOLD/FlowCraft'");
     expect(buildSshTestProbe(remote, "")).toContain('p="$HOME"');
     expect(buildSshTestProbe(remote, "/opt/app")).toContain("p='/opt/app'");
+  });
+
+  it("parses remote AGENTS.md probe output and ignores empty/missing output", () => {
+    expect(parseRemoteAgentsOutput("")).toEqual([]);
+    expect(parseRemoteAgentsOutput("__PIKOT_AGENTS__\n/srv/app/AGENTS.md\n   \n")).toEqual([]);
+    expect(
+      parseRemoteAgentsOutput("__PIKOT_AGENTS__\n/srv/app/AGENTS.md\n# Rules\nUse pnpm\n"),
+    ).toEqual([
+      {
+        path: "/srv/app/AGENTS.md",
+        content: "# Rules\nUse pnpm\n",
+      },
+    ]);
   });
 });

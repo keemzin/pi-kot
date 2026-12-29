@@ -712,6 +712,57 @@ export async function listRemoteDirs(
   }
 }
 
+export interface RemoteAgentsFile {
+  path: string;
+  content: string;
+}
+
+const MAX_REMOTE_AGENTS_BYTES = 64 * 1024;
+const REMOTE_AGENTS_MARKER = "__PIKOT_AGENTS__";
+
+/** Parse stdout from the remote AGENTS.md probe script. */
+export function parseRemoteAgentsOutput(stdout: string): RemoteAgentsFile[] {
+  const idx = stdout.indexOf(`${REMOTE_AGENTS_MARKER}\n`);
+  if (idx === -1) return [];
+  const rest = stdout.slice(idx + REMOTE_AGENTS_MARKER.length + 1);
+  const nl = rest.indexOf("\n");
+  if (nl === -1) return [];
+  const path = rest.slice(0, nl).trim();
+  const content = rest.slice(nl + 1);
+  if (!path || content.trim().length === 0) return [];
+  return [{ path, content }];
+}
+
+/**
+ * Read `<remotePath>/AGENTS.md` (falling back to `CLAUDE.md`) over multiplexed SSH.
+ * Best-effort: returns `[]` when missing or unreachable (never throws during session boot).
+ */
+export async function readRemoteAgentsFiles(remote: SshRemoteConfig): Promise<RemoteAgentsFile[]> {
+  const root = remote.remotePath.replace(/\/+$/, "");
+  const agentsPath = `${root}/AGENTS.md`;
+  const claudePath = `${root}/CLAUDE.md`;
+  const script = [
+    `if [ -f ${shellQuote(agentsPath)} ] && [ -r ${shellQuote(agentsPath)} ]; then`,
+    `  printf '${REMOTE_AGENTS_MARKER}\\n%s\\n' ${shellQuote(agentsPath)}`,
+    `  cat -- ${shellQuote(agentsPath)}`,
+    `elif [ -f ${shellQuote(claudePath)} ] && [ -r ${shellQuote(claudePath)} ]; then`,
+    `  printf '${REMOTE_AGENTS_MARKER}\\n%s\\n' ${shellQuote(claudePath)}`,
+    `  cat -- ${shellQuote(claudePath)}`,
+    `fi`,
+  ].join("\n");
+
+  try {
+    const res = await sshExec(remote, script, {
+      timeoutMs: 10_000,
+      maxBytes: MAX_REMOTE_AGENTS_BYTES,
+    });
+    if (res.exitCode !== 0) return [];
+    return parseRemoteAgentsOutput(res.stdout.toString("utf8"));
+  } catch {
+    return [];
+  }
+}
+
 /** Close a multiplexed SSH control socket if active (best-effort) and remove any stale socket file. */
 export async function closeControlSocket(remote: SshRemoteConfig): Promise<void> {
   const socketPath = getControlSocketPath(remote);
