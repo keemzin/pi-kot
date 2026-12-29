@@ -2,6 +2,24 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.5.0] — 2026-12-29
+
+### Highlights & Features
+
+- **PiChamber Typography & Desktop Layout**: Swapped body font stack to SF Pro Text with lifted sidebar/badge readability, widened desktop chat/composer/interaction containers to `60rem` (`960px`), and polished the Trail hierarchy (sans labels, calmer step weights, aligned dashed spine, stripped trailing colons), flatter model metadata line, and softened accent inline code.
+- **Flexoki Chat Code Blocks**: Replaced Prism `vsLight`/`vsDark` with custom Flexoki light/dark themes on a flat unified surface with `line-height: 1.65` and non-selectable tabular line numbers.
+- **Compact Mobile Layout**: Collapsed sticky user headers to 1 line on mobile, hid the composer status bar, added a single-row collapsible `[+] [Send a message...] [↑]` composer, tightened mobile code blocks (hiding line numbers), and moved `Tree`, `Prompt`, `Terminal`, and `Processes` into the `…` bottom sheet.
+- **Sidebar & SSH Polish**: Portaled project `···` menus to `document.body` so they no longer clip or bleed over `+ Add folder`, tightened session grouping with thin scrollbars, and added `SSH` / `SSH off` badges on remote sessions in **All sessions**.
+- **60fps Panel Resizing**: Disabled width transitions during drag in `FileExplorer` and switched both `FileExplorer` and `FileViewerPanel` to `requestAnimationFrame` DOM updates with commit-on-mouseup and unmount cleanup.
+
+### Fixes & Improvements
+
+- **CodeMirror Dark Mode Contrast**: Removed `{ fallback: true }` so `themeHighlight` overrides `basicSetup`'s light `defaultHighlightStyle`, expanded Lezer tag coverage, and added dark/light `--cm-*` palettes in `themes.css`.
+- **Light-Theme Contrast & Theme Unification**: Fixed `--accent-text` on light/light-warm themes to mix with black instead of white, calmed active Git panel rows and headers to neutral surfaces with larger `13px`/`12.5px` typography, removed duplicate base theme blocks, and unified `.pi-diff-block`, `.markdown-alert-*` (fixing `light-warm`), and `LIGHT_RE` onto the 2-mode dark/light split.
+- **Theme-Switch Flicker & Message Bubble Presets**: Removed `animation: none !important` from `:root.theme-switching *` so changing theme/accent no longer restarts panel entry animations. Added **White** / **Black** bubble presets, synchronous ref sync, debounced saves, and `removeProperty()` on reset in `apply-ui-settings.ts`.
+- **Slash Command Menu Stacking**: Added `position: relative; z-index: 40` on `.ti-area` so the slash menu and `@`-autocomplete render above welcome/chat overlays.
+- **Mobile Git Diff Overlay**: Updated `openFileViewer()` and `openDiffViewer()` to auto-close the mobile explorer/Git overlay drawer on `<= 600px`.
+
 ## [1.4.2] — 2026-12-29
 
 ### Fixes & Improvements
