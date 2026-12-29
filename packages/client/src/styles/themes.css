@@ -5258,13 +5258,17 @@ strong {
 
 .markdown-content .table-wrapper {
 	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	max-width: 100%;
 	margin: 6px 0;
 	border-radius: var(--radius-md);
 	border: 1px solid var(--border);
+	scrollbar-width: thin;
 }
 
 .markdown-content table {
-	width: 100%;
+	width: max-content;
+	min-width: 100%;
 	border-collapse: collapse;
 	font-size: 12px;
 }
@@ -5279,12 +5283,19 @@ strong {
 	padding: 6px 10px;
 	border-bottom: 1px solid var(--border-hover);
 	white-space: nowrap;
+	text-align: left;
 }
 
 .markdown-content td {
-	padding: 5px 10px;
+	padding: 6px 10px;
 	border-bottom: 1px solid var(--border);
 	color: var(--text-primary);
+	min-width: 96px;
+	max-width: 320px;
+	vertical-align: top;
+	line-height: 1.5;
+	overflow-wrap: break-word;
+	word-break: normal;
 }
 
 .markdown-content tr:last-child td {
@@ -9028,14 +9039,18 @@ strong {
 
 .table-wrapper {
 	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	max-width: 100%;
 	margin: 10px 0;
 	border-radius: var(--radius-md);
 	border: 1px solid color-mix(in srgb, var(--border-bright) 55%, transparent);
 	background: color-mix(in srgb, var(--text-primary) 2%, transparent);
+	scrollbar-width: thin;
 }
 
 .md-table {
-	width: 100%;
+	width: max-content;
+	min-width: 100%;
 	border-collapse: collapse;
 	font-size: 12.5px;
 	font-variant-numeric: tabular-nums;
@@ -9050,10 +9065,17 @@ strong {
 	padding: 8px 12px;
 	border-bottom: 1px solid color-mix(in srgb, var(--border-bright) 55%, transparent);
 	white-space: nowrap;
+	text-align: left;
 }
 .md-td {
-	padding: 7px 12px;
+	padding: 8px 12px;
 	border-bottom: 1px solid color-mix(in srgb, var(--border-bright) 32%, transparent);
+	min-width: 96px;
+	max-width: 320px;
+	vertical-align: top;
+	line-height: 1.5;
+	overflow-wrap: break-word;
+	word-break: normal;
 }
 .md-table tbody tr:last-child .md-td {
 	border-bottom: none;
@@ -15710,6 +15732,12 @@ strong {
   }
   .code-line-number {
     display: none;
+  }
+  .md-td,
+  .markdown-content td {
+    min-width: 110px;
+    max-width: 190px;
+    padding: 8px 10px;
   }
   .composer-status-bar {
     display: none;
