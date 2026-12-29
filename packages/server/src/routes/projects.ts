@@ -20,6 +20,7 @@ import {
   type SshRemoteConfig,
 } from "../ssh/config.js";
 import { closeControlSocket, listRemoteDirs, testSshConnection } from "../ssh/transport.js";
+import { bootstrapSshKey } from "../ssh/key-bootstrap.js";
 import { killPtysForProject } from "../terminal-provider.js";
 import {
   validateCloneUrl,
@@ -809,6 +810,56 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
       return await testSshConnection(remote, req.body.remotePath?.trim() || "");
+    },
+  );
+
+  // POST /api/v1/projects/remote/bootstrap-key — one-time password install of an ed25519 key (password never stored/logged)
+  fastify.post<{
+    Body: {
+      host: string;
+      user: string;
+      port?: number;
+      password: string;
+      keyPath?: string;
+      sshConfigAlias?: string;
+    };
+  }>(
+    "/projects/remote/bootstrap-key",
+    {
+      schema: {
+        description:
+          "Generate or reuse a local ed25519 SSH key and install its public key into the remote's authorized_keys using a one-time password (never saved or logged).",
+        tags: ["projects"],
+        body: {
+          type: "object",
+          required: ["host", "user", "password"],
+          properties: {
+            host: { type: "string", minLength: 1 },
+            user: { type: "string", minLength: 1 },
+            port: { type: "integer", minimum: 1, maximum: 65535 },
+            password: { type: "string", minLength: 1, maxLength: 1024 },
+            keyPath: { type: "string" },
+            sshConfigAlias: { type: "string" },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const { host, user, port, password, keyPath, sshConfigAlias } = req.body;
+      // Clear reference from request body immediately.
+      (req.body as { password?: string }).password = undefined;
+      const result = await bootstrapSshKey({
+        host,
+        user,
+        port,
+        password,
+        keyPath,
+        sshConfigAlias,
+      });
+      if (!result.ok) {
+        return reply.code(400).send(result);
+      }
+      return result;
     },
   );
 

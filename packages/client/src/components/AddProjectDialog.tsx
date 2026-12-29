@@ -14,6 +14,7 @@ import {
   FolderPlus,
   Loader2,
   Server,
+  KeyRound,
 } from "lucide-react";
 import {
   fetchHomeDir,
@@ -23,6 +24,7 @@ import {
   createFsDir,
   listSshHosts,
   testRemoteProject,
+  bootstrapSshKeyAPI,
   listRemoteDirAPI,
   createRemoteProjectAPI,
 } from "../lib/api-client";
@@ -101,6 +103,13 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
   const [sshUser, setSshUser] = useState("");
   const [sshPort, setSshPort] = useState("");
   const [sshKeyPath, setSshKeyPath] = useState("");
+  const [sshShowBootstrap, setSshShowBootstrap] = useState(false);
+  const [sshPassword, setSshPassword] = useState("");
+  const [sshShowPassword, setSshShowPassword] = useState(false);
+  const [sshAddToConfig, setSshAddToConfig] = useState(false);
+  const [sshConfigAlias, setSshConfigAlias] = useState("");
+  const [sshBootstrapping, setSshBootstrapping] = useState(false);
+  const [sshBootstrapNote, setSshBootstrapNote] = useState<string | undefined>();
   const [sshRemotePath, setSshRemotePath] = useState("");
   const [sshProjectName, setSshProjectName] = useState("");
   const [sshTesting, setSshTesting] = useState(false);
@@ -162,6 +171,13 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
     setSshUser("");
     setSshPort("");
     setSshKeyPath("");
+    setSshShowBootstrap(false);
+    setSshPassword("");
+    setSshShowPassword(false);
+    setSshAddToConfig(false);
+    setSshConfigAlias("");
+    setSshBootstrapping(false);
+    setSshBootstrapNote(undefined);
     setSshRemotePath("");
     setSshProjectName("");
     setSshTesting(false);
@@ -601,13 +617,14 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
     [sshHost, buildRemoteCreds],
   );
 
-  const handleConnectRemote = useCallback(async () => {
+  const handleConnectRemote = useCallback(async (overrideKeyPath?: string) => {
     if (!sshHost.trim()) return;
     const reqId = ++remoteReqIdRef.current;
     setSshTesting(true);
     setError(undefined);
     try {
-      const creds = buildRemoteCreds();
+      const baseCreds = buildRemoteCreds();
+      const creds = overrideKeyPath ? { ...baseCreds, keyPath: overrideKeyPath } : baseCreds;
       const res = await testRemoteProject(creds);
       if (reqId !== remoteReqIdRef.current) return;
       if (!res.ok) {
@@ -640,6 +657,62 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
       }
     }
   }, [sshHost, buildRemoteCreds]);
+
+  const handleBootstrapSshKey = useCallback(async () => {
+    const host = sshHost.trim();
+    const user = sshUser.trim();
+    const password = sshPassword;
+    if (!host || !user || !password) {
+      setError("Host, username, and one-time password are required to set up an SSH key.");
+      return;
+    }
+    setSshBootstrapping(true);
+    setError(undefined);
+    setSshBootstrapNote(undefined);
+    const portNum = sshPort.trim() ? Number(sshPort.trim()) : undefined;
+    try {
+      const res = await bootstrapSshKeyAPI({
+        host,
+        user,
+        ...(portNum && Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535 ? { port: portNum } : {}),
+        password,
+        ...(sshKeyPath.trim() ? { keyPath: sshKeyPath.trim() } : {}),
+        ...(sshAddToConfig && sshConfigAlias.trim() ? { sshConfigAlias: sshConfigAlias.trim() } : {}),
+      });
+      if (!res.ok || !res.keyPath) {
+        setError(res.error ?? "Failed to install SSH key");
+        return;
+      }
+      setSshKeyPath(res.keyPath);
+      setSshShowBootstrap(false);
+      const parts = [
+        res.keyCreated ? "Generated & installed key" : res.alreadyAuthorized ? "Key already authorized" : "Installed existing key",
+        `(${res.keyPath})`,
+      ];
+      if (sshAddToConfig && sshConfigAlias.trim()) {
+        if (res.sshConfigAdded) parts.push(`• Added alias "${sshConfigAlias.trim()}" to ~/.ssh/config`);
+        else if (res.sshConfigReason === "already_exists") parts.push(`• Alias "${sshConfigAlias.trim()}" already in ~/.ssh/config`);
+      }
+      setSshBootstrapNote(parts.join(" "));
+      await handleConnectRemote(res.keyPath);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to install SSH key");
+    } finally {
+      // Never retain password in component state.
+      setSshPassword("");
+      setSshShowPassword(false);
+      setSshBootstrapping(false);
+    }
+  }, [
+    sshHost,
+    sshUser,
+    sshPort,
+    sshPassword,
+    sshKeyPath,
+    sshAddToConfig,
+    sshConfigAlias,
+    handleConnectRemote,
+  ]);
 
   const goUpRemote = useCallback(() => {
     if (!sshBrowsePath || sshBrowsePath === "/") return;
@@ -881,8 +954,163 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
                   />
                 </div>
 
+                {/* Optional one-time password SSH key bootstrap */}
+                <div
+                  style={{
+                    borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-glass)",
+                    padding: "8px 10px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSshShowBootstrap((v) => {
+                        if (v) {
+                          setSshPassword("");
+                          setSshShowPassword(false);
+                        }
+                        return !v;
+                      });
+                      setError(undefined);
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      cursor: "pointer",
+                      color: "var(--text-secondary)",
+                      fontSize: "11.5px",
+                      fontWeight: 500,
+                      textAlign: "left",
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                      <KeyRound size={13} style={{ color: "var(--accent-text)" }} />
+                      <span>No SSH key yet? Set one up with a one-time password</span>
+                    </span>
+                    <span style={{ fontSize: "10px", color: "var(--text-dim)" }}>
+                      {sshShowBootstrap ? "Hide" : "Set up"}
+                    </span>
+                  </button>
+
+                  {sshShowBootstrap && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px", paddingTop: "2px" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                        <label style={{ fontSize: "11px", color: "var(--text-dim)" }}>
+                          Remote password (used once, never saved) *
+                        </label>
+                        <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                          <input
+                            type={sshShowPassword ? "text" : "password"}
+                            style={{ ...inputFieldStyle, paddingRight: "32px" }}
+                            value={sshPassword}
+                            onChange={(e) => setSshPassword(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && sshHost.trim() && sshUser.trim() && sshPassword && !sshBootstrapping) {
+                                e.preventDefault();
+                                void handleBootstrapSshKey();
+                              }
+                            }}
+                            placeholder="Enter SSH password"
+                            autoComplete="new-password"
+                            spellCheck={false}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setSshShowPassword((v) => !v)}
+                            title={sshShowPassword ? "Hide password" : "Show password"}
+                            style={{
+                              position: "absolute",
+                              right: "6px",
+                              background: "none",
+                              border: "none",
+                              padding: "2px",
+                              cursor: "pointer",
+                              color: "var(--text-dim)",
+                              display: "inline-flex",
+                            }}
+                          >
+                            {sshShowPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          fontSize: "11px",
+                          color: "var(--text-secondary)",
+                          cursor: "pointer",
+                          userSelect: "none",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={sshAddToConfig}
+                          onChange={(e) => setSshAddToConfig(e.target.checked)}
+                        />
+                        <span>Also add alias to <code>~/.ssh/config</code> for terminal <code>ssh</code></span>
+                      </label>
+
+                      {sshAddToConfig && (
+                        <input
+                          type="text"
+                          style={inputFieldStyle}
+                          value={sshConfigAlias}
+                          onChange={(e) => setSshConfigAlias(e.target.value)}
+                          placeholder="e.g. my-server"
+                          spellCheck={false}
+                        />
+                      )}
+
+                      <div style={{ fontSize: "10.5px", color: "var(--text-dim)", lineHeight: 1.4 }}>
+                        Generates an <code>ed25519</code> key locally, adds it to the remote&apos;s <code>authorized_keys</code>, and immediately drops the password from memory.
+                      </div>
+
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <button
+                          type="button"
+                          className="add-project-dialog-btn"
+                          onClick={() => void handleBootstrapSshKey()}
+                          disabled={!sshHost.trim() || !sshUser.trim() || !sshPassword || sshBootstrapping || sshTesting}
+                          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                        >
+                          {sshBootstrapping ? <Loader2 size={13} className="spin" /> : <KeyRound size={13} />}
+                          <span>{sshBootstrapping ? "Installing key…" : "Install Key & Connect"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {sshBootstrapNote && (
+                  <div
+                    style={{
+                      fontSize: "11px",
+                      padding: "6px 10px",
+                      borderRadius: "var(--radius-sm)",
+                      background: "rgba(16, 185, 129, 0.12)",
+                      color: "#10b981",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {sshBootstrapNote}
+                  </div>
+                )}
+
                 <div style={{ fontSize: "11px", color: "var(--text-dim)", lineHeight: 1.4 }}>
-                  Uses system <code>ssh</code> with key/agent auth (<code>BatchMode=yes</code>, multiplexed). Connect first to browse remote folders.
+                  Uses key/agent auth (<code>BatchMode=yes</code> on macOS/Linux, multiplexed). Connect first to browse remote folders.
                 </div>
 
                 {error && <div className="add-project-dialog-error">{error}</div>}
@@ -892,7 +1120,7 @@ export function AddProjectDialog({ open, onClose }: AddProjectDialogProps) {
                     type="button"
                     className="add-project-dialog-btn"
                     onClick={() => void handleConnectRemote()}
-                    disabled={!sshHost.trim() || sshTesting}
+                    disabled={!sshHost.trim() || sshTesting || sshBootstrapping}
                     style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
                   >
                     {sshTesting ? <Loader2 size={13} className="spin" /> : <Server size={13} />}

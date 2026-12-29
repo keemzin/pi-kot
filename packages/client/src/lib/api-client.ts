@@ -383,6 +383,32 @@ export async function testRemoteProject(
   return request<RemoteTestResult>("POST", "/api/v1/projects/remote/test", payload);
 }
 
+export interface BootstrapSshKeyRequest {
+  host: string;
+  user: string;
+  port?: number;
+  password: string;
+  keyPath?: string;
+  sshConfigAlias?: string;
+}
+
+export interface BootstrapSshKeyResult {
+  ok: boolean;
+  keyPath?: string;
+  keyCreated?: boolean;
+  alreadyAuthorized?: boolean;
+  hostname?: string;
+  sshConfigAdded?: boolean;
+  sshConfigReason?: string;
+  error?: string;
+}
+
+export async function bootstrapSshKeyAPI(
+  payload: BootstrapSshKeyRequest,
+): Promise<BootstrapSshKeyResult> {
+  return request<BootstrapSshKeyResult>("POST", "/api/v1/projects/remote/bootstrap-key", payload);
+}
+
 export async function listRemoteDirAPI(
   payload: Omit<RemoteProjectRequest, "remotePath" | "name"> & { path?: string },
 ): Promise<RemoteDirListResult> {
