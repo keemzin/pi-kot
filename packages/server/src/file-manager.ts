@@ -115,6 +115,7 @@ export const MAX_READ_BYTES = 5 * 1024 * 1024;
 export const TREE_SKIP_DIRS = new Set([
   "node_modules",
   ".git",
+  ".git-worktrees",
   "dist",
   "build",
   "__pycache__",
