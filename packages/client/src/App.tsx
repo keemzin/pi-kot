@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import {
   Search,
   X,
@@ -161,6 +162,12 @@ export function App() {
   const [sidebarScope, setSidebarScope] = useState<"all" | string>("all");
   const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
   const [activeMenuProjectId, setActiveMenuProjectId] = useState<string | undefined>(undefined);
+  const [menuAnchorRect, setMenuAnchorRect] = useState<{
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+  } | undefined>(undefined);
   const [copiedProjectId, setCopiedProjectId] = useState<string | undefined>(undefined);
 
   // Load sessions for all projects so "All sessions" shows every workspace's chats.
@@ -180,7 +187,12 @@ export function App() {
   const projectLookup = useMemo(() => {
     const map = new Map<string, ProjectBadgeInfo>();
     for (const p of projects) {
-      map.set(p.id, { name: p.name, color: projectColor(p.id) });
+      map.set(p.id, {
+        name: p.name,
+        color: projectColor(p.id),
+        isRemote: Boolean(p.remote),
+        remoteDisconnected: Boolean(p.remote && p.remoteDisconnected),
+      });
     }
     return map;
   }, [projects]);
@@ -214,18 +226,25 @@ export function App() {
       : allSessionsSorted;
   const archiveTargetProjectId = scopedProjectId ?? activeProjectId ?? projects[0]?.id;
 
-  // Close project options menu on outside click or Escape
+  // Close project options menu on outside click, Escape, resize, or scroll
   useEffect(() => {
     if (!activeMenuProjectId) return;
-    const handleClick = () => setActiveMenuProjectId(undefined);
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setActiveMenuProjectId(undefined);
+    const closeMenu = () => {
+      setActiveMenuProjectId(undefined);
+      setMenuAnchorRect(undefined);
     };
-    document.addEventListener("click", handleClick);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeMenu();
+    };
+    document.addEventListener("click", closeMenu);
     document.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", closeMenu);
+    document.addEventListener("scroll", closeMenu, true);
     return () => {
-      document.removeEventListener("click", handleClick);
+      document.removeEventListener("click", closeMenu);
       document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", closeMenu);
+      document.removeEventListener("scroll", closeMenu, true);
     };
   }, [activeMenuProjectId]);
 
@@ -809,7 +828,7 @@ export function App() {
             <span>All sessions</span>
           </button>
 
-          <div className={`sidebar-project-rows${activeMenuProjectId ? " has-open-menu" : ""}`}>
+          <div className="sidebar-project-rows">
             {projects.map((project: Project) => {
               const isSelectedScope = scopedProjectId === project.id && showArchived === undefined;
               const pSessions = projectSessions[project.id] ?? [];
@@ -964,90 +983,130 @@ export function App() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setActiveMenuProjectId((curr) => curr === project.id ? undefined : project.id)}
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setActiveMenuProjectId((curr) => {
+                            if (curr === project.id) {
+                              setMenuAnchorRect(undefined);
+                              return undefined;
+                            }
+                            setMenuAnchorRect({
+                              top: rect.top,
+                              bottom: rect.bottom,
+                              left: rect.left,
+                              right: rect.right,
+                            });
+                            return project.id;
+                          });
+                        }}
                         className={`project-action-btn${isMenuOpen ? " active" : ""}`}
                         title="Project options"
                       >
                         <MoreHorizontal size={13} />
                       </button>
 
-                      {isMenuOpen && (
-                        <div className="project-context-menu" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            className="project-context-menu-item"
-                            onClick={() => {
-                              setShowArchived(undefined);
-                              void createAndActivate(project.id);
-                              setActiveMenuProjectId(undefined);
-                            }}
-                          >
-                            <Plus size={13} />
-                            <span>New session</span>
-                          </button>
-                          {project.path && (
-                            <button
-                              type="button"
-                              className="project-context-menu-item"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(project.path!);
-                                setCopiedProjectId(project.id);
-                                setTimeout(() => setCopiedProjectId(undefined), 1500);
-                                setActiveMenuProjectId(undefined);
-                              }}
+                      {isMenuOpen && menuAnchorRect && createPortal(
+                        (() => {
+                          const menuWidth = 172;
+                          const estimatedHeight = project.remote ? 150 : 120;
+                          const openAbove =
+                            menuAnchorRect.bottom + estimatedHeight > window.innerHeight - 12 &&
+                            menuAnchorRect.top > estimatedHeight;
+                          const left = Math.max(
+                            8,
+                            Math.min(menuAnchorRect.right - menuWidth, window.innerWidth - menuWidth - 8),
+                          );
+                          const top = openAbove
+                            ? Math.max(8, menuAnchorRect.top - estimatedHeight - 4)
+                            : menuAnchorRect.bottom + 4;
+                          return (
+                            <div
+                              className="project-context-menu"
+                              style={{ position: "fixed", top, left, right: "auto", width: menuWidth }}
+                              onClick={(e) => e.stopPropagation()}
                             >
-                              {copiedProjectId === project.id ? <Check size={13} /> : <Copy size={13} />}
-                              <span>{copiedProjectId === project.id ? "Copied path" : "Copy path"}</span>
-                            </button>
-                          )}
-                          {project.remote && (
-                            <button
-                              type="button"
-                              className="project-context-menu-item"
-                              onClick={() => {
-                                setActiveMenuProjectId(undefined);
-                                if (project.remoteDisconnected) {
-                                  setReconnectError(undefined);
-                                  setReconnectPrompt({ projectId: project.id, action: "menu" });
-                                  return;
-                                }
-                                void disconnectRemoteProjectAPI(project.id)
-                                  .then(async ({ closedPtys }) => {
-                                    await loadProjects();
-                                    useExtensionUIStore.getState().pushNotification({
-                                      type: "info",
-                                      message:
-                                        closedPtys > 0
-                                          ? `Disconnected SSH (${project.remote!.host}) and closed ${closedPtys} terminal${closedPtys === 1 ? "" : "s"}.`
-                                          : `Disconnected SSH (${project.remote!.host}).`,
-                                    });
-                                  })
-                                  .catch((err) => {
-                                    useExtensionUIStore.getState().pushNotification({
-                                      type: "error",
-                                      message: err instanceof Error ? err.message : "Failed to disconnect SSH",
-                                    });
-                                  });
-                              }}
-                            >
-                              <Unplug size={13} />
-                              <span>{project.remoteDisconnected ? "Reconnect SSH" : "Disconnect SSH"}</span>
-                            </button>
-                          )}
-                          {project.name !== "Default" && (
-                            <button
-                              type="button"
-                              className="project-context-menu-item danger"
-                              onClick={() => {
-                                setActiveMenuProjectId(undefined);
-                                setProjectToDelete(project.id);
-                              }}
-                            >
-                              <Trash2 size={13} />
-                              <span>Remove from sidebar</span>
-                            </button>
-                          )}
-                        </div>
+                              <button
+                                type="button"
+                                className="project-context-menu-item"
+                                onClick={() => {
+                                  setShowArchived(undefined);
+                                  void createAndActivate(project.id);
+                                  setActiveMenuProjectId(undefined);
+                                  setMenuAnchorRect(undefined);
+                                }}
+                              >
+                                <Plus size={13} />
+                                <span>New session</span>
+                              </button>
+                              {project.path && (
+                                <button
+                                  type="button"
+                                  className="project-context-menu-item"
+                                  onClick={() => {
+                                    void navigator.clipboard.writeText(project.path!);
+                                    setCopiedProjectId(project.id);
+                                    setTimeout(() => setCopiedProjectId(undefined), 1500);
+                                    setActiveMenuProjectId(undefined);
+                                    setMenuAnchorRect(undefined);
+                                  }}
+                                >
+                                  {copiedProjectId === project.id ? <Check size={13} /> : <Copy size={13} />}
+                                  <span>{copiedProjectId === project.id ? "Copied path" : "Copy path"}</span>
+                                </button>
+                              )}
+                              {project.remote && (
+                                <button
+                                  type="button"
+                                  className="project-context-menu-item"
+                                  onClick={() => {
+                                    setActiveMenuProjectId(undefined);
+                                    setMenuAnchorRect(undefined);
+                                    if (project.remoteDisconnected) {
+                                      setReconnectError(undefined);
+                                      setReconnectPrompt({ projectId: project.id, action: "menu" });
+                                      return;
+                                    }
+                                    void disconnectRemoteProjectAPI(project.id)
+                                      .then(async ({ closedPtys }) => {
+                                        await loadProjects();
+                                        useExtensionUIStore.getState().pushNotification({
+                                          type: "info",
+                                          message:
+                                            closedPtys > 0
+                                              ? `Disconnected SSH (${project.remote!.host}) and closed ${closedPtys} terminal${closedPtys === 1 ? "" : "s"}.`
+                                              : `Disconnected SSH (${project.remote!.host}).`,
+                                        });
+                                      })
+                                      .catch((err) => {
+                                        useExtensionUIStore.getState().pushNotification({
+                                          type: "error",
+                                          message: err instanceof Error ? err.message : "Failed to disconnect SSH",
+                                        });
+                                      });
+                                  }}
+                                >
+                                  <Unplug size={13} />
+                                  <span>{project.remoteDisconnected ? "Reconnect SSH" : "Disconnect SSH"}</span>
+                                </button>
+                              )}
+                              {project.name !== "Default" && (
+                                <button
+                                  type="button"
+                                  className="project-context-menu-item danger"
+                                  onClick={() => {
+                                    setActiveMenuProjectId(undefined);
+                                    setMenuAnchorRect(undefined);
+                                    setProjectToDelete(project.id);
+                                  }}
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Remove from sidebar</span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })(),
+                        document.body,
                       )}
                     </div>
                   </div>

@@ -33,6 +33,8 @@ function formatRelativeTime(dateStr?: string): string {
 export interface ProjectBadgeInfo {
   name: string;
   color: string;
+  isRemote?: boolean;
+  remoteDisconnected?: boolean;
 }
 
 interface Props {
@@ -297,6 +299,14 @@ export function SessionList({
                     {projectInitial}
                   </span>
                   <span className="session-project-label">{projectBadge.name}</span>
+                  {projectBadge.isRemote && (
+                    <span
+                      className={`session-ssh-badge${projectBadge.remoteDisconnected ? " is-offline" : ""}`}
+                      title={projectBadge.remoteDisconnected ? "SSH disconnected" : "Remote SSH workspace"}
+                    >
+                      {projectBadge.remoteDisconnected ? "SSH off" : "SSH"}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
