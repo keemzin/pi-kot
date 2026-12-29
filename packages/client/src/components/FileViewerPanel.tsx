@@ -3,7 +3,7 @@ import { FileEditor } from "./FileEditor";
 import { FileViewer } from "./FileViewer";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { filesRead, filesWrite, getUiSettings, updateUiSettings } from "../lib/api-client";
-import { useLayoutStore, VIEWER_MIN_WIDTH } from "../stores/layout-store";
+import { useLayoutStore, VIEWER_MAX_WIDTH, VIEWER_MIN_WIDTH } from "../stores/layout-store";
 import { useSelectionBridge } from "../stores/selection-bridge";
 import { ConfirmDialog } from "./Modal";
 import { isImagePath, isAudioPath, isDocumentPath } from "../lib/file-types";
@@ -37,8 +37,14 @@ export function FileViewerPanel({ projectId, onClose, fullWidth }: { projectId: 
     | { kind: "reload" }
     | undefined
   >(undefined);
-  const resizeRef = useRef<{ startX: number; startW: number } | undefined>(undefined);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const resizeRef = useRef<{ startX: number; startW: number; currentW: number } | undefined>(undefined);
+  const resizeCleanupRef = useRef<(() => void) | undefined>(undefined);
   const [isResizing, setIsResizing] = useState(false);
+
+  useEffect(() => () => {
+    resizeCleanupRef.current?.();
+  }, []);
 
   const activeFile = viewerTabs.find((t) => t.path === viewerActivePath);
   const isDirty = activeFile?.isDiff ? false : content !== savedContent;
@@ -200,22 +206,44 @@ export function FileViewerPanel({ projectId, onClose, fullWidth }: { projectId: 
   // ── Resize ──
   const onResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
+    resizeCleanupRef.current?.();
     setIsResizing(true);
-    resizeRef.current = { startX: e.clientX, startW: viewerWidth };
+    const startW = wrapperRef.current?.getBoundingClientRect().width || viewerWidth;
+    resizeRef.current = { startX: e.clientX, startW, currentW: startW };
+    let raf = 0;
     const onMove = (ev: MouseEvent) => {
       if (!resizeRef.current) return;
       const dx = ev.clientX - resizeRef.current.startX;
-      setViewerWidth(resizeRef.current.startW - dx);
+      const w = Math.min(VIEWER_MAX_WIDTH, Math.max(VIEWER_MIN_WIDTH, Math.round(resizeRef.current.startW - dx)));
+      resizeRef.current.currentW = w;
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        if (wrapperRef.current && resizeRef.current) {
+          wrapperRef.current.style.width = `${resizeRef.current.currentW}px`;
+        }
+      });
     };
-    const onUp = () => {
-      setIsResizing(false);
-      resizeRef.current = undefined;
+    const cleanup = () => {
+      if (raf) {
+        window.cancelAnimationFrame(raf);
+        raf = 0;
+      }
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
-      // Read actual final width from store (closure may have stale value)
-      const finalW = useLayoutStore.getState().viewerWidth;
-      updateUiSettings({ viewerWidth: finalW }).catch(() => {});
+      resizeCleanupRef.current = undefined;
     };
+    const onUp = () => {
+      const finalW = resizeRef.current?.currentW;
+      resizeRef.current = undefined;
+      cleanup();
+      setIsResizing(false);
+      if (finalW !== undefined) {
+        setViewerWidth(finalW);
+        updateUiSettings({ viewerWidth: finalW }).catch(() => {});
+      }
+    };
+    resizeCleanupRef.current = cleanup;
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
   }, [viewerWidth, setViewerWidth]);
@@ -236,6 +264,7 @@ export function FileViewerPanel({ projectId, onClose, fullWidth }: { projectId: 
 
   return (
     <div
+      ref={wrapperRef}
       className="file-viewer-wrapper"
       style={{
         display: "flex",
@@ -251,6 +280,7 @@ export function FileViewerPanel({ projectId, onClose, fullWidth }: { projectId: 
         transition: isResizing ? "none" : "width 0.2s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
         willChange: "width",
         paddingTop: "50px",
+        userSelect: isResizing ? "none" : undefined,
       }}
     >
       {hasViewer && (

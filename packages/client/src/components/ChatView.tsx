@@ -664,6 +664,7 @@ const UserMessageBubble = memo(function UserMessageBubble({
 				{isFollowUp && <span className="steer-tag">{t("chat.followUp")}</span>}
 				<div
 					ref={textRef}
+					className={`user-bubble-text${expanded ? " is-expanded" : ""}`}
 					style={
 						{
 							overflow: "hidden",

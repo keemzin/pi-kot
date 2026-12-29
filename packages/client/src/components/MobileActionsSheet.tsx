@@ -1,11 +1,14 @@
 import { useEffect } from "react";
 import {
+  Activity,
   GitBranch,
+  GitFork,
   LogOut,
   Plug,
   Settings,
   Sparkles,
   SquareCode,
+  Terminal,
   X,
 } from "lucide-react";
 
@@ -13,10 +16,16 @@ interface MobileActionsSheetProps {
   open: boolean;
   onClose: () => void;
   hasProject: boolean;
+  hasSession: boolean;
   hasArtifacts: boolean;
   explorerTab: string | undefined;
+  terminalOpen: boolean;
+  runningProcessesCount: number;
   onOpenGit: () => void;
   onOpenArtifacts: () => void;
+  onOpenTree: () => void;
+  onOpenTerminal: () => void;
+  onOpenProcesses: () => void;
   onOpenSystemPrompt: () => void;
   onOpenMCP: () => void;
   onOpenSettings: () => void;
@@ -32,10 +41,16 @@ export function MobileActionsSheet({
   open,
   onClose,
   hasProject,
+  hasSession,
   hasArtifacts,
   explorerTab,
+  terminalOpen,
+  runningProcessesCount,
   onOpenGit,
   onOpenArtifacts,
+  onOpenTree,
+  onOpenTerminal,
+  onOpenProcesses,
   onOpenSystemPrompt,
   onOpenMCP,
   onOpenSettings,
@@ -113,6 +128,35 @@ export function MobileActionsSheet({
               </button>
             </>
           )}
+          {hasSession && (
+            <button
+              type="button"
+              className="mobile-actions-tile"
+              onClick={() => run(onOpenTree)}
+            >
+              <GitFork size={17} />
+              <span>Tree</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`mobile-actions-tile${terminalOpen ? " is-active" : ""}`}
+            onClick={() => run(onOpenTerminal)}
+          >
+            <Terminal size={17} />
+            <span>Terminal</span>
+          </button>
+          <button
+            type="button"
+            className={`mobile-actions-tile${explorerTab === "processes" ? " is-active" : ""}`}
+            onClick={() => run(onOpenProcesses)}
+          >
+            <span className="mobile-actions-icon-wrap">
+              <Activity size={17} />
+              {runningProcessesCount > 0 && <span className="mobile-actions-dot" aria-hidden="true" />}
+            </span>
+            <span>Processes</span>
+          </button>
           <button
             type="button"
             className="mobile-actions-tile"

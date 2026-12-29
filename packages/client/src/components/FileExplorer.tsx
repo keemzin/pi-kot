@@ -213,22 +213,52 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
 
   // ── Resizable panel ──
   const [panelWidth, setPanelWidth] = useState(DEFAULT_EXPLORER_WIDTH);
-  const resizeRef = useRef<{ startX: number; startW: number } | undefined>(undefined);
+  const [isResizing, setIsResizing] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const resizeRef = useRef<{ startX: number; startW: number; currentW: number } | undefined>(undefined);
+  const resizeCleanupRef = useRef<(() => void) | undefined>(undefined);
+
+  useEffect(() => () => {
+    resizeCleanupRef.current?.();
+  }, []);
 
   const onResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
-    resizeRef.current = { startX: e.clientX, startW: panelWidth };
+    resizeCleanupRef.current?.();
+    setIsResizing(true);
+    const startW = panelRef.current?.getBoundingClientRect().width || panelWidth;
+    resizeRef.current = { startX: e.clientX, startW, currentW: startW };
+    let raf = 0;
     const onMove = (ev: MouseEvent) => {
       if (resizeRef.current === undefined) return;
       const dx = ev.clientX - resizeRef.current.startX;
-      const w = Math.min(MAX_EXPLORER_WIDTH, Math.max(MIN_EXPLORER_WIDTH, resizeRef.current.startW - dx));
-      setPanelWidth(w);
+      const w = Math.min(MAX_EXPLORER_WIDTH, Math.max(MIN_EXPLORER_WIDTH, Math.round(resizeRef.current.startW - dx)));
+      resizeRef.current.currentW = w;
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        if (panelRef.current && resizeRef.current) {
+          panelRef.current.style.width = `${resizeRef.current.currentW}px`;
+        }
+      });
     };
-    const onUp = () => {
-      resizeRef.current = undefined;
+    const cleanup = () => {
+      if (raf) {
+        window.cancelAnimationFrame(raf);
+        raf = 0;
+      }
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
+      resizeCleanupRef.current = undefined;
     };
+    const onUp = () => {
+      const finalW = resizeRef.current?.currentW;
+      resizeRef.current = undefined;
+      cleanup();
+      setIsResizing(false);
+      if (finalW !== undefined) setPanelWidth(finalW);
+    };
+    resizeCleanupRef.current = cleanup;
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
   }, [panelWidth]);
@@ -895,9 +925,9 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
     overflow: "hidden",
     background: "var(--bg-solid)",
     borderLeft: open ? "1px solid var(--border)" : "none",
-    transition: "width 0.2s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+    transition: isResizing ? "none" : "width 0.2s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
     willChange: "width",
-    userSelect: resizeRef.current !== undefined ? "none" : undefined,
+    userSelect: isResizing ? "none" : undefined,
     position: "relative",
     paddingTop: "50px",
   } : {
@@ -914,11 +944,12 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
     transform: open ? "translateX(0)" : "translateX(100%)",
     transition: "transform 0.18s ease",
     willChange: "transform",
-    userSelect: resizeRef.current !== undefined ? "none" : undefined,
+    userSelect: isResizing ? "none" : undefined,
   };
 
   return (
     <div
+      ref={panelRef}
       className="file-explorer-panel"
       style={outStyle}
       onClick={(e) => e.stopPropagation()}

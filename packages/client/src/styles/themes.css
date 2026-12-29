@@ -5925,13 +5925,35 @@ strong {
 
 @media (max-width: 600px) {
 	.ti-area {
-		padding: 0 8px 10px;
+		padding: 0 8px 8px;
 	}
 
 	.ti-container {
-		padding: 10px 10px 8px;
+		padding: 8px 10px;
 		gap: 6px;
 		border-radius: var(--radius-md);
+	}
+
+	.ti-container.is-mobile-compact {
+		padding: 6px 8px;
+		border-radius: 20px;
+	}
+
+	.ti-input-row {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+	}
+
+	.ti-input-row .ti-input {
+		flex: 1;
+		min-width: 0;
+		padding: 4px 2px;
+	}
+
+	.ti-mobile-expand-btn {
+		flex-shrink: 0;
 	}
 
 	.ti-toolbar {
@@ -15652,9 +15674,45 @@ strong {
 }
 
 @media (max-width: 600px) {
+  .sticky-user-header {
+    padding-top: 2px;
+  }
+  .sticky-user-header::after {
+    bottom: -6px;
+    height: 6px;
+  }
+  .sticky-user-header .message-row.user {
+    padding: 2px 0;
+  }
+  .sticky-user-header .message-bubble.user {
+    padding: 6px 12px;
+    font-size: 13px;
+    border-radius: 12px;
+    max-width: 94%;
+  }
+  .sticky-user-header .user-bubble-text:not(.is-expanded) {
+    -webkit-line-clamp: 1 !important;
+    max-height: 1.4em !important;
+  }
+  .sticky-user-header .user-bubble-footer-row {
+    margin-top: 2px;
+  }
+  .code-block-header {
+    padding: 4px 10px;
+  }
+  .code-block {
+    padding: 8px 10px;
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+  .code-line-row {
+    display: block;
+  }
+  .code-line-number {
+    display: none;
+  }
   .composer-status-bar {
-    padding: 0 2px;
-    margin-bottom: 4px;
+    display: none;
   }
   .composer-status-anchor {
     position: static;

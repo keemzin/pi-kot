@@ -1390,6 +1390,7 @@ export function App() {
                   }
                   {sessions.find(s => s.sessionId === activeSessionId)?.name ?? `session ${activeSessionId.slice(0, 8)}`}
                 </span>
+                {!isMobile && (
                 <button
                   type="button"
                   onClick={() => setShowTreePanel(true)}
@@ -1403,7 +1404,8 @@ export function App() {
                     <path d="M18 9a9 9 0 0 1-9 9" />
                   </svg>
                 </button>
-                {activeProjectId !== undefined && (
+                )}
+                {!isMobile && activeProjectId !== undefined && (
                   <button
                     type="button"
                     onClick={() => setShowPrompt((v) => !v)}
@@ -1444,6 +1446,7 @@ export function App() {
               </svg>
             </button>
 
+            {!isMobile && (
             <button
               type="button"
               onClick={() => { setShowTerminal(true); setSidebarCollapsed(true); }}
@@ -1455,7 +1458,9 @@ export function App() {
                 <line x1="12" y1="19" x2="20" y2="19" />
               </svg>
             </button>
+            )}
 
+            {!isMobile && (
             <button
               type="button"
               onClick={() => toggleExplorerTab("processes")}
@@ -1481,6 +1486,7 @@ export function App() {
                 />
               )}
             </button>
+            )}
 
             <button
               type="button"
@@ -1970,10 +1976,16 @@ export function App() {
           open={showMobileActions}
           onClose={() => setShowMobileActions(false)}
           hasProject={activeProjectId !== undefined}
+          hasSession={activeSessionId !== undefined}
           hasArtifacts={hasArtifacts}
           explorerTab={explorerTab}
+          terminalOpen={showTerminal}
+          runningProcessesCount={runningProcessesCount}
           onOpenGit={() => toggleExplorerTab("git")}
           onOpenArtifacts={() => toggleExplorerTab("artifacts")}
+          onOpenTree={() => setShowTreePanel(true)}
+          onOpenTerminal={() => { setShowTerminal(true); setSidebarCollapsed(true); }}
+          onOpenProcesses={() => toggleExplorerTab("processes")}
           onOpenSystemPrompt={() => setShowPrompt(true)}
           onOpenMCP={() => setShowMCP(true)}
           onOpenSettings={() => setShowSettings(true)}

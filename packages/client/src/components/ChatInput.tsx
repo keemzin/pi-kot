@@ -1,5 +1,5 @@
 import { type FormEvent, useRef, useEffect, useState, useCallback, type ClipboardEvent } from "react";
-import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle, Check } from "lucide-react";
+import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle, Check, Plus } from "lucide-react";
 import { useImagePreviewStore } from "../stores/image-preview-store";
 import { OrchestrationPanel } from "./OrchestrationPanel";
 import { useSessionStore } from "../stores/session-store";
@@ -79,6 +79,7 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
   const liveThinking = useSessionStore((s) => s.thinkingBySession[sessionId]);
   const [compactMessage, setCompactMessage] = useState<string | null>(null);
   const isMobile = useLayoutStore((s) => s.isMobile);
+  const [mobileToolbarOpen, setMobileToolbarOpen] = useState(false);
 
   // ── Hold-to-followUp state (streaming only) ──
   const HOLD_DURATION = 600; // ms to hold before followUp triggers
@@ -1055,6 +1056,71 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     el?.focus();
   };
 
+  const sendButton = (
+    <button
+      type={isStreaming ? "button" : "submit"}
+      onClick={isStreaming ? undefined : undefined}
+      onMouseDown={isStreaming ? startHold : undefined}
+      onMouseUp={isStreaming ? commitHold : undefined}
+      onMouseLeave={isStreaming ? cancelHold : undefined}
+      onTouchStart={isStreaming ? startHold : undefined}
+      onTouchEnd={isStreaming ? commitHold : undefined}
+      onTouchCancel={isStreaming ? cancelHold : undefined}
+      className={`ti-send-btn${isStreaming ? " ti-send-btn-stop" : ""}${isStreaming && activeToolName && holdProgress === 0 ? " pulsing" : ""}${holdReady ? " ti-send-btn-followup-ready" : ""}`}
+      title={isStreaming ? (holdProgress > 0 ? "Release to follow-up" : "Tap to steer · Hold to follow-up") : "Send"}
+      tabIndex={-1}
+      disabled={compacting}
+    >
+      {/* Hold progress ring — only visible while streaming and holding */}
+      {isStreaming && holdProgress > 0 && (
+        <svg
+          className="ti-hold-ring"
+          viewBox="0 0 36 36"
+          style={{
+            position: "absolute",
+            top: 0, left: 0,
+            width: "100%", height: "100%",
+            transform: "rotate(-90deg)",
+            pointerEvents: "none",
+          }}
+        >
+          <circle
+            cx="18" cy="18" r="15"
+            fill="none"
+            stroke={holdReady ? "var(--accent-text, #a78bfa)" : "var(--text-primary)"}
+            strokeWidth="2.5"
+            strokeDasharray={`${holdProgress * 94.25} 94.25`}
+            strokeLinecap="round"
+            style={{ transition: "stroke 0.15s" }}
+          />
+        </svg>
+      )}
+      <span className="ti-send-icon">
+        {isStreaming ? (
+          holdReady ? (
+            // followUp icon — clock/queue
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <polyline points="12 7 12 12 15 15" />
+            </svg>
+          ) : (
+            // stop square
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="4" y="4" width="16" height="16" rx="2" />
+            </svg>
+          )
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5" />
+            <polyline points="5 12 12 5 19 12" />
+          </svg>
+        )}
+      </span>
+    </button>
+  );
+
+  const mobileCollapsed = isMobile && !mobileToolbarOpen;
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -1066,7 +1132,7 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
       <ExtensionCustomSurface sessionId={sessionId} />
       <ComposerStatusBar sessionId={sessionId} />
 
-      <div className={`ti-container${isDragOver ? " is-drag-over" : ""}`}>
+      <div className={`ti-container${isDragOver ? " is-drag-over" : ""}${mobileCollapsed ? " is-mobile-compact" : ""}`}>
         {/* Inline status message */}
         {compactMessage !== null && (
           <div
@@ -1382,23 +1448,39 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
           </div>
         )}
 
-        <textarea
-          ref={textareaRef}
-          className="ti-input"
-          onKeyDown={onKeyDown}
-          onPaste={handlePaste}
-          onInput={handleInput}
-          placeholder={
-            compacting
-              ? "Compacting…"
-              : isStreaming
-                ? "Steer the agent…"
-                : t("chat.placeholder")
-          }
-          disabled={compacting}
-          rows={1}
-        />
+        <div className="ti-input-row">
+          {isMobile && (
+            <button
+              type="button"
+              className={`ti-toolbar-btn ti-mobile-expand-btn${mobileToolbarOpen ? " active" : ""}`}
+              onClick={() => setMobileToolbarOpen((v) => !v)}
+              title={mobileToolbarOpen ? "Hide composer tools" : "Show composer tools"}
+              aria-label={mobileToolbarOpen ? "Hide composer tools" : "Show composer tools"}
+              aria-expanded={mobileToolbarOpen}
+            >
+              {mobileToolbarOpen ? <X size={15} /> : <Plus size={16} />}
+            </button>
+          )}
+          <textarea
+            ref={textareaRef}
+            className="ti-input"
+            onKeyDown={onKeyDown}
+            onPaste={handlePaste}
+            onInput={handleInput}
+            placeholder={
+              compacting
+                ? "Compacting…"
+                : isStreaming
+                  ? "Steer the agent…"
+                  : t("chat.placeholder")
+            }
+            disabled={compacting}
+            rows={1}
+          />
+          {mobileCollapsed && sendButton}
+        </div>
 
+        {!mobileCollapsed && (
         <div className="ti-toolbar">
           <div className="ti-toolbar-left">
             {/* Bang mode indicator */}
@@ -1532,68 +1614,10 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
               </div>
             )}
             {/* One button: send (idle) / stop+steer+hold-followUp (streaming) */}
-            <button
-              type={isStreaming ? "button" : "submit"}
-              onClick={isStreaming ? undefined : undefined}
-              onMouseDown={isStreaming ? startHold : undefined}
-              onMouseUp={isStreaming ? commitHold : undefined}
-              onMouseLeave={isStreaming ? cancelHold : undefined}
-              onTouchStart={isStreaming ? startHold : undefined}
-              onTouchEnd={isStreaming ? commitHold : undefined}
-              onTouchCancel={isStreaming ? cancelHold : undefined}
-              className={`ti-send-btn${isStreaming ? " ti-send-btn-stop" : ""}${isStreaming && activeToolName && holdProgress === 0 ? " pulsing" : ""}${holdReady ? " ti-send-btn-followup-ready" : ""}`}
-              title={isStreaming ? (holdProgress > 0 ? "Release to follow-up" : "Tap to steer · Hold to follow-up") : "Send"}
-              tabIndex={-1}
-              disabled={compacting}
-            >
-              {/* Hold progress ring — only visible while streaming and holding */}
-              {isStreaming && holdProgress > 0 && (
-                <svg
-                  className="ti-hold-ring"
-                  viewBox="0 0 36 36"
-                  style={{
-                    position: "absolute",
-                    top: 0, left: 0,
-                    width: "100%", height: "100%",
-                    transform: "rotate(-90deg)",
-                    pointerEvents: "none",
-                  }}
-                >
-                  <circle
-                    cx="18" cy="18" r="15"
-                    fill="none"
-                    stroke={holdReady ? "var(--accent-text, #a78bfa)" : "var(--text-primary)"}
-                    strokeWidth="2.5"
-                    strokeDasharray={`${holdProgress * 94.25} 94.25`}
-                    strokeLinecap="round"
-                    style={{ transition: "stroke 0.15s" }}
-                  />
-                </svg>
-              )}
-              <span className="ti-send-icon">
-                {isStreaming ? (
-                  holdReady ? (
-                    // followUp icon — clock/queue
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="12" cy="12" r="9" />
-                      <polyline points="12 7 12 12 15 15" />
-                    </svg>
-                  ) : (
-                    // stop square
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                      <rect x="4" y="4" width="16" height="16" rx="2" />
-                    </svg>
-                  )
-                ) : (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="12" y1="19" x2="12" y2="5" />
-                    <polyline points="5 12 12 5 19 12" />
-                  </svg>
-                )}
-              </span>
-            </button>
+            {sendButton}
           </div>
         </div>
+        )}
       </div>
     </form>
   );
