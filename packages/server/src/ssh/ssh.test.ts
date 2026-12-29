@@ -15,6 +15,7 @@ import {
   supportsControlMaster,
 } from "./config.js";
 import { buildSshTestProbe, createSemaphore, parseRemoteAgentsOutput } from "./transport.js";
+import { resolveConnectTarget } from "./ssh2-pool.js";
 
 describe("ssh/config", () => {
   it("shell-quotes arbitrary strings safely", () => {
@@ -215,5 +216,37 @@ Host devbox
     const winPty = buildSshPtyArgs(remote, "win32");
     expect(winPty.some((a) => a.startsWith("ControlMaster="))).toBe(false);
     expect(winPty[0]).toBe("-t");
+  });
+
+  it("resolves ~/.ssh/config aliases for the Windows ssh2 pool", () => {
+    const hosts = [
+      {
+        alias: "comfy",
+        hostName: "100.96.17.76",
+        user: "comfy",
+        port: 2222,
+        identityFile: "~/.ssh/id_ed25519_comfy",
+      },
+    ];
+    const resolved = resolveConnectTarget(
+      { type: "ssh", host: "comfy", remotePath: "/home/comfy/app" },
+      hosts,
+      "fallback",
+    );
+    expect(resolved.host).toBe("100.96.17.76");
+    expect(resolved.username).toBe("comfy");
+    expect(resolved.port).toBe(2222);
+    expect(resolved.keyPaths).toHaveLength(1);
+    expect(resolved.keyPaths[0]).toContain("id_ed25519_comfy");
+
+    const direct = resolveConnectTarget(
+      { type: "ssh", host: "10.0.0.5", user: "deploy", port: 2200, remotePath: "/srv" },
+      hosts,
+      "fallback",
+    );
+    expect(direct.host).toBe("10.0.0.5");
+    expect(direct.username).toBe("deploy");
+    expect(direct.port).toBe(2200);
+    expect(direct.keyPaths.length).toBe(3);
   });
 });

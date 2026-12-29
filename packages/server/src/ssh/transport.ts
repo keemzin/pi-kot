@@ -10,9 +10,10 @@ import {
   supportsControlMaster,
   type SshRemoteConfig,
 } from "./config.js";
+import { closeSsh2Client, ssh2Exec, ssh2ExecStream } from "./ssh2-pool.js";
 
-/** Maximum concurrent SSH channels per remote host (lower on Windows where OpenSSH lacks ControlMaster). */
-export const MAX_CONCURRENT_CHANNELS_PER_HOST = supportsControlMaster() ? 4 : 2;
+/** Maximum concurrent multiplexed SSH channels per remote host (safely below sshd default MaxSessions=10). */
+export const MAX_CONCURRENT_CHANNELS_PER_HOST = 4;
 
 interface Waiter {
   resolve: () => void;
@@ -286,6 +287,9 @@ export async function sshExec(
   const socketPath = getControlSocketPath(remote);
   const release = await getHostSemaphore(socketPath).acquire(options.signal);
   try {
+    if (!supportsControlMaster()) {
+      return await ssh2Exec(remote, command, options);
+    }
     await ensureControlMaster(remote, options.signal);
     const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
     const remoteCmd = buildRemoteCommand(command, options.cwd);
@@ -430,6 +434,9 @@ export async function sshExecStream(
   const socketPath = getControlSocketPath(remote);
   const release = await getHostSemaphore(socketPath).acquire(options.signal);
   try {
+    if (!supportsControlMaster()) {
+      return await ssh2ExecStream(remote, command, cwd, options);
+    }
     await ensureControlMaster(remote, options.signal);
     const remoteCmd = buildRemoteCommand(command, cwd);
     const args = [...buildSshBaseArgs(remote, { controlMaster: "no" }), remoteCmd];
@@ -767,9 +774,10 @@ export async function readRemoteAgentsFiles(remote: SshRemoteConfig): Promise<Re
   }
 }
 
-/** Close a multiplexed SSH control socket if active (best-effort) and remove any stale socket file. */
+/** Close a multiplexed SSH connection (ControlMaster socket on POSIX, pooled SSH2 client on Windows). */
 export async function closeControlSocket(remote: SshRemoteConfig): Promise<void> {
   if (!supportsControlMaster()) {
+    closeSsh2Client(remote);
     return;
   }
   const socketPath = getControlSocketPath(remote);

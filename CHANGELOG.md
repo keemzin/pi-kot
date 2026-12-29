@@ -2,6 +2,12 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.4.2] — 2026-12-29
+
+### Fixes & Improvements
+
+- **Windows Single-Socket SSH Multiplexing (`ssh2` pool)**: Added a persistent single-flight `ssh2` connection pool (`ssh2-pool.ts`) on `win32` so all coding tools, remote `AGENTS.md`, File Explorer, and Git Panel share **1** TCP/SSH handshake (5-minute idle auto-close, immediate close on **Disconnect SSH**, `~/.ssh/config` alias resolution, Windows OpenSSH agent pipe fallback). Restored 4-channel concurrency cap; macOS and Linux keep native OpenSSH `ControlMaster` unchanged.
+
 ## [1.4.1] — 2026-12-29
 
 ### Fixes
