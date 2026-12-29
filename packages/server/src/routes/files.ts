@@ -25,6 +25,15 @@ import {
 } from "../file-manager.js";
 import { config } from "../config.js";
 import { getProject } from "../workspace-store.js";
+import type { SshRemoteConfig } from "../ssh/config.js";
+import {
+  getRemoteTree,
+  listRemoteAllFiles,
+  readRemoteBinaryFile,
+  readRemoteFile,
+  searchRemoteFiles,
+  writeRemoteFileAtomic,
+} from "../ssh/remote-fs.js";
 import { searchFiles, SearchEngineUnavailableError } from "../file-searcher.js";
 import { errorSchema } from "./_schemas.js";
 
@@ -236,24 +245,43 @@ function mapError(reply: FastifyReply, err: unknown): FastifyReply {
   return reply.code(500).send({ error: "internal_error" });
 }
 
-async function resolveProject(
+async function resolveProjectOrRemote(
   projectId: string,
   reply: FastifyReply,
-): Promise<{ id: string; path: string } | undefined> {
+): Promise<{ id: string; path: string; remote?: SshRemoteConfig } | undefined> {
   const project = await getProject(projectId);
   if (project === undefined) {
     await reply.code(404).send({ error: "project_not_found", message: "no project with that id" });
     return undefined;
   }
   if (project.remote) {
-    await reply.code(501).send({
-      error: "remote_files_unsupported",
-      message: "File Explorer for remote SSH projects is coming in Phase 2.",
-    });
-    return undefined;
+    if (project.remoteDisconnected) {
+      await reply.code(409).send({
+        error: "remote_disconnected",
+        message: "Remote SSH workspace is disconnected. Reconnect first.",
+      });
+      return undefined;
+    }
+    return { id: project.id, path: project.remote.remotePath, remote: project.remote };
   }
   const effectivePath = existsSync(project.path) ? project.path : config.workspacePath;
   return { id: project.id, path: effectivePath };
+}
+
+async function resolveProject(
+  projectId: string,
+  reply: FastifyReply,
+): Promise<{ id: string; path: string } | undefined> {
+  const resolved = await resolveProjectOrRemote(projectId, reply);
+  if (resolved === undefined) return undefined;
+  if (resolved.remote) {
+    await reply.code(501).send({
+      error: "remote_files_unsupported",
+      message: "This file operation for remote SSH projects is coming in Phase 2b.",
+    });
+    return undefined;
+  }
+  return { id: resolved.id, path: resolved.path };
 }
 
 /**
@@ -306,14 +334,14 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await getProject(req.query.projectId);
-      if (project === undefined) {
-        return reply.code(404).send({ error: "project_not_found" });
-      }
+      const project = await resolveProjectOrRemote(req.query.projectId, reply);
+      if (project === undefined) return reply;
       const query = (req.query.query ?? "").toLowerCase();
       const limit = clampLimit(req.query.limit);
       try {
-        const all = await listAllFiles(project.path);
+        const all = project.remote
+          ? await listRemoteAllFiles(project.remote)
+          : await listAllFiles(project.path);
         if (query.length === 0) {
           return { paths: all.sort().slice(0, limit) };
         }
@@ -366,7 +394,7 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.query.projectId, reply);
+      const project = await resolveProjectOrRemote(req.query.projectId, reply);
       if (project === undefined) return reply;
       try {
         let maxDepth: number | undefined;
@@ -374,7 +402,9 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
           const n = Number.parseInt(req.query.maxDepth, 10);
           maxDepth = Math.min(Math.max(n, 1), 32);
         }
-        const tree = await getTree(project.path, maxDepth !== undefined ? { maxDepth } : {});
+        const tree = project.remote
+          ? await getRemoteTree(project.remote, maxDepth !== undefined ? { maxDepth } : {})
+          : await getTree(project.path, maxDepth !== undefined ? { maxDepth } : {});
         return tree;
       } catch (err) {
         return mapError(reply, err);
@@ -516,8 +546,26 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.query.projectId, reply);
+      const project = await resolveProjectOrRemote(req.query.projectId, reply);
       if (project === undefined) return reply;
+      if (project.remote) {
+        try {
+          const streamMime = getStreamMimeType(req.query.path);
+          if (streamMime !== null) {
+            const { data, size } = await readRemoteBinaryFile(project.remote, req.query.path);
+            reply.header("Content-Type", streamMime);
+            reply.header("Content-Disposition", "inline");
+            reply.header("Cache-Control", "no-cache");
+            reply.header("Content-Length", String(size));
+            reply.send(data);
+            reply.hijack();
+            return;
+          }
+          return await readRemoteFile(project.remote, req.query.path);
+        } catch (err) {
+          return mapError(reply, err);
+        }
+      }
       const filePath = resolveProjectPath(project.path, req.query.path);
       try {
         // Check if this is a binary file that should be streamed directly
@@ -564,8 +612,28 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.query.projectId, reply);
+      const project = await resolveProjectOrRemote(req.query.projectId, reply);
       if (project === undefined) return reply;
+      if (project.remote) {
+        // Avoid background SSH polling for open remote files; keep SSE stream open cleanly.
+        reply.raw.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          "Connection": "keep-alive",
+          "X-Accel-Buffering": "no",
+        });
+        reply.raw.write("event: connected\ndata: {}\n\n");
+        const keepAlive = setInterval(() => {
+          try {
+            reply.raw.write(": keepalive\n\n");
+          } catch {
+            // closing
+          }
+        }, 30_000);
+        keepAlive.unref();
+        req.raw.on("close", () => clearInterval(keepAlive));
+        return;
+      }
       const filePath = resolveProjectPath(project.path, req.query.path);
 
       // Verify file exists
@@ -662,9 +730,13 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.body.projectId, reply);
+      const project = await resolveProjectOrRemote(req.body.projectId, reply);
       if (project === undefined) return reply;
       try {
+        if (project.remote) {
+          await writeRemoteFileAtomic(project.remote, req.body.path, req.body.content);
+          return { path: req.body.path };
+        }
         await writeFile(join(project.path, req.body.path), project.path, req.body.content);
         return { path: req.body.path };
       } catch (err) {
@@ -1019,7 +1091,7 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (req, reply) => {
-      const project = await resolveProject(req.query.projectId, reply);
+      const project = await resolveProjectOrRemote(req.query.projectId, reply);
       if (project === undefined) return reply;
       const { q } = req.query;
       const regex = req.query.regex === "1" || req.query.regex === "true";
@@ -1045,7 +1117,9 @@ export const fileRoutes: FastifyPluginAsync = async (fastify) => {
         if (req.query.exclude !== undefined && req.query.exclude.length > 0) {
           opts.exclude = req.query.exclude;
         }
-        const result = await searchFiles(project.path, opts);
+        const result = project.remote
+          ? await searchRemoteFiles(project.remote, opts)
+          : await searchFiles(project.path, opts);
         return result;
       } catch (err) {
         return mapError(reply, err);

@@ -112,7 +112,7 @@ export class TargetExistsError extends Error {
 
 export const MAX_READ_BYTES = 5 * 1024 * 1024;
 
-const TREE_SKIP_DIRS = new Set([
+export const TREE_SKIP_DIRS = new Set([
   "node_modules",
   ".git",
   "dist",
@@ -319,7 +319,7 @@ export async function readFile(absPath: string, root: string): Promise<ReadResul
   };
 }
 
-function looksBinary(buf: Buffer): boolean {
+export function looksBinary(buf: Buffer): boolean {
   const limit = Math.min(buf.length, 8000);
   for (let i = 0; i < limit; i++) {
     if (buf[i] === 0) return true;
@@ -641,7 +641,7 @@ const LANG_BY_EXT: Record<string, string> = {
   ".mk": "makefile",
 };
 
-function detectLanguage(absPath: string): string {
+export function detectLanguage(absPath: string): string {
   const base = absPath.split(sep).pop() ?? absPath;
   if (base === "Dockerfile" || base.endsWith(".Dockerfile")) return "dockerfile";
   if (base === "Makefile" || base === "makefile" || base === "GNUmakefile") return "makefile";
