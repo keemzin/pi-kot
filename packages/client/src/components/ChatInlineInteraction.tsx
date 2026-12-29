@@ -171,7 +171,7 @@ function InlineCard({
         display: "flex",
         flexDirection: "column",
         gap: 12,
-        maxWidth: 720,
+        maxWidth: "var(--chat-max-width)",
         width: "100%",
         boxSizing: "border-box",
         animation: "fadeSlideIn 0.15s ease-out",

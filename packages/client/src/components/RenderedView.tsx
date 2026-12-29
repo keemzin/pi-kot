@@ -33,7 +33,7 @@ interface Props {
   fileName: string;
 }
 
-const LIGHT_RE = /^light|clean|terracotta|sage$/i;
+const LIGHT_RE = /^light/i;
 
 function useIsLight(): boolean {
   const [isLight, setIsLight] = useState(() => {

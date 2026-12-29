@@ -774,7 +774,7 @@ export function GitPanel({ projectId }: Props) {
                                         cursor: "pointer",
                                         fontSize: "10.5px",
                                         fontFamily: "var(--font-mono, monospace)",
-                                        background: isCommitDiffActive ? "var(--accent-subtle)" : "transparent",
+                                        background: isCommitDiffActive ? "var(--bg-glass-active)" : "transparent",
                                         borderLeft: isCommitDiffActive ? "2px solid var(--accent)" : "2px solid transparent",
                                         transition: "background 0.15s ease",
                                       }}
@@ -982,7 +982,7 @@ function FileGroup(props: FileGroupProps) {
           justifyContent: "space-between",
           padding: "8px 14px",
           borderBottom: "1px solid var(--border)",
-          background: "var(--accent-subtle)",
+          background: "var(--bg-glass)",
         }}
       >
         <span
@@ -1018,7 +1018,6 @@ function FileGroup(props: FileGroupProps) {
                 className={`git-file-row${isFileActive ? " active" : ""}`}
                 style={{
                   borderLeft: isFileActive ? "2px solid var(--accent)" : "2px solid transparent",
-                  background: isFileActive ? "color-mix(in srgb, var(--accent) 10%, transparent)" : undefined,
                 }}
               >
                 {/* Status letter (semantic color, no heavy box) */}

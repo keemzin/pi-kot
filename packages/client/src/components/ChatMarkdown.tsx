@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState, type HTMLAttributes, type ReactNode } from "react";
 import { Check, Copy, ImageOff, LayoutPanelTop } from "lucide-react";
-import { Highlight, themes as prismThemes, Prism } from "prism-react-renderer";
+import { Highlight, Prism, type PrismTheme } from "prism-react-renderer";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { useLayoutStore } from "../stores/layout-store";
 import { useSessionStore } from "../stores/session-store";
@@ -46,7 +46,46 @@ type Props = { text: string; chatStyleBreaks?: boolean };
  */
 const PROPOSED_PLAN_RE = /<proposed_plan>([\s\S]*?)<\/proposed_plan>/gi;
 
-const LIGHT_RE = /^light|clean|terracotta|sage$/i;
+const LIGHT_RE = /^light/i;
+
+// Flexoki-inspired Prism themes matching PiChamber's calm, unified code blocks.
+const FLEXOKI_LIGHT_THEME: PrismTheme = {
+  plain: { color: "#100f0f", backgroundColor: "transparent" },
+  styles: [
+    { types: ["comment", "prolog", "doctype", "cdata"], style: { color: "#878580", fontStyle: "italic" } },
+    { types: ["punctuation"], style: { color: "#575653" } },
+    { types: ["operator"], style: { color: "#6f6e69" } },
+    { types: ["string", "char", "attr-value", "template-string"], style: { color: "#24837b" } },
+    { types: ["number", "boolean", "constant", "symbol"], style: { color: "#5e409d" } },
+    { types: ["keyword", "atrule", "important", "selector", "tag"], style: { color: "#205ea6" } },
+    { types: ["function", "method", "builtin"], style: { color: "#bc5215" } },
+    { types: ["class-name", "maybe-class-name"], style: { color: "#ad8301" } },
+    { types: ["property", "attr-name"], style: { color: "#205ea6" } },
+    { types: ["variable", "parameter"], style: { color: "#100f0f" } },
+    { types: ["regex", "url"], style: { color: "#af3029" } },
+    { types: ["inserted"], style: { color: "#66800b" } },
+    { types: ["deleted"], style: { color: "#af3029" } },
+  ],
+};
+
+const FLEXOKI_DARK_THEME: PrismTheme = {
+  plain: { color: "#cecdc3", backgroundColor: "transparent" },
+  styles: [
+    { types: ["comment", "prolog", "doctype", "cdata"], style: { color: "#878580", fontStyle: "italic" } },
+    { types: ["punctuation"], style: { color: "#9c9a92" } },
+    { types: ["operator"], style: { color: "#b7b5ac" } },
+    { types: ["string", "char", "attr-value", "template-string"], style: { color: "#3aa99f" } },
+    { types: ["number", "boolean", "constant", "symbol"], style: { color: "#8b7ec8" } },
+    { types: ["keyword", "atrule", "important", "selector", "tag"], style: { color: "#4385be" } },
+    { types: ["function", "method", "builtin"], style: { color: "#da702c" } },
+    { types: ["class-name", "maybe-class-name"], style: { color: "#d0a215" } },
+    { types: ["property", "attr-name"], style: { color: "#66a0c8" } },
+    { types: ["variable", "parameter"], style: { color: "#cecdc3" } },
+    { types: ["regex", "url"], style: { color: "#d14d41" } },
+    { types: ["inserted"], style: { color: "#879a39" } },
+    { types: ["deleted"], style: { color: "#d14d41" } },
+  ],
+};
 
 function ThemeAwareCode({ className, children, ...rest }: HTMLAttributes<HTMLElement>): ReactNode {
   const [isLight, setIsLight] = useState(() => {
@@ -94,8 +133,7 @@ function ThemeAwareCode({ className, children, ...rest }: HTMLAttributes<HTMLEle
     return <MermaidBlock code={code} defaultMode="code" />;
   }
 
-  const prismTheme = isLight ? prismThemes.vsLight : prismThemes.vsDark;
-  const codeBg = isLight ? "#f8fafc" : "#0d0d0d";
+  const prismTheme = isLight ? FLEXOKI_LIGHT_THEME : FLEXOKI_DARK_THEME;
   const isPreviewable = ["html", "htm", "svg", "markdown", "md", "json"].includes(language);
 
   return (
@@ -108,21 +146,39 @@ function ThemeAwareCode({ className, children, ...rest }: HTMLAttributes<HTMLEle
         </div>
       </div>
       <Highlight code={code} language={language} theme={prismTheme}>
-        {({ style, tokens, getLineProps, getTokenProps }) => (
-          <pre className="code-block" style={{ ...style, background: codeBg }}>
-            {tokens.map((line, i) => {
-              const lineProps = getLineProps({ line });
-              return (
-                <div key={i} {...lineProps}>
-                  {line.map((token, key) => {
-                    const tokenProps = getTokenProps({ token });
-                    return <span key={key} {...tokenProps} />;
-                  })}
-                </div>
-              );
-            })}
-          </pre>
-        )}
+        {({ style, tokens, getLineProps, getTokenProps }) => {
+          const gutterWidth = `${Math.max(2, String(tokens.length).length)}ch`;
+          return (
+            <pre
+              className="code-block"
+              style={{
+                ...style,
+                background: "transparent",
+                ["--code-gutter-w" as string]: gutterWidth,
+              }}
+            >
+              {tokens.map((line, i) => {
+                const lineProps = getLineProps({ line });
+                return (
+                  <div key={i} className="code-line-row">
+                    <span className="code-line-number" aria-hidden="true">
+                      {i + 1}
+                    </span>
+                    <span
+                      {...lineProps}
+                      className={`code-line-content${lineProps.className ? ` ${lineProps.className}` : ""}`}
+                    >
+                      {line.map((token, key) => {
+                        const tokenProps = getTokenProps({ token });
+                        return <span key={key} {...tokenProps} />;
+                      })}
+                    </span>
+                  </div>
+                );
+              })}
+            </pre>
+          );
+        }}
       </Highlight>
     </div>
   );

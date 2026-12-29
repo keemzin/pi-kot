@@ -109,7 +109,7 @@ function PanelBody({ pending }: { pending: PendingAskQuestion }) {
         background: "var(--bg-glass-strong)",
         padding: 16,
         margin: "8px auto",
-        maxWidth: 800,
+        maxWidth: "var(--chat-max-width)",
         width: "100%",
         boxSizing: "border-box",
       }}

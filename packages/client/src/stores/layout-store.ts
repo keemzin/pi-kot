@@ -254,20 +254,23 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   /* ── File viewer ── */
 
   openFileViewer: (path, name) => {
-    const { viewerTabs } = get();
+    const { viewerTabs, isMobile } = get();
+    const closeExplorer = isMobile ? { explorerTab: undefined } : {};
     const exists = viewerTabs.find((t) => t.path === path);
     if (exists) {
-      set({ viewerActivePath: path });
+      set({ viewerActivePath: path, ...closeExplorer });
     } else {
       set({
         viewerTabs: [...viewerTabs, { path, name }],
         viewerActivePath: path,
+        ...closeExplorer,
       });
     }
   },
 
   openDiffViewer: (tab) => {
-    const { viewerTabs } = get();
+    const { viewerTabs, isMobile } = get();
+    const closeExplorer = isMobile ? { explorerTab: undefined } : {};
     const diffPath = tab.commitHash
       ? `git-diff://${tab.commitHash}/${tab.path}`
       : tab.staged
@@ -285,11 +288,12 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
     if (idx !== -1) {
       const updated = [...viewerTabs];
       updated[idx] = newTab;
-      set({ viewerTabs: updated, viewerActivePath: diffPath });
+      set({ viewerTabs: updated, viewerActivePath: diffPath, ...closeExplorer });
     } else {
       set({
         viewerTabs: [...viewerTabs, newTab],
         viewerActivePath: diffPath,
+        ...closeExplorer,
       });
     }
   },
