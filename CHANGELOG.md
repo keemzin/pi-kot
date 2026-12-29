@@ -2,6 +2,20 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.4.0] — 2026-12-29
+
+### Highlights & Features
+
+- **Remote SSH File Explorer (Experimental — Phase 2a + 2b)**: Browse remote directory trees, `@` autocomplete, read text and inline binary previews (images/audio/PDF), atomic save, ripgrep/grep content search, `mkdir`, rename, move, batch move, delete, batch delete, file/folder upload, and file/folder/batch ZIP downloads over SSH via `remote-fs.ts` (pruning `TREE_SKIP_DIRS`, including `.git-worktrees`).
+- **Remote SSH Git Panel & Hunk Staging (Experimental — Phase 3)**: Full Git panel support (status, diffs, stage/unstage, hunk staging, discard, commit, branches, remotes, fetch/pull/push, worktrees, init) over SSH via `AsyncLocalStorage` (`runWithGitRemote()` in `git-operations.ts` + `hunk-stager.ts`), with right-rail changed-count polling enabled when connected and paused when disconnected.
+- **Remote `AGENTS.md` / `CLAUDE.md` Loading**: Reads `<remotePath>/AGENTS.md` (with `CLAUDE.md` fallback) over SSH into the SDK's native `agentsFilesOverride` while keeping global `config.piConfigDir` instructions and never leaking local workspace rules.
+
+### Fixes & Reliability
+
+- **Single-Flight SSH Multiplexing**: Serialized `ControlMaster` bootstrap with stale socket cleanup, bounded concurrent channels per host (`MAX_CONCURRENT_CHANNELS_PER_HOST = 4`), added `IdentitiesOnly=yes` when `keyPath` is set, and routed all `sshExec`, `sshExecStream`, and terminal PTY calls through `ControlMaster=no` over a single TCP handshake.
+- **Root-Relative Remote Paths**: Fixed creating files/folders at the remote project root (`"/"` / `"/name"`) via `resolveRemoteProjectPath()` while preserving traversal guards.
+- **Responsive Diff Editor Toolbar**: Added container queries so narrow diff panes collapse secondary labels cleanly instead of crushing filenames or clipping the `Working` / `Staged` badge, and dropped the duplicate commit hash from the toolbar.
+
 ## [1.3.0] — 2026-12-29
 
 ### Highlights & Features
