@@ -2,6 +2,12 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.4.1] — 2026-12-29
+
+### Fixes
+
+- **Windows Remote SSH Compatibility**: Skipped `ControlMaster` / `ControlPersist` / `ControlPath` options on `win32` (Windows' built-in OpenSSH lacks mux sockets and fails with `getsockname failed: Not a socket`). Expanded `~\` in `keyPath` and capped Windows per-host SSH concurrency at `2` to stay gentle on `sshd`. macOS and Linux keep full single-socket `ControlMaster` multiplexing unchanged.
+
 ## [1.4.0] — 2026-12-29
 
 ### Highlights & Features
