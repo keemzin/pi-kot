@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { getActiveGitRemote } from "./git-operations.js";
+import { shellQuote } from "./ssh/config.js";
+import { sshExec } from "./ssh/transport.js";
 import { getFileDiff } from "./git-operations.js";
 
 /**
@@ -159,7 +162,26 @@ export async function applyHunks(
  * keeps the simple "feed a patch in" semantics clean without
  * reshaping the runner API.
  */
-function runGitWithStdin(cwd: string, args: string[], stdin: string): Promise<void> {
+async function runGitWithStdin(cwd: string, args: string[], stdin: string): Promise<void> {
+  const remote = getActiveGitRemote();
+  if (remote) {
+    const remoteCmd =
+      `LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true ` +
+      ["git", "-c", "core.fsmonitor=false", "-c", "core.askPass=", ...args]
+        .map(shellQuote)
+        .join(" ");
+    const res = await sshExec(remote, remoteCmd, {
+      cwd,
+      stdin: Buffer.from(stdin, "utf8"),
+      timeoutMs: 20_000,
+    });
+    if (res.exitCode === 0) return;
+    const stderr = res.stderr.toString("utf8").trim();
+    throw new HunkStagingError(
+      "git_apply_failed",
+      stderr.length > 0 ? stderr : `git apply exited ${res.exitCode ?? -1}`,
+    );
+  }
   return new Promise((resolveFn, rejectFn) => {
     const child = spawn(
       "git",

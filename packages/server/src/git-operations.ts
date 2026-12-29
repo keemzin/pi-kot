@@ -1,9 +1,24 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import { promisify } from "node:util";
 import { assertInsideRoot } from "./file-manager.js";
+import { shellQuote, type SshRemoteConfig } from "./ssh/config.js";
+import { sshExec } from "./ssh/transport.js";
+
+const gitRemoteContext = new AsyncLocalStorage<SshRemoteConfig>();
+
+/** Run a block of git operations against a remote SSH host over its single multiplexed socket. */
+export function runWithGitRemote<T>(remote: SshRemoteConfig, fn: () => Promise<T>): Promise<T> {
+  return gitRemoteContext.run(remote, fn);
+}
+
+/** Return the active SSH remote config inside `runWithGitRemote()`, if any. */
+export function getActiveGitRemote(): SshRemoteConfig | undefined {
+  return gitRemoteContext.getStore();
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -264,6 +279,34 @@ const HARDENING_ARGS: readonly string[] = [
 ];
 
 async function runGit(cwd: string, args: string[]): Promise<RunResult> {
+  const remote = gitRemoteContext.getStore();
+  if (remote) {
+    const isNetwork = args[0] === "fetch" || args[0] === "pull" || args[0] === "push";
+    const remoteCmd =
+      `LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true ` +
+      ["git", ...HARDENING_ARGS, ...args].map(shellQuote).join(" ");
+    const res = await sshExec(remote, remoteCmd, {
+      cwd,
+      timeoutMs: isNetwork ? 60_000 : 20_000,
+      maxBytes: MAX_BUFFER,
+    });
+    const stdout = res.stdout.toString("utf8");
+    const stderr = res.stderr.toString("utf8");
+    if (res.exitCode === 0) {
+      return { stdout, stderr, exitCode: 0 };
+    }
+    if (res.exitCode === 127 || /git:\s*(command )?not found/i.test(stderr)) {
+      throw new GitNotInstalledError();
+    }
+    const authRequired = isGitAuthRequired(stderr);
+    const userMessage = authRequired ? gitAuthRequiredMessage() : sanitizeStderr(stderr, cwd);
+    throw new GitCommandError(
+      res.exitCode,
+      userMessage,
+      stderr || `git exited with code ${String(res.exitCode)}`,
+      authRequired ? "git_auth_required" : "git_failed",
+    );
+  }
   try {
     const { stdout, stderr } = await execFileAsync("git", [...HARDENING_ARGS, ...args], {
       cwd,
@@ -331,6 +374,36 @@ export async function runGitRaw(
   args: string[],
   opts: { maxBuffer?: number } = {},
 ): Promise<{ stdout: string; stderr: string }> {
+  const remote = gitRemoteContext.getStore();
+  if (remote) {
+    const isNetwork = args[0] === "fetch" || args[0] === "pull" || args[0] === "push";
+    const remoteCmd =
+      `LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true ` +
+      ["git", ...HARDENING_ARGS, ...args].map(shellQuote).join(" ");
+    const res = await sshExec(remote, remoteCmd, {
+      cwd,
+      timeoutMs: isNetwork ? 60_000 : 20_000,
+      maxBytes: opts.maxBuffer ?? MAX_BUFFER,
+    });
+    const stdout = res.stdout.toString("utf8");
+    const stderr = res.stderr.toString("utf8");
+    if (res.exitCode === 0) return { stdout, stderr };
+    if (res.exitCode === 127 || /git:\s*(command )?not found/i.test(stderr)) {
+      throw new GitNotInstalledError();
+    }
+    const err = new Error(stderr || `git exited with code ${String(res.exitCode)}`) as Omit<
+      NodeJS.ErrnoException,
+      "code"
+    > & {
+      stdout?: string;
+      stderr?: string;
+      code?: number | string;
+    };
+    err.stdout = stdout;
+    err.stderr = stderr;
+    err.code = res.exitCode ?? 1;
+    throw err;
+  }
   try {
     const { stdout, stderr } = await execFileAsync("git", [...HARDENING_ARGS, ...args], {
       cwd,
@@ -844,6 +917,9 @@ export async function getWorktrees(cwd: string): Promise<WorktreesResult> {
 }
 
 async function canonicalPath(path: string): Promise<string> {
+  if (gitRemoteContext.getStore()) {
+    return posix.normalize(path);
+  }
   try {
     return await realpath(path);
   } catch {

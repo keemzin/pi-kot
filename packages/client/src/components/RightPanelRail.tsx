@@ -39,13 +39,13 @@ interface RightPanelRailProps {
 
 function useGitChangedCount(projectId: string | undefined): number {
 	const fileChangeTick = useLayoutStore((s) => s.fileChangeTick);
-	const isRemoteProject = useSessionStore(
-		(s) => Boolean(projectId && s.projects.find((p) => p.id === projectId)?.remote),
+	const isRemoteDisconnected = useSessionStore(
+		(s) => Boolean(projectId && s.projects.find((p) => p.id === projectId)?.remote && s.projects.find((p) => p.id === projectId)?.remoteDisconnected),
 	);
 	const [count, setCount] = useState(0);
 
 	useEffect(() => {
-		if (!projectId || isRemoteProject) {
+		if (!projectId || isRemoteDisconnected) {
 			setCount(0);
 			return;
 		}
@@ -88,7 +88,7 @@ function useGitChangedCount(projectId: string | undefined): number {
 			window.removeEventListener("focus", onFocus);
 			document.removeEventListener("visibilitychange", onFocus);
 		};
-	}, [projectId, isRemoteProject, fileChangeTick]);
+	}, [projectId, isRemoteDisconnected, fileChangeTick]);
 
 	return count;
 }

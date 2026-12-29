@@ -32,9 +32,11 @@ import {
   push,
   removeWorktree,
   revertPaths,
+  runWithGitRemote,
   stagePaths,
   unstagePaths,
 } from "../git-operations.js";
+import type { SshRemoteConfig } from "../ssh/config.js";
 import { applyHunks, HunkStagingError } from "../hunk-stager.js";
 import { PathOutsideRootError } from "../file-manager.js";
 import { getProject } from "../workspace-store.js";
@@ -224,18 +226,21 @@ function mapError(reply: FastifyReply, err: unknown): FastifyReply {
 async function resolveProject(
   projectId: string,
   reply: FastifyReply,
-): Promise<{ id: string; path: string } | undefined> {
+): Promise<{ id: string; path: string; remote?: SshRemoteConfig } | undefined> {
   const project = await getProject(projectId);
   if (project === undefined) {
     await reply.code(404).send({ error: "project_not_found", message: "no project with that id" });
     return undefined;
   }
   if (project.remote) {
-    await reply.code(501).send({
-      error: "remote_git_unsupported",
-      message: "Git panel for remote SSH projects is coming in Phase 3.",
-    });
-    return undefined;
+    if (project.remoteDisconnected) {
+      await reply.code(409).send({
+        error: "remote_disconnected",
+        message: "Remote SSH workspace is disconnected. Reconnect first.",
+      });
+      return undefined;
+    }
+    return { id: project.id, path: project.remote.remotePath, remote: project.remote };
   }
   const effectivePath = existsSync(project.path) ? project.path : config.workspacePath;
   return { id: project.id, path: effectivePath };
@@ -266,7 +271,9 @@ async function withProject<T>(
   // avoiding the FST_ERR_REP_ALREADY_SENT double-send error.
   if (project === undefined) return reply;
   try {
-    return await fn(project);
+    return project.remote
+      ? await runWithGitRemote(project.remote, () => fn(project))
+      : await fn(project);
   } catch (err) {
     return mapError(reply, err);
   }
@@ -292,8 +299,11 @@ async function withGitCwd<T>(
   const project = await resolveProject(projectId, reply);
   if (project === undefined) return reply;
   try {
-    const cwd = await resolveGitCwd(project, worktreePath);
-    return await fn(cwd);
+    const run = async () => {
+      const cwd = await resolveGitCwd(project, worktreePath);
+      return await fn(cwd);
+    };
+    return project.remote ? await runWithGitRemote(project.remote, run) : await run();
   } catch (err) {
     return mapError(reply, err);
   }
@@ -348,11 +358,14 @@ export const gitRoutes: FastifyPluginAsync = async (fastify) => {
       const project = await resolveProject(req.body.projectId, reply);
       if (project === undefined) return reply;
       try {
-        if (await isGitRepo(project.path)) {
-          return { alreadyInitialised: true, isGitRepo: true };
-        }
-        await initRepo(project.path);
-        return { alreadyInitialised: false, isGitRepo: true };
+        const run = async () => {
+          if (await isGitRepo(project.path)) {
+            return { alreadyInitialised: true, isGitRepo: true };
+          }
+          await initRepo(project.path);
+          return { alreadyInitialised: false, isGitRepo: true };
+        };
+        return project.remote ? await runWithGitRemote(project.remote, run) : await run();
       } catch (err) {
         return mapError(reply, err);
       }
