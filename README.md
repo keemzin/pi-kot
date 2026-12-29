@@ -49,17 +49,45 @@ This project was built out of **love and curiosity**.
 
 ## Quick Start
 
-### One-shot setup via npx
+> [!IMPORTANT]
+> **`npx pi-kot` / npm publishing is obsolete.** Use the self-contained installer below — it bundles Node.js 22 and all production dependencies, so you don't need Node or npm installed.
+
+### Install (one command)
+
+**macOS / Linux:**
 
 ```bash
-npx pi-kot --password pikot
+curl -fsSL https://github.com/keemzin/pi-kot/releases/latest/download/install.sh | sh
 ```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://github.com/keemzin/pi-kot/releases/latest/download/install.ps1 | iex
+```
+
+Supported platforms: macOS (`arm64`, `x64`), Linux glibc (`x64`, `arm64`), and Windows (`x64`, `arm64`). Re-run the same command anytime to update (keeps your sessions, workspaces, and `~/.pi` config).
+
+### Run
+
+Wherever you run `pi-kot`, **that folder is automatically mounted as a project workspace** — no need to pass `--workspace`:
 
 ```bash
-npx pi-kot --help
+cd ~/my-project
+pi-kot
+
+# Open http://localhost:3333
 ```
 
-Available options:
+With options:
+
+```bash
+pi-kot --password secret
+pi-kot --port 4000 --host 127.0.0.1 --password secret
+pi-kot --help
+```
+
+Available flags:
 
 | Flag | Description | Default |
 | --- | --- | --- |
@@ -67,20 +95,30 @@ Available options:
 | `--host <h>` | Host/interface to bind to | `0.0.0.0` |
 | `--password <pw>` | Enable UI password auth | — |
 | `--api-key <key>` | Static API key for scripts/CI | — |
-| `--workspace <path>` | Workspace root directory | `~/.pi-kot/workspace/default` |
+| `--workspace <path>` | Override the default workspace root (optional — current folder auto-mounts automatically) | `~/.pi-kot/workspace/default` |
 | `--log-level <level>` | Logging level | `info` |
 | `--help, -h` | Show help | — |
 | `--version, -v` | Show version | — |
 
-All flags can also be set with environment variables: `PORT`, `HOST`, `UI_PASSWORD`, `API_KEY`, `WORKSPACE_PATH`, `LOG_LEVEL` (full reference in [Configuration](#configuration)).
+All flags can also be set via environment variables: `PORT`, `HOST`, `UI_PASSWORD`, `API_KEY`, `WORKSPACE_PATH`, `LOG_LEVEL` (full reference in [Configuration](#configuration)).
 
-### Example: run locally with inline options
+### Uninstall
+
+Removes the installed app and launcher while keeping user data (`~/.pi-kot` sessions/workspaces and `~/.pi`):
+
+**macOS / Linux:**
 
 ```bash
-npx pi-kot --port 3333 --host 127.0.0.1 --password secret --workspace ~/Code
+curl -fsSL https://github.com/keemzin/pi-kot/releases/latest/download/install.sh | sh -s -- --uninstall
 ```
 
-### Dev mode (server + Vite hot-reload)
+**Windows (PowerShell):**
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/keemzin/pi-kot/releases/latest/download/install.ps1))) -Uninstall
+```
+
+### Dev mode (from source)
 
 ```bash
 npm run dev
@@ -88,7 +126,7 @@ npm run dev
 # Backend on :3332, UI at http://localhost:5173 (Vite proxies /api → :3332)
 ```
 
-### Production
+### Production (from source)
 
 ```bash
 npm run build
@@ -273,7 +311,7 @@ The server exposes tunnel controls under `/api/v1/tunnel`:
 
 ## Configuration
 
-All options can be set as environment variables **or** CLI flags (with `npx pi-kot` / `pi-kot`). Flags not listed below are in `npx pi-kot --help`.
+All options can be set as environment variables **or** CLI flags (with `pi-kot`). Flags not listed below are in `pi-kot --help`.
 
 ### Network
 
@@ -326,7 +364,7 @@ If both are unset, auth is **disabled** and the UI opens freely.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `SERVE_CLIENT` | `true` | Serve the built Vite client from `CLIENT_DIST_PATH`; set `false` to run API-only (e.g. behind a separate reverse proxy serving the client) |
-| `CLIENT_DIST_PATH` | `packages/client/dist` (in-repo) or `dist/client` (npm install) | Path to the built client dist directory; auto-detected |
+| `CLIENT_DIST_PATH` | `packages/client/dist` (in-repo) or `dist/client` (standalone bundle) | Path to the built client dist directory; auto-detected |
 
 ### Orchestration & UI
 
