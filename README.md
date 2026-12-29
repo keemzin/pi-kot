@@ -1,6 +1,6 @@
 # pi-kot
 
-<img width="2560" height="1440" alt="New Project" src="https://github.com/user-attachments/assets/fa6a4dd8-c61e-43e4-ba36-4b5bf2640745" />
+<img width="1920" height="909" alt="image" src="https://github.com/user-attachments/assets/521d380a-3e69-44a1-8541-4b07d6f4121e" />
 
 > A browser-based UI wrapper for the [pi coding agent](https://pi.dev)
 
