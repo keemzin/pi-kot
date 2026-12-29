@@ -14,7 +14,9 @@ Changes and SDK upgrades are tracked in [CHANGELOG.md](./CHANGELOG.md).
 
 pi-kot was created because I was looking for an agentic harness with minimal token usage and high customization — one that behaves the way I want and looks the way I want. I've used many, and I really like Hermes, but I'm in love with Pi.
 
-Then I decided to push Qwen3.6-35B-A3B to its absolute limit to build pi-kot. The setup I use is an RTX 3060 12GB VRAM running Qwen3 through llama.cpp with turboquant by [TheTom](https://github.com/TheTom/llama-cpp-turboquant), keeping context around 120k. That gets me to about 19-25 tps — painfully slow — but it stays stable: no failures, no tool-calling loops. pi-kot is built 90% with Qwen3.6-35B-A3B.
+Originally, I pushed Qwen3.6-35B-A3B to its absolute limit to build pi-kot on an RTX 3060 12GB VRAM running Qwen3 through llama.cpp with turboquant by [TheTom](https://github.com/TheTom/llama-cpp-turboquant), keeping context around 120k. That got about 19-25 tps — painfully slow — but it stayed stable: no failures, no tool-calling loops. About 90% of pi-kot was originally built with Qwen3.6-35B-A3B.
+
+Now I've moved to **Polystrata Qwen4** — so far so good, and it makes maintaining and iterating on pi-kot much faster.
 
 This project was built out of **love and curiosity**.
 
