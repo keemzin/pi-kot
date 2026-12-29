@@ -5089,35 +5089,33 @@ strong {
 	align-items: center;
 	gap: 5px;
 	max-width: 100%;
-	padding: 2px 8px;
-	font-size: 11px;
-	font-weight: 500;
+	padding: 1px 0;
+	font-size: 11.5px;
+	font-weight: 400;
 	line-height: 1.4;
-	color: var(--text-secondary);
-	background: var(--bg-glass);
-	border: 1px solid var(--border);
-	border-radius: 9999px;
+	color: var(--text-dim);
+	background: transparent;
+	border: none;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	transition: all 0.15s ease;
+	transition: color 0.15s ease;
 	user-select: none;
 }
 .assistant-msg-model:hover {
-	color: var(--text-primary);
-	background: var(--bg-glass-hover);
-	border-color: var(--border-bright, var(--border));
+	color: var(--text-secondary);
 }
 .assistant-msg-model-icon {
 	width: 11px;
 	height: 11px;
 	flex-shrink: 0;
 	color: var(--accent);
-	opacity: 0.9;
+	opacity: 0.85;
 }
 .assistant-msg-model-provider {
 	color: var(--text-dim);
-	font-weight: 500;
+	font-weight: 400;
+	opacity: 0.8;
 }
 .assistant-msg-model-sep {
 	color: var(--text-ghost, var(--border));
@@ -5125,8 +5123,10 @@ strong {
 	margin: 0 1px;
 }
 .assistant-msg-model-name {
+	font-family: var(--font-mono);
+	font-size: 11px;
 	color: var(--text-secondary);
-	font-weight: 600;
+	font-weight: 500;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -5136,8 +5136,11 @@ strong {
 
 @media (max-width: 640px) {
 	.assistant-msg-model {
+		font-size: 10.5px;
+		padding: 1px 0;
+	}
+	.assistant-msg-model-name {
 		font-size: 10px;
-		padding: 1px 6px;
 	}
 	.assistant-msg-model-icon {
 		width: 10px;
@@ -8580,7 +8583,7 @@ strong {
 	word-break: break-word;
 }
 [data-accent-inline-code="true"] .inline-code {
-	color: var(--accent-text);
+	color: color-mix(in srgb, var(--accent-text) 78%, var(--text-primary));
 }
 .code-block-wrap {
 	position: relative;
@@ -9531,7 +9534,7 @@ strong {
 .trail-toggle {
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
+	gap: 8px;
 	background: transparent;
 	border: none;
 	cursor: pointer;
@@ -9546,26 +9549,27 @@ strong {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 15px;
+	width: 16px;
+	height: 16px;
 	position: relative;
 	z-index: 1;
+	flex-shrink: 0;
 }
 .trail-toggle-label {
-	font-family: var(--font-mono);
-	font-size: 11px;
-	font-weight: 600;
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 500;
 	color: var(--text-dim);
-	letter-spacing: 0.2px;
 }
 .trail-toggle-view,
 .trail-toggle-badge {
-	font-size: 10px;
+	font-size: 10.5px;
 	font-weight: 500;
 	color: var(--text-dim);
-	font-family: var(--font-mono);
-	padding: 2px 8px;
+	font-family: inherit;
+	padding: 1.5px 8px;
 	border-radius: 999px;
-	background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+	background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
 	border: 1px solid transparent;
 	line-height: 1.35;
 	transition: background-color 150ms var(--ease), color 150ms var(--ease);
@@ -9579,11 +9583,11 @@ strong {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	font-size: 10px;
+	font-size: 10.5px;
 	color: var(--accent);
-	font-family: var(--font-mono);
+	font-family: inherit;
 	font-weight: 500;
-	padding: 2px 8px;
+	padding: 1.5px 8px;
 	border-radius: 999px;
 	background: color-mix(in srgb, var(--accent) 12%, transparent);
 	border: 1px solid transparent;
@@ -9690,14 +9694,18 @@ strong {
 }
 .trail-justification-preview {
 	font-size: 13px;
-	font-weight: 500;
-	color: var(--text-secondary);
+	font-weight: 400;
+	color: color-mix(in srgb, var(--text-secondary) 88%, var(--text-dim));
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	flex: 1;
 	min-width: 0;
 	text-align: left;
+	transition: color 140ms var(--ease);
+}
+.trail-justification-header:hover .trail-justification-preview {
+	color: var(--text-primary);
 }
 .trail-justification-actions {
 	display: inline-flex;
@@ -9707,14 +9715,13 @@ strong {
 	margin-left: auto;
 }
 .trail-justification-badge {
-	font-size: 10px;
-	font-weight: 500;
-	padding: 2px 8px;
+	font-size: 10.5px;
+	font-weight: 400;
+	padding: 1.5px 8px;
 	border-radius: 999px;
 	background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
 	border: 1px solid transparent;
 	color: var(--text-dim);
-	letter-spacing: 0.1px;
 	line-height: 1.35;
 	font-variant-numeric: tabular-nums;
 	transition: background-color 140ms var(--ease), color 140ms var(--ease);
@@ -9857,7 +9864,7 @@ strong {
 .trail-chunk::before {
 	content: "";
 	position: absolute;
-	left: 7px;
+	left: 7.5px;
 	top: 0;
 	bottom: 0;
 	width: 1px;
@@ -9955,18 +9962,30 @@ strong {
 
 /* "▼ N earlier steps" button in justify view */
 .trail-earlier {
+	position: relative;
 	appearance: none;
 	background: transparent;
 	border: none;
 	outline: none;
 	cursor: pointer;
 	font-family: inherit;
-	padding: 4px 0;
+	padding: 4px 0 4px 24px;
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	font-size: 10px;
+	font-size: 11px;
+	font-weight: 400;
 	color: var(--text-dim);
+}
+.trail-earlier::before {
+	content: "";
+	position: absolute;
+	left: 7.5px;
+	top: -8px;
+	bottom: -14px;
+	width: 0;
+	border-left: 1px dashed var(--border-bright, var(--border));
+	pointer-events: none;
 }
 .trail-earlier:hover {
 	color: var(--text-secondary);

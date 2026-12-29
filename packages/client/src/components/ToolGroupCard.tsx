@@ -981,7 +981,8 @@ function JustificationRow({
 		.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // markdown links -> just text
 		.replace(/<[^>]+>/g, "") // HTML tags
 		.trim()
-		.replace(/\s+/g, " ");
+		.replace(/\s+/g, " ")
+		.replace(/[:;,]+$/, "");
 	const truncated = stripped.length > JUSTIFICATION_PREVIEW_LEN;
 	const preview = truncated
 		? stripped.slice(0, JUSTIFICATION_PREVIEW_LEN) + "…"
@@ -1675,8 +1676,8 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 							<ThinkingIndicator style={{ width: "12px", height: "12px", color: "var(--accent)", margin: "1px" }} />
 						) : (
 							<svg
-								width="14"
-								height="14"
+								width="10"
+								height="10"
 								viewBox="0 0 24 24"
 								fill="var(--bg-solid)"
 								strokeWidth="2"
