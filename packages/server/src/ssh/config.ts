@@ -116,10 +116,10 @@ function expandLocalHome(p: string): string {
   return p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
 }
 
-/** Common OpenSSH arguments for non-interactive multiplexed commands. */
+/** Common OpenSSH arguments for multiplexed commands and PTYs. */
 export function buildSshBaseArgs(
   remote: SshRemoteConfig,
-  opts: { interactive?: boolean; controlMaster?: boolean } = {},
+  opts: { interactive?: boolean; controlMaster?: boolean | "auto" | "yes" | "no" } = {},
 ): string[] {
   const args: string[] = [];
   if (opts.interactive) {
@@ -133,9 +133,11 @@ export function buildSshBaseArgs(
     "-o", "ServerAliveCountMax=3",
     "-o", "StrictHostKeyChecking=accept-new",
   );
-  if (opts.controlMaster !== false) {
+  const cm = opts.controlMaster;
+  if (cm !== false) {
+    const mode = cm === true || cm === undefined ? "auto" : cm;
     args.push(
-      "-o", "ControlMaster=auto",
+      "-o", `ControlMaster=${mode}`,
       "-o", "ControlPersist=5m",
       "-o", `ControlPath=${getControlSocketPath(remote)}`,
     );
@@ -144,16 +146,35 @@ export function buildSshBaseArgs(
     args.push("-p", String(remote.port));
   }
   if (remote.keyPath !== undefined) {
+    args.push("-o", "IdentitiesOnly=yes");
     args.push("-i", expandLocalHome(remote.keyPath));
   }
   args.push("--", formatSshTarget(remote));
   return args;
 }
 
-/** Build args for spawning an interactive SSH PTY rooted in `remote.remotePath`. */
+/** Args to establish a single background ControlMaster socket for a remote host. */
+export function buildSshMasterStartArgs(remote: SshRemoteConfig): string[] {
+  return [...buildSshBaseArgs(remote, { controlMaster: "yes" }), "true"];
+}
+
+/** Args for OpenSSH control commands (`-O check` / `-O exit`) on a host's ControlPath. */
+export function buildSshControlArgs(
+  remote: SshRemoteConfig,
+  action: "check" | "exit",
+): string[] {
+  return [
+    "-O", action,
+    "-o", `ControlPath=${getControlSocketPath(remote)}`,
+    "--",
+    formatSshTarget(remote),
+  ];
+}
+
+/** Build args for spawning an interactive SSH PTY rooted in `remote.remotePath` (reuses the single master socket). */
 export function buildSshPtyArgs(remote: SshRemoteConfig): string[] {
   const remoteCmd = `cd ${shellQuote(remote.remotePath)} && exec "\${SHELL:-/bin/sh}" -l`;
-  return [...buildSshBaseArgs(remote, { interactive: true, controlMaster: true }), remoteCmd];
+  return [...buildSshBaseArgs(remote, { interactive: true, controlMaster: "no" }), remoteCmd];
 }
 
 /**

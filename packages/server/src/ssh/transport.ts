@@ -1,11 +1,256 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { unlink } from "node:fs/promises";
 import {
   buildSshBaseArgs,
-  formatSshTarget,
+  buildSshControlArgs,
+  buildSshMasterStartArgs,
   getControlSocketPath,
   shellQuote,
   type SshRemoteConfig,
 } from "./config.js";
+
+/** Maximum concurrent multiplexed SSH channels per remote host (safely below sshd default MaxSessions=10). */
+export const MAX_CONCURRENT_CHANNELS_PER_HOST = 4;
+
+interface Waiter {
+  resolve: () => void;
+  reject: (err: Error) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+}
+
+/** Simple FIFO semaphore with AbortSignal support for bounding per-host SSH channels. */
+export function createSemaphore(limit: number) {
+  let active = 0;
+  const queue: Waiter[] = [];
+
+  const release = () => {
+    active = Math.max(0, active - 1);
+    while (queue.length > 0 && active < limit) {
+      const next = queue.shift()!;
+      if (next.signal && next.onAbort) {
+        next.signal.removeEventListener("abort", next.onAbort);
+      }
+      if (next.signal?.aborted) {
+        continue;
+      }
+      active += 1;
+      next.resolve();
+      return;
+    }
+  };
+
+  const acquire = (signal?: AbortSignal): Promise<() => void> => {
+    if (signal?.aborted) {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      return Promise.reject(err);
+    }
+    if (active < limit) {
+      active += 1;
+      let released = false;
+      return Promise.resolve(() => {
+        if (released) return;
+        released = true;
+        release();
+      });
+    }
+    return new Promise<() => void>((resolve, reject) => {
+      const waiter: Waiter = {
+        resolve: () => {
+          let released = false;
+          resolve(() => {
+            if (released) return;
+            released = true;
+            release();
+          });
+        },
+        reject,
+        signal,
+      };
+      if (signal) {
+        waiter.onAbort = () => {
+          const idx = queue.indexOf(waiter);
+          if (idx !== -1) queue.splice(idx, 1);
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          reject(err);
+        };
+        signal.addEventListener("abort", waiter.onAbort, { once: true });
+      }
+      queue.push(waiter);
+    });
+  };
+
+  return {
+    acquire,
+    getActiveCount: () => active,
+    getQueuedCount: () => queue.length,
+  };
+}
+
+const hostSemaphores = new Map<string, ReturnType<typeof createSemaphore>>();
+const masterInflight = new Map<string, Promise<void>>();
+
+function getHostSemaphore(socketPath: string) {
+  let sem = hostSemaphores.get(socketPath);
+  if (!sem) {
+    sem = createSemaphore(MAX_CONCURRENT_CHANNELS_PER_HOST);
+    hostSemaphores.set(socketPath, sem);
+  }
+  return sem;
+}
+
+function runSshSimple(
+  args: string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ exitCode: number | null; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("ssh", args, {
+      stdio: ["ignore", "ignore", "pipe"],
+      windowsHide: true,
+    });
+    const stderrChunks: Buffer[] = [];
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    let sigkillTimer: NodeJS.Timeout | undefined;
+    let exitDrainTimer: NodeJS.Timeout | undefined;
+
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (sigkillTimer) clearTimeout(sigkillTimer);
+      if (exitDrainTimer) clearTimeout(exitDrainTimer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ exitCode: code, stderr: Buffer.concat(stderrChunks).toString("utf8").trim() });
+    };
+    const kill = () => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // ignore
+      }
+      if (!sigkillTimer) {
+        sigkillTimer = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // ignore
+          }
+          finish(137);
+        }, 2000);
+        sigkillTimer.unref();
+      }
+    };
+    const onAbort = () => kill();
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+    }
+    if (timeoutMs > 0) {
+      timer = setTimeout(kill, timeoutMs);
+      timer.unref();
+    }
+
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderrChunks.length < 32) stderrChunks.push(chunk);
+    });
+    child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    });
+    child.on("exit", (code) => {
+      if (settled || exitDrainTimer) return;
+      exitDrainTimer = setTimeout(() => finish(code), 250);
+      exitDrainTimer.unref();
+    });
+    child.on("close", (code) => finish(code));
+  });
+}
+
+/** Check whether the host's multiplexed ControlMaster socket is alive. */
+async function isControlMasterAlive(remote: SshRemoteConfig, socketPath: string): Promise<boolean> {
+  if (!existsSync(socketPath)) return false;
+  try {
+    const res = await runSshSimple(buildSshControlArgs(remote, "check"), 5_000);
+    return res.exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Single-flight ControlMaster bootstrap per remote host.
+ * Ensures concurrent tool calls and terminal opens share exactly ONE TCP/SSH handshake
+ * and cleans up stale socket files if the host dropped or rebooted.
+ */
+export async function ensureControlMaster(
+  remote: SshRemoteConfig,
+  signal?: AbortSignal,
+): Promise<void> {
+  const socketPath = getControlSocketPath(remote);
+  if (await isControlMasterAlive(remote, socketPath)) {
+    return;
+  }
+
+  let inflight = masterInflight.get(socketPath);
+  if (!inflight) {
+    inflight = (async () => {
+      // Remove any dead/stale socket file before creating a fresh master.
+      if (existsSync(socketPath)) {
+        await unlink(socketPath).catch(() => undefined);
+      }
+      const res = await runSshSimple(buildSshMasterStartArgs(remote), 15_000);
+      if (res.exitCode !== 0) {
+        await unlink(socketPath).catch(() => undefined);
+        throw new Error(res.stderr || `SSH connection failed (exit code ${String(res.exitCode)})`);
+      }
+    })().finally(() => {
+      masterInflight.delete(socketPath);
+    });
+    masterInflight.set(socketPath, inflight);
+  }
+
+  if (!signal) {
+    await inflight;
+    return;
+  }
+  if (signal.aborted) {
+    const err = new Error("Aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      reject(err);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    inflight!.then(
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
 
 export interface SshExecResult {
   stdout: Buffer;
@@ -28,21 +273,25 @@ function buildRemoteCommand(command: string, cwd?: string): string {
   return `cd ${shellQuote(cwd)} && ${command}`;
 }
 
-/** Run a command over multiplexed SSH and capture stdout/stderr buffers. */
-export function sshExec(
+/** Run a command over the host's single multiplexed SSH connection (bounded per host). */
+export async function sshExec(
   remote: SshRemoteConfig,
   command: string,
   options: SshExecOptions = {},
 ): Promise<SshExecResult> {
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-  const remoteCmd = buildRemoteCommand(command, options.cwd);
-  const args = [...buildSshBaseArgs(remote), remoteCmd];
+  const socketPath = getControlSocketPath(remote);
+  const release = await getHostSemaphore(socketPath).acquire(options.signal);
+  try {
+    await ensureControlMaster(remote, options.signal);
+    const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+    const remoteCmd = buildRemoteCommand(command, options.cwd);
+    const args = [...buildSshBaseArgs(remote, { controlMaster: "no" }), remoteCmd];
 
-  return new Promise<SshExecResult>((resolve, reject) => {
-    const child = spawn("ssh", args, {
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    });
+    return await new Promise<SshExecResult>((resolve, reject) => {
+      const child = spawn("ssh", args, {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
 
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
@@ -157,11 +406,14 @@ export function sshExec(
     } else {
       child.stdin.end();
     }
-  });
+    });
+  } finally {
+    release();
+  }
 }
 
-/** Stream a command's stdout+stderr over SSH (used by SDK BashOperations). */
-export function sshExecStream(
+/** Stream a command's stdout+stderr over the host's single multiplexed SSH connection (used by SDK BashOperations). */
+export async function sshExecStream(
   remote: SshRemoteConfig,
   command: string,
   cwd: string,
@@ -171,14 +423,18 @@ export function sshExecStream(
     timeout?: number;
   },
 ): Promise<{ exitCode: number | null }> {
-  const remoteCmd = buildRemoteCommand(command, cwd);
-  const args = [...buildSshBaseArgs(remote), remoteCmd];
+  const socketPath = getControlSocketPath(remote);
+  const release = await getHostSemaphore(socketPath).acquire(options.signal);
+  try {
+    await ensureControlMaster(remote, options.signal);
+    const remoteCmd = buildRemoteCommand(command, cwd);
+    const args = [...buildSshBaseArgs(remote, { controlMaster: "no" }), remoteCmd];
 
-  return new Promise<{ exitCode: number | null }>((resolve, reject) => {
-    const child = spawn("ssh", args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
+    return await new Promise<{ exitCode: number | null }>((resolve, reject) => {
+      const child = spawn("ssh", args, {
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+      });
 
     let settled = false;
     let timer: NodeJS.Timeout | undefined;
@@ -271,7 +527,10 @@ export function sshExecStream(
     child.on("close", (code, sig) => {
       finish(code, sig);
     });
-  });
+    });
+  } finally {
+    release();
+  }
 }
 
 export interface SshTestResult {
@@ -453,17 +712,14 @@ export async function listRemoteDirs(
   }
 }
 
-/** Close a multiplexed SSH control socket if active (best-effort). */
+/** Close a multiplexed SSH control socket if active (best-effort) and remove any stale socket file. */
 export async function closeControlSocket(remote: SshRemoteConfig): Promise<void> {
-  const args = [
-    "-O", "exit",
-    "-o", `ControlPath=${getControlSocketPath(remote)}`,
-    "--",
-    formatSshTarget(remote),
-  ];
-  await new Promise<void>((resolve) => {
-    const child = spawn("ssh", args, { stdio: "ignore", windowsHide: true });
-    child.on("error", () => resolve());
-    child.on("close", () => resolve());
-  });
+  const socketPath = getControlSocketPath(remote);
+  if (!existsSync(socketPath)) return;
+  try {
+    await runSshSimple(buildSshControlArgs(remote, "exit"), 5_000);
+  } catch {
+    // ignore
+  }
+  await unlink(socketPath).catch(() => undefined);
 }

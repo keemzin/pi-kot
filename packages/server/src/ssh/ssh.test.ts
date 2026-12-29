@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   buildSshBaseArgs,
+  buildSshControlArgs,
+  buildSshMasterStartArgs,
   buildSshPtyArgs,
   formatRemoteDisplayPath,
   isSafeSshToken,
@@ -11,7 +13,7 @@ import {
   resolveRemotePath,
   shellQuote,
 } from "./config.js";
-import { buildSshTestProbe } from "./transport.js";
+import { buildSshTestProbe, createSemaphore } from "./transport.js";
 
 describe("ssh/config", () => {
   it("shell-quotes arbitrary strings safely", () => {
@@ -121,7 +123,50 @@ Host devbox
 
     const pty = buildSshPtyArgs(remote);
     expect(pty[0]).toBe("-t");
+    expect(pty).toContain("ControlMaster=no");
     expect(pty[pty.length - 1]).toBe(`cd '/srv/my app' && exec "\${SHELL:-/bin/sh}" -l`);
+
+    const masterArgs = buildSshMasterStartArgs(remote);
+    expect(masterArgs).toContain("ControlMaster=yes");
+    expect(masterArgs).toContain("ControlPersist=5m");
+    expect(masterArgs).toContain("BatchMode=yes");
+    expect(masterArgs.slice(-3)).toEqual(["--", "ubuntu@prod", "true"]);
+
+    const checkArgs = buildSshControlArgs(remote, "check");
+    expect(checkArgs[0]).toBe("-O");
+    expect(checkArgs[1]).toBe("check");
+    expect(checkArgs.slice(-2)).toEqual(["--", "ubuntu@prod"]);
+
+    const withKey = { ...remote, keyPath: "~/.ssh/id_ed25519" };
+    const keyArgs = buildSshBaseArgs(withKey, { controlMaster: "no" });
+    expect(keyArgs).toContain("ControlMaster=no");
+    expect(keyArgs).toContain("IdentitiesOnly=yes");
+    expect(keyArgs).toContain("-i");
+  });
+
+  it("semaphore limits concurrent SSH channels and handles aborts cleanly", async () => {
+    const sem = createSemaphore(2);
+    const r1 = await sem.acquire();
+    const r2 = await sem.acquire();
+    expect(sem.getActiveCount()).toBe(2);
+
+    const ac = new AbortController();
+    const abortedWait = sem.acquire(ac.signal);
+    const normalWait = sem.acquire();
+    expect(sem.getQueuedCount()).toBe(2);
+
+    ac.abort();
+    await expect(abortedWait).rejects.toThrow("Aborted");
+    expect(sem.getQueuedCount()).toBe(1);
+
+    r1();
+    const r3 = await normalWait;
+    expect(sem.getActiveCount()).toBe(2);
+    expect(sem.getQueuedCount()).toBe(0);
+
+    r2();
+    r3();
+    expect(sem.getActiveCount()).toBe(0);
   });
 
   it("resolves relative and absolute remote POSIX paths", () => {

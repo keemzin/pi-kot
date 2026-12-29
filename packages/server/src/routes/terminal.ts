@@ -161,7 +161,21 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
       if (managed === undefined) {
         try {
           if (remoteProject?.remote) {
-            const { buildSshPtyArgs, formatRemoteDisplayPath } = await import("../ssh/config.js");
+            const [{ buildSshPtyArgs, formatRemoteDisplayPath }, { ensureControlMaster }] =
+              await Promise.all([
+                import("../ssh/config.js"),
+                import("../ssh/transport.js"),
+              ]);
+            try {
+              await ensureControlMaster(remoteProject.remote);
+            } catch (err) {
+              const message =
+                err instanceof Error ? err.message : "Failed to establish SSH connection";
+              log.warn({ err }, "ssh control master failed for terminal");
+              socket.send(JSON.stringify({ type: "error", message }));
+              socket.close(1000, "ssh_connect_failed");
+              return;
+            }
             managed = spawnPty({
               shell: "ssh",
               args: buildSshPtyArgs(remoteProject.remote),
