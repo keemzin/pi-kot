@@ -254,6 +254,10 @@ export const promptRoutes: FastifyPluginAsync = async (fastify) => {
       if (live === undefined) {
         return reply.code(404).send({ error: "session_not_found" });
       }
+      req.log.warn(
+        { sessionId: req.params.id, isStreaming: live.session.isStreaming },
+        "POST /sessions/:id/abort received",
+      );
       try {
         // Disable auto-retry before abort so the SDK doesn't treat the
         // abort-caused provider error as a transient failure and retry

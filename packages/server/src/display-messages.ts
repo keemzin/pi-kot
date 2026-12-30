@@ -133,7 +133,11 @@ export function buildDisplayMessagesFromEntries(
     const projected = sessionEntryToContextMessages(entry);
     for (const msg of projected) {
       if ((msg as { role?: unknown }).role === "system") continue;
-      out.push(msg);
+      if (typeof msg === "object" && msg !== null && !("entryId" in msg)) {
+        out.push({ ...msg, entryId: entry.id });
+      } else {
+        out.push(msg);
+      }
     }
   }
 

@@ -165,6 +165,7 @@ export interface SessionSummary {
   lastActivityAt: string;
   messageCount: number;
   supervisorId?: string;
+  parentSessionId?: string;
   archivedAt?: string;
   expiresInDays?: number;
 }

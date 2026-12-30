@@ -126,6 +126,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
                     lastActivityAt: { type: "string" },
                     messageCount: { type: "integer" },
                     supervisorId: { type: "string" },
+                    parentSessionId: { type: "string" },
                   },
                 },
               },
@@ -183,6 +184,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
             lastActivityAt: s.lastActivityAt.toISOString(),
             messageCount: s.messageCount,
             supervisorId: (await getSupervisorIdForWorker(s.sessionId)) ?? undefined,
+            parentSessionId: s.parentSessionId,
           })),
         );
         return { sessions: unifiedSessions };
@@ -191,16 +193,23 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
       // Backward compat: only live sessions
       const liveSessions = listSessions();
       const liveWithSupervisors = await Promise.all(
-        liveSessions.map(async (s) => ({
-          sessionId: s.sessionId,
-          projectId: s.projectId,
-          isLive: true,
-          name: s.name ?? (s.session as { sessionName?: string }).sessionName,
-          createdAt: s.createdAt.toISOString(),
-          lastActivityAt: s.lastActivityAt.toISOString(),
-          messageCount: s.session.messages.length,
-          supervisorId: (await getSupervisorIdForWorker(s.sessionId)) ?? undefined,
-        })),
+        liveSessions.map(async (s) => {
+          const parentPath = s.sessionManager.getHeader()?.parentSession;
+          const base = parentPath ? parentPath.split(/[\\/]/).pop()?.replace(/\.jsonl$/i, "") : undefined;
+          const idx = base ? base.indexOf("_") : -1;
+          const parentSessionId = base ? (idx !== -1 ? base.slice(idx + 1) : base) : undefined;
+          return {
+            sessionId: s.sessionId,
+            projectId: s.projectId,
+            isLive: true,
+            name: s.name ?? (s.session as { sessionName?: string }).sessionName,
+            createdAt: s.createdAt.toISOString(),
+            lastActivityAt: s.lastActivityAt.toISOString(),
+            messageCount: s.session.messages.length,
+            supervisorId: (await getSupervisorIdForWorker(s.sessionId)) ?? undefined,
+            parentSessionId,
+          };
+        }),
       );
       return { sessions: liveWithSupervisors };
     },

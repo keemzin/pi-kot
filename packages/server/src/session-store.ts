@@ -241,8 +241,49 @@ export interface LiveSession {
   name: string | undefined;
   /** In-memory plan mode toggle state. */
   planModeActive?: boolean;
+  /** Deferred tool rebuild requested while the session was actively streaming. */
+  pendingToolRebuild?: boolean;
   /** Abort handle for the currently executing !cmd / !!cmd stream. */
   currentExecAbort: (() => void) | undefined;
+}
+
+function handleSessionEvent(live: LiveSession, event: AgentSessionEvent): void {
+  live.lastActivityAt = new Date();
+  if (event.type === "agent_start") {
+    live.lastAgentStartIndex = live.session.messages.length;
+  }
+  if (event.type === "agent_start" || event.type === "agent_end") {
+    void bridgeWorkerAgentEvent(
+      { sessionId: live.sessionId, session: live.session },
+      event as import("@earendil-works/pi-coding-agent").AgentSessionEvent,
+    );
+  }
+  if (event.type === "agent_end") {
+    const msgs = (event as { messages?: Array<Record<string, unknown>> }).messages;
+    const last = Array.isArray(msgs) && msgs.length > 0 ? msgs[msgs.length - 1] : undefined;
+    const stopReason = last?.stopReason;
+    if (last?.role === "assistant" && (stopReason === "aborted" || stopReason === "error" || stopReason === "length")) {
+      console.warn(
+        `[session] agent_end session=${live.sessionId} stopReason=${String(stopReason)} provider=${String(last.provider ?? "")} model=${String(last.model ?? "")} error=${String(last.errorMessage ?? "")}`,
+      );
+    }
+    void notifySupervisorIdle(live.sessionId);
+    if (live.pendingToolRebuild && !live.session.isStreaming) {
+      live.pendingToolRebuild = false;
+      setImmediate(() => {
+        void rebuildSessionTools(live.sessionId, { force: true }).catch((err) => {
+          console.warn(`[session] deferred rebuildSessionTools failed for ${live.sessionId}:`, err);
+        });
+      });
+    }
+  }
+  for (const client of live.clients) {
+    try {
+      client.send(event);
+    } catch {
+      live.clients.delete(client);
+    }
+  }
 }
 
 const registry = new Map<string, LiveSession>();
@@ -269,6 +310,16 @@ export interface DiscoveredSession {
   messageCount: number;
   /** Session name from the SDK's session_info, if any. */
   name?: string;
+  /** Parent session UUID extracted from SDK's parentSessionPath header, if forked. */
+  parentSessionId?: string;
+}
+
+function extractParentSessionId(parentPath?: string): string | undefined {
+  if (!parentPath) return undefined;
+  const base = basename(parentPath, ".jsonl");
+  const idx = base.indexOf("_");
+  const id = idx !== -1 ? base.slice(idx + 1) : base;
+  return id || undefined;
 }
 
 export async function discoverSessionsOnDisk(
@@ -286,6 +337,7 @@ export async function discoverSessionsOnDisk(
       modifiedAt: info.modified,
       messageCount: info.messageCount,
       name: info.name,
+      parentSessionId: extractParentSessionId(info.parentSessionPath),
     }));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
@@ -305,6 +357,7 @@ export interface UnifiedSession {
   createdAt: Date;
   lastActivityAt: Date;
   messageCount: number;
+  parentSessionId?: string;
   archivedAt?: Date;
   expiresInDays?: number;
 }
@@ -325,6 +378,7 @@ export async function listSessionsForProject(
         createdAt: l.createdAt,
         lastActivityAt: l.lastActivityAt,
         messageCount: l.session.messages.length,
+        parentSessionId: extractParentSessionId(l.sessionManager.getHeader()?.parentSession),
       },
     ]),
   );
@@ -334,6 +388,9 @@ export async function listSessionsForProject(
     const merged = liveById.get(d.sessionId);
     if (merged !== undefined) {
       merged.messageCount = d.messageCount;
+      if (!merged.parentSessionId && d.parentSessionId) {
+        merged.parentSessionId = d.parentSessionId;
+      }
       continue;
     }
     liveById.set(d.sessionId, {
@@ -344,6 +401,7 @@ export async function listSessionsForProject(
       createdAt: d.createdAt,
       lastActivityAt: d.modifiedAt,
       messageCount: d.messageCount,
+      parentSessionId: d.parentSessionId,
     });
   }
 
@@ -451,31 +509,7 @@ export async function createSession(
 
   // Wire the registry's event subscription
   live.unsubscribe = session.subscribe((event: AgentSessionEvent) => {
-    live.lastActivityAt = new Date();
-
-    if (event.type === "agent_start") {
-      live.lastAgentStartIndex = live.session.messages.length;
-    }
-    // Bridge orchestration lifecycle events (fire-and-forget)
-    if (event.type === "agent_start" || event.type === "agent_end") {
-      void bridgeWorkerAgentEvent(
-        { sessionId: live.sessionId, session: live.session },
-        event as import("@earendil-works/pi-coding-agent").AgentSessionEvent,
-      );
-    }
-    // Notify supervisor idle — compatibility recovery for undelivered items
-    if (event.type === "agent_end") {
-      void notifySupervisorIdle(live.sessionId);
-    }
-
-    // Fan out to all connected SSE clients
-    for (const client of live.clients) {
-      try {
-        client.send(event);
-      } catch {
-        live.clients.delete(client);
-      }
-    }
+    handleSessionEvent(live, event);
   });
 
   registry.set(live.sessionId, live);
@@ -837,9 +871,21 @@ async function buildExcludedTools(
  */
 export async function rebuildSessionTools(
   sessionId: string,
+  opts?: { force?: boolean },
 ): Promise<void> {
   const live = registry.get(sessionId);
   if (live === undefined) return;
+
+  if (!opts?.force && live.session.isStreaming) {
+    live.pendingToolRebuild = true;
+    console.info(
+      `[session] deferring rebuildSessionTools session=${sessionId} until agent_end (isStreaming=true)`,
+    );
+    return;
+  }
+  console.info(
+    `[session] rebuildSessionTools session=${sessionId} (isStreaming=${String(live.session.isStreaming)}, force=${String(Boolean(opts?.force))})`,
+  );
 
   const backend = await resolveSessionBackend(live.projectId, live.workspacePath);
   live.workspacePath = backend.workspacePath;
@@ -909,26 +955,7 @@ export async function rebuildSessionTools(
 
   // Re-subscribe
   live.unsubscribe = session.subscribe((event: AgentSessionEvent) => {
-    live.lastActivityAt = new Date();
-    if (event.type === "agent_start") {
-      live.lastAgentStartIndex = live.session.messages.length;
-    }
-    if (event.type === "agent_start" || event.type === "agent_end") {
-      void bridgeWorkerAgentEvent(
-        { sessionId: live.sessionId, session: live.session },
-        event as import("@earendil-works/pi-coding-agent").AgentSessionEvent,
-      );
-    }
-    if (event.type === "agent_end") {
-      void notifySupervisorIdle(live.sessionId);
-    }
-    for (const client of live.clients) {
-      try {
-        client.send(event);
-      } catch {
-        live.clients.delete(client);
-      }
-    }
+    handleSessionEvent(live, event);
   });
 
   // Notify SSE clients about the rebuild
@@ -949,6 +976,10 @@ export async function rebuildSessionTools(
 export async function disposeSession(sessionId: string): Promise<boolean> {
   const live = registry.get(sessionId);
   if (live === undefined) return false;
+
+  console.info(
+    `[session] disposeSession session=${sessionId} (isStreaming=${String(live.session.isStreaming)})`,
+  );
 
   try {
     await live.session.abort();
@@ -1134,28 +1165,7 @@ async function resumeSessionByIdInternal(
   };
 
   live.unsubscribe = session.subscribe((event: AgentSessionEvent) => {
-    live.lastActivityAt = new Date();
-    if (event.type === "agent_start") {
-      live.lastAgentStartIndex = live.session.messages.length;
-    }
-    // Bridge orchestration lifecycle events (fire-and-forget)
-    if (event.type === "agent_start" || event.type === "agent_end") {
-      void bridgeWorkerAgentEvent(
-        { sessionId: live.sessionId, session: live.session },
-        event as import("@earendil-works/pi-coding-agent").AgentSessionEvent,
-      );
-    }
-    // Notify supervisor idle on agent_end
-    if (event.type === "agent_end") {
-      void notifySupervisorIdle(live.sessionId);
-    }
-    for (const client of live.clients) {
-      try {
-        client.send(event);
-      } catch {
-        live.clients.delete(client);
-      }
-    }
+    handleSessionEvent(live, event);
   });
 
   registry.set(live.sessionId, live);
@@ -1210,6 +1220,18 @@ export async function forkSession(
   const dir = join(config.sessionDir, sourceLive.projectId);
   const forkedSM = SessionManager.open(newPath, dir, sourceLive.workspacePath);
   const forkedId = forkedSM.getSessionId();
+  // Match PiChamber-style "(Fork)" naming so forked copies are immediately obvious in the sidebar & header.
+  const sourceName = (
+    sourceLive.name ??
+    sourceLive.sessionManager.getSessionName() ??
+    `Session ${sourceLive.sessionId.slice(0, 8)}`
+  ).trim();
+  const forkName = sourceName.endsWith("(Fork)") ? sourceName : `${sourceName} (Fork)`;
+  try {
+    forkedSM.appendSessionInfo(forkName);
+  } catch {
+    // best-effort
+  }
   const orchestrationTools = await resolveOrchestrationTools(forkedId);
   const customTools: ToolDefinition[] = [
     ...backend.remoteTools,
@@ -1267,28 +1289,7 @@ export async function forkSession(
   };
 
   forkedLive.unsubscribe = session.subscribe((event: AgentSessionEvent) => {
-    forkedLive.lastActivityAt = new Date();
-    if (event.type === "agent_start") {
-      forkedLive.lastAgentStartIndex = forkedLive.session.messages.length;
-    }
-    // Bridge orchestration lifecycle events (fire-and-forget)
-    if (event.type === "agent_start" || event.type === "agent_end") {
-      void bridgeWorkerAgentEvent(
-        { sessionId: forkedLive.sessionId, session: forkedLive.session },
-        event as import("@earendil-works/pi-coding-agent").AgentSessionEvent,
-      );
-    }
-    // Notify supervisor idle on agent_end
-    if (event.type === "agent_end") {
-      void notifySupervisorIdle(forkedLive.sessionId);
-    }
-    for (const client of forkedLive.clients) {
-      try {
-        client.send(event);
-      } catch {
-        forkedLive.clients.delete(client);
-      }
-    }
+    handleSessionEvent(forkedLive, event);
   });
 
   registry.set(forkedLive.sessionId, forkedLive);

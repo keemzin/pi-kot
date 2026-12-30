@@ -11,6 +11,7 @@ import {
 	Copy,
 	Check,
 	CornerUpLeft,
+	GitFork,
 	ImageDown,
 	FileText,
 	XCircle,
@@ -622,6 +623,37 @@ function renderUserRefs(text: string): React.ReactNode {
 	return nodes;
 }
 
+function renderStopReasonNotice(
+	lastAssistant: Record<string, unknown> | undefined,
+	isLiveStreamingTurn: boolean,
+): React.ReactNode {
+	if (!lastAssistant || isLiveStreamingTurn) return null;
+	const reason = lastAssistant.stopReason;
+	const errMsg = typeof lastAssistant.errorMessage === "string" ? lastAssistant.errorMessage.trim() : "";
+	if (reason === "aborted") {
+		return (
+			<div className="assistant-stop-notice is-warn" role="status">
+				Stopped — {errMsg || "Request was aborted"}
+			</div>
+		);
+	}
+	if (reason === "error") {
+		return (
+			<div className="assistant-stop-notice is-error" role="alert">
+				Error — {errMsg || "Request failed"}
+			</div>
+		);
+	}
+	if (reason === "length") {
+		return (
+			<div className="assistant-stop-notice is-warn" role="status">
+				Stopped — max output tokens reached
+			</div>
+		);
+	}
+	return null;
+}
+
 const UserMessageBubble = memo(function UserMessageBubble({
 	text,
 	isSteer,
@@ -775,6 +807,53 @@ function dataUrlToBlob(dataUrl: string): Blob {
 		array[i] = binary.charCodeAt(i);
 	}
 	return new Blob([array], { type: mime });
+}
+
+function ForkMsgButton({
+	sessionId,
+	entryId,
+}: {
+	sessionId: string;
+	entryId?: string;
+}) {
+	const [forking, setForking] = useState(false);
+
+	const onClick = async (e: React.MouseEvent) => {
+		e.preventDefault();
+		e.stopPropagation();
+		if (forking) return;
+		setForking(true);
+		try {
+			const { forkSession, getSessionTree } = await import("../lib/api-client");
+			let targetId = entryId;
+			if (!targetId) {
+				const tree = await getSessionTree(sessionId);
+				targetId = tree.leafId ?? tree.entries[tree.entries.length - 1]?.id;
+			}
+			if (!targetId) return;
+			const forked = await forkSession(sessionId, targetId);
+			const store = useSessionStore.getState();
+			await store.refreshSessions();
+			await store.setActiveSession(forked.sessionId);
+		} catch (err) {
+			console.error("Failed to fork session:", err);
+		} finally {
+			setForking(false);
+		}
+	};
+
+	return (
+		<button
+			type="button"
+			className="copy-msg-btn"
+			onClick={onClick}
+			disabled={forking}
+			title="Fork session from here"
+			aria-label="Fork session from here"
+		>
+			<GitFork size={13} strokeWidth={2} />
+		</button>
+	);
 }
 
 function SaveAsPngButton({ getText: _getText }: { getText: () => string }) {
@@ -2528,9 +2607,21 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 							</div>
 						)}
 						{assistantElements}
+						{renderStopReasonNotice(
+							lastAssistant as unknown as Record<string, unknown> | undefined,
+							isStreaming && isLastTurn,
+						)}
 						{combinedAssistantText.length > 0 && (
 							<div className="assistant-msg-footer">
 								<CopyMsgButton getText={() => combinedAssistantText} />
+								<ForkMsgButton
+									sessionId={sessionId}
+									entryId={
+										typeof (lastAssistant as unknown as Record<string, unknown> | undefined)?.entryId === "string"
+											? ((lastAssistant as unknown as Record<string, unknown>).entryId as string)
+											: undefined
+									}
+								/>
 								<SaveAsPngButton getText={() => combinedAssistantText} />
 								{showTokenUsage && (
 									<TokenUsageBadge
@@ -2591,9 +2682,21 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 							</div>
 						)}
 						{currentAssistants.length > 0 && assistantElements}
+						{renderStopReasonNotice(
+							lastAssistant as unknown as Record<string, unknown> | undefined,
+							isStreaming && isLastTurn,
+						)}
 						{combinedAssistantText.length > 0 && (
 							<div className="assistant-msg-footer">
 								<CopyMsgButton getText={() => combinedAssistantText} />
+								<ForkMsgButton
+									sessionId={sessionId}
+									entryId={
+										typeof (lastAssistant as unknown as Record<string, unknown> | undefined)?.entryId === "string"
+											? ((lastAssistant as unknown as Record<string, unknown>).entryId as string)
+											: undefined
+									}
+								/>
 								<SaveAsPngButton getText={() => combinedAssistantText} />
 								{showTokenUsage && (
 									<TokenUsageBadge

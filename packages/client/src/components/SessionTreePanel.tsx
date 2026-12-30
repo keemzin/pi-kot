@@ -224,7 +224,7 @@ export function SessionTreePanel({ sessionId, projectId, open, onClose }: Props)
           </div>
         </header>
       }
-      style={{ width: 640, maxWidth: "92vw", maxHeight: "80vh" }}
+      style={{ width: 640, maxWidth: "96vw", maxHeight: "85dvh", display: "flex", flexDirection: "column" }}
     >
       {/* Error */}
       {error !== undefined && (
@@ -234,7 +234,7 @@ export function SessionTreePanel({ sessionId, projectId, open, onClose }: Props)
       )}
 
       {/* Body wrapper for padding */}
-      <div style={{ padding: "12px" }}>
+      <div style={{ padding: "12px", flex: 1, minHeight: 0, overflow: "auto" }}>
           {loading && tree === undefined && (
             <div style={{ textAlign: "center", padding: "24px", color: "var(--text-dim)", fontSize: "12px" }}>
               Loading tree…

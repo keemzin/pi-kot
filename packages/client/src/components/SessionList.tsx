@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { Star, Archive, Trash2, Plus, Search, ChevronRight, ChevronDown } from "lucide-react";
+import { Star, Archive, Trash2, Plus, Search, ChevronRight, ChevronDown, GitFork } from "lucide-react";
 import { deleteSession, type SessionSummary } from "../lib/api-client";
 import { useSessionStore } from "../stores/session-store";
 import { useFavoriteStore } from "../stores/favorite-store";
@@ -219,6 +219,11 @@ export function SessionList({
                       <ThinkingIndicator className="session-working-wave" />
                     ) : (
                       <>
+                        {supervisor.parentSessionId && (
+                          <span className="session-fork-indicator" title="Forked session" aria-label="Forked session">
+                            <GitFork size={11} strokeWidth={2} />
+                          </span>
+                        )}
                         {isFav && (
                           <span className="session-fav-indicator" title="Favorited">
                             <Star size={11} fill="currentColor" />
