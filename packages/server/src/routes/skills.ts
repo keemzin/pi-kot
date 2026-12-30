@@ -32,6 +32,16 @@ import {
 import { listSessions, rebuildSessionTools } from "../session-store.js";
 import { errorSchema } from "./_schemas.js";
 import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  SKILL_BUNDLE_FORMAT,
+  SKILL_BUNDLE_VERSION,
+  importSkillsToDir,
+  readSkillCompanionFiles,
+  sanitizeSkillSlug,
+  type ExportedSkill,
+  type SkillExportBundle,
+} from "../skill-bundle.js";
 
 /**
  * Build a SkillSummary response shape from an SDK Skill + override state.
@@ -230,6 +240,171 @@ export const skillRoutes: FastifyPluginAsync = async (fastify) => {
     const body = instructions.trimStart();
     return `---\n${fm}\n---${body ? `\n\n${body}` : "\n"}`;
   }
+
+  // ── GET /config/skills/export — export one or all non-extension skills ──
+
+  fastify.get<{
+    Querystring: { name?: string };
+  }>(
+    "/config/skills/export",
+    {
+      schema: {
+        description:
+          "Export all non-extension skills (or a single skill via ?name=) as a portable JSON bundle.",
+        tags: ["config"],
+        querystring: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      try {
+        const targetName = (req.query as { name?: string }).name?.trim();
+        const result = loadSkills({
+          cwd: config.workspacePath,
+          agentDir: config.piConfigDir,
+          skillPaths: [],
+          includeDefaults: true,
+        });
+
+        const selected = targetName
+          ? result.skills.filter((s) => s.name === targetName)
+          : result.skills.filter((s) => s.sourceInfo.source !== "extension");
+
+        if (targetName && selected.length === 0) {
+          return reply.code(404).send({
+            error: "skill_not_found",
+            message: `Skill "${targetName}" not found.`,
+          });
+        }
+
+        const skills: ExportedSkill[] = [];
+        for (const s of selected) {
+          try {
+            const content = await readFile(s.filePath, "utf8");
+            const files = await readSkillCompanionFiles(s.filePath);
+            skills.push({
+              name: s.name,
+              content,
+              ...(files.length > 0 ? { files } : {}),
+            });
+          } catch {
+            // Skip unreadable skill files during export
+          }
+        }
+
+        const bundle: SkillExportBundle = {
+          format: SKILL_BUNDLE_FORMAT,
+          version: SKILL_BUNDLE_VERSION,
+          exportedAt: new Date().toISOString(),
+          skills,
+        };
+        return bundle;
+      } catch (err) {
+        fastify.log.error(err, "GET /config/skills/export failed");
+        return reply.code(500).send({ error: "internal_error" });
+      }
+    },
+  );
+
+  // ── POST /config/skills/import — import JSON bundle or single SKILL.md ──
+
+  fastify.post<{
+    Body: {
+      bundle?: SkillExportBundle;
+      markdown?: { name: string; content: string };
+      overwrite?: boolean;
+    };
+  }>(
+    "/config/skills/import",
+    {
+      schema: {
+        description:
+          "Import skills from a pi-kot-skills JSON bundle or a single SKILL.md file into the global skills directory.",
+        tags: ["config"],
+        body: {
+          type: "object",
+          properties: {
+            bundle: { type: "object" },
+            markdown: {
+              type: "object",
+              required: ["name", "content"],
+              properties: {
+                name: { type: "string" },
+                content: { type: "string" },
+              },
+            },
+            overwrite: { type: "boolean", default: false },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      try {
+        const body = req.body ?? {};
+        const overwrite = body.overwrite === true;
+        let toImport: ExportedSkill[] = [];
+
+        if (body.bundle && Array.isArray(body.bundle.skills)) {
+          if (body.bundle.format && body.bundle.format !== SKILL_BUNDLE_FORMAT) {
+            return reply.code(400).send({
+              error: "invalid_bundle",
+              message: `Unsupported bundle format "${body.bundle.format}".`,
+            });
+          }
+          toImport = body.bundle.skills;
+        } else if (body.markdown) {
+          const content = body.markdown.content;
+          const parsed = parseSkillMarkdown(content);
+          let fmName: string | undefined;
+          try {
+            const { frontmatter } = parseFrontmatter(content);
+            if (typeof frontmatter.name === "string" && frontmatter.name.trim()) {
+              fmName = frontmatter.name.trim();
+            }
+          } catch {
+            // ignore frontmatter parse errors
+          }
+          const slug = sanitizeSkillSlug(fmName ?? body.markdown.name);
+          const finalContent =
+            parsed.description !== null
+              ? content
+              : buildSkillMarkdown(slug, parsed.instructions);
+          toImport = [{ name: slug, content: finalContent }];
+        } else {
+          return reply.code(400).send({
+            error: "invalid_payload",
+            message: "Provide either a pi-kot-skills bundle or a markdown file.",
+          });
+        }
+
+        if (toImport.length === 0) {
+          return reply.code(400).send({
+            error: "empty_import",
+            message: "No skills found to import.",
+          });
+        }
+
+        const globalSkillsDir = join(config.piConfigDir, "skills");
+        const result = await importSkillsToDir(globalSkillsDir, toImport, overwrite);
+
+        if (result.imported.length > 0) {
+          const allSessions = listSessions();
+          await Promise.allSettled(
+            allSessions.map((s) => rebuildSessionTools(s.sessionId)),
+          );
+        }
+
+        return result;
+      } catch (err) {
+        fastify.log.error(err, "POST /config/skills/import failed");
+        return reply.code(500).send({ error: "internal_error" });
+      }
+    },
+  );
 
   // ── GET /config/skills/:name — get skill detail ───────────────────
 

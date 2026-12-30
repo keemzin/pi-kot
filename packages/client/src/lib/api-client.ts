@@ -2072,6 +2072,38 @@ export async function updateSkill(
   );
 }
 
+export interface ExportedSkill {
+  name: string;
+  content: string;
+  files?: Array<{ path: string; content: string }>;
+}
+
+export interface SkillExportBundle {
+  format: "pi-kot-skills";
+  version: number;
+  exportedAt: string;
+  skills: ExportedSkill[];
+}
+
+export interface SkillImportResult {
+  imported: string[];
+  skipped: string[];
+  errors: Array<{ name: string; reason: string }>;
+}
+
+export async function exportSkillsBundle(name?: string): Promise<SkillExportBundle> {
+  const qs = name ? `?name=${encodeURIComponent(name)}` : "";
+  return request<SkillExportBundle>("GET", `/api/v1/config/skills/export${qs}`);
+}
+
+export async function importSkills(body: {
+  bundle?: SkillExportBundle;
+  markdown?: { name: string; content: string };
+  overwrite?: boolean;
+}): Promise<SkillImportResult> {
+  return request<SkillImportResult>("POST", "/api/v1/config/skills/import", body);
+}
+
 // ── Tunnel ────────────────────────────────────────────────────────────────
 
 export interface TunnelCheckResponse {

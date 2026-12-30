@@ -2,15 +2,32 @@
  * Skills Tab — list all discovered pi agent skills with enable/disable
  * toggles, diagnostics display, search filtering, and editing.
  */
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
+import { Download, Upload } from "lucide-react";
 import {
   listSkills,
   setSkillEnabled,
   setAllSkillsEnabled,
+  exportSkillsBundle,
+  importSkills,
+  type SkillExportBundle,
 } from "../lib/api-client";
 import type { SkillSummary, SkillDiagnostic, SkillsListResponse } from "../lib/api-client/types";
+import { confirmDialog } from "../stores/dialog-store";
 import { SkillEditor } from "./SkillEditor";
 import { useI18n } from "../hooks/useI18n";
+
+function downloadTextFile(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 interface Props {
   onError: (msg: string | undefined) => void;
@@ -23,6 +40,8 @@ export function SkillsTab({ onError }: Props) {
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [editingSkill, setEditingSkill] = useState<SkillSummary | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = async () => {
     onError(undefined);
@@ -60,6 +79,111 @@ export function SkillsTab({ onError }: Props) {
       await refresh();
     } catch (err) {
       onError(`Toggle all failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportAll = async () => {
+    setBusy(true);
+    setNotice(null);
+    onError(undefined);
+    try {
+      const bundle = await exportSkillsBundle();
+      if (bundle.skills.length === 0) {
+        setNotice("No user or project skills to export.");
+        return;
+      }
+      const date = new Date().toISOString().slice(0, 10);
+      downloadTextFile(
+        `pi-kot-skills-${date}.json`,
+        JSON.stringify(bundle, null, 2) + "\n",
+        "application/json",
+      );
+      setNotice(`Exported ${bundle.skills.length} skill${bundle.skills.length === 1 ? "" : "s"}.`);
+    } catch (err) {
+      onError(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportOne = async (skill: SkillSummary) => {
+    setBusy(true);
+    setNotice(null);
+    onError(undefined);
+    try {
+      const bundle = await exportSkillsBundle(skill.name);
+      const item = bundle.skills[0];
+      if (!item) {
+        onError(`Could not export skill "${skill.name}".`);
+        return;
+      }
+      if (item.files && item.files.length > 0) {
+        downloadTextFile(
+          `${skill.name}.pi-kot-skill.json`,
+          JSON.stringify(bundle, null, 2) + "\n",
+          "application/json",
+        );
+      } else {
+        downloadTextFile(`${skill.name}.SKILL.md`, item.content, "text/markdown");
+      }
+      setNotice(`Exported "${skill.name}".`);
+    } catch (err) {
+      onError(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runImport = async (
+    payload: { bundle?: SkillExportBundle; markdown?: { name: string; content: string } },
+    overwrite = false,
+  ) => {
+    const res = await importSkills({ ...payload, overwrite });
+    if (res.skipped.length > 0 && !overwrite) {
+      const ok = await confirmDialog({
+        title: "Overwrite existing skills?",
+        message: `${res.skipped.length} skill${res.skipped.length === 1 ? "" : "s"} already exist: ${res.skipped.join(", ")}. Overwrite?`,
+        confirmText: "Overwrite",
+      });
+      if (ok) {
+        const retry = await importSkills({ ...payload, overwrite: true });
+        await refresh();
+        const parts = [`Imported ${retry.imported.length}`];
+        if (retry.errors.length > 0) parts.push(`${retry.errors.length} error(s)`);
+        setNotice(`${parts.join(", ")}.`);
+        return;
+      }
+    }
+    if (res.imported.length > 0) await refresh();
+    const parts: string[] = [];
+    if (res.imported.length > 0) parts.push(`Imported ${res.imported.length}`);
+    if (res.skipped.length > 0) parts.push(`skipped ${res.skipped.length}`);
+    if (res.errors.length > 0) parts.push(`${res.errors.length} error(s)`);
+    setNotice(parts.length > 0 ? `${parts.join(", ")}.` : "No changes.");
+    if (res.errors.length > 0 && res.imported.length === 0) {
+      onError(res.errors.map((e) => `${e.name}: ${e.reason}`).join("; "));
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setNotice(null);
+    onError(undefined);
+    try {
+      const text = await file.text();
+      if (/\.json$/i.test(file.name)) {
+        const parsed = JSON.parse(text) as SkillExportBundle;
+        await runImport({ bundle: parsed });
+      } else {
+        await runImport({ markdown: { name: file.name, content: text } });
+      }
+    } catch (err) {
+      onError(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -109,7 +233,10 @@ export function SkillsTab({ onError }: Props) {
       display: editingSkill ? "flex" : undefined,
       flexDirection: "column",
       minHeight: 0,
+      minWidth: 0,
+      maxWidth: "100%",
       overflow: editingSkill ? "hidden" : undefined,
+      overflowX: "hidden",
     }}>
       {!editingSkill && (
         <p className="settings-hint">
@@ -145,7 +272,7 @@ export function SkillsTab({ onError }: Props) {
           className="settings-input"
           style={{ flex: 1, minWidth: 140 }}
         />
-        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", maxWidth: "100%" }}>
           {(["all", "global", "project", "extension"] as const).map((f) => {
             const count =
               f === "all" ? data.skills.length : (sourceCounts[f] ?? 0);
@@ -184,8 +311,71 @@ export function SkillsTab({ onError }: Props) {
           >
             {data.disableAll ? t("settings.skills.enableAll") : t("settings.skills.disableAll")}
           </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.md,.markdown"
+            onChange={(e) => void handleImportFile(e)}
+            style={{ display: "none" }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy}
+            className="settings-tab"
+            title="Import skills (.json bundle or SKILL.md)"
+            style={{
+              fontSize: 11,
+              padding: "2px 8px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              cursor: busy ? "not-allowed" : "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <Upload size={11} />
+            <span>Import</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportAll()}
+            disabled={busy}
+            className="settings-tab"
+            title="Export all global & project skills as JSON bundle"
+            style={{
+              fontSize: 11,
+              padding: "2px 8px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              cursor: busy ? "not-allowed" : "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <Download size={11} />
+            <span>Export</span>
+          </button>
         </div>
       </div>
+      )}
+
+      {!editingSkill && notice && (
+        <div
+          className="settings-hint"
+          style={{
+            marginBottom: 8,
+            padding: "6px 10px",
+            borderRadius: 6,
+            background: "var(--bg-glass)",
+            border: "1px solid var(--border)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          {notice}
+        </div>
       )}
 
       {/* ── Skills list or inline editor ──────────────────────────── */}
@@ -213,6 +403,7 @@ export function SkillsTab({ onError }: Props) {
                 skill={skill}
                 onToggle={(next) => void handleToggle(skill, next)}
                 onEdit={() => setEditingSkill(skill)}
+                onExport={() => void handleExportOne(skill)}
                 disabled={busy}
               />
             ))}
@@ -229,11 +420,13 @@ function SkillCard({
   skill,
   onToggle,
   onEdit,
+  onExport,
   disabled,
 }: {
   skill: SkillSummary;
   onToggle: (enabled: boolean) => void;
   onEdit: () => void;
+  onExport: () => void;
   disabled: boolean;
 }) {
   const { t } = useI18n();
@@ -303,6 +496,24 @@ function SkillCard({
               marginBottom: 4,
             }}
           >
+            <button
+              type="button"
+              onClick={onExport}
+              disabled={disabled}
+              title="Export this skill"
+              style={{
+                fontSize: 10,
+                padding: "2px 8px",
+                borderRadius: 4,
+                border: "1px solid var(--border-color)",
+                background: "transparent",
+                color: "var(--text-secondary)",
+                cursor: disabled ? "not-allowed" : "pointer",
+                fontWeight: 600,
+              }}
+            >
+              Export
+            </button>
             <button
               onClick={onEdit}
               disabled={skill.source === "extension"}
