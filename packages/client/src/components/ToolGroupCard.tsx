@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { ChatMarkdown, HighlightedCode } from "./ChatMarkdown";
+import { copyTextToClipboard } from "../lib/clipboard";
 import { ChatEditDiff } from "./ChatEditDiff";
 import { toolPreviewFromArgs } from "../lib/tool-call-pairing";
 import { usePreferencesStore } from "../stores/preferences-store";
@@ -834,7 +835,7 @@ function ToolCodeCopyButton({ code }: { code: string }) {
 			className="tool-timeline-copy-btn"
 			onClick={(e) => {
 				e.stopPropagation();
-				void navigator.clipboard?.writeText(code).catch(() => {});
+				void copyTextToClipboard(code);
 				setCopied(true);
 				window.setTimeout(() => setCopied(false), 1200);
 			}}

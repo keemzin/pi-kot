@@ -43,6 +43,7 @@ import { ImagePreviewModal } from "./components/ImagePreviewModal";
 import { RightPanelRail } from "./components/RightPanelRail";
 import { MobileActionsSheet } from "./components/MobileActionsSheet";
 import { confirmDialog } from "./stores/dialog-store";
+import { copyTextToClipboard } from "./lib/clipboard";
 import { SessionList, type ProjectBadgeInfo } from "./components/SessionList";
 import { ThinkingIndicator } from "./components/ThinkingIndicator";
 import { AddProjectDialog } from "./components/AddProjectDialog";
@@ -168,6 +169,16 @@ export function App() {
     left: number;
     right: number;
   } | undefined>(undefined);
+  const [headerMenuAnchorRect, setHeaderMenuAnchorRect] = useState<{
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+  } | undefined>(undefined);
+  const [headerRenaming, setHeaderRenaming] = useState(false);
+  const [headerRenameValue, setHeaderRenameValue] = useState("");
+  const [copiedSessionId, setCopiedSessionId] = useState(false);
+  const headerRenameInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedProjectId, setCopiedProjectId] = useState<string | undefined>(undefined);
 
   // Load sessions for all projects so "All sessions" shows every workspace's chats.
@@ -226,12 +237,13 @@ export function App() {
       : allSessionsSorted;
   const archiveTargetProjectId = scopedProjectId ?? activeProjectId ?? projects[0]?.id;
 
-  // Close project options menu on outside click, Escape, resize, or scroll
+  // Close project / session header menus on outside click, Escape, resize, or scroll
   useEffect(() => {
-    if (!activeMenuProjectId) return;
+    if (!activeMenuProjectId && !headerMenuAnchorRect) return;
     const closeMenu = () => {
       setActiveMenuProjectId(undefined);
       setMenuAnchorRect(undefined);
+      setHeaderMenuAnchorRect(undefined);
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeMenu();
@@ -246,7 +258,14 @@ export function App() {
       window.removeEventListener("resize", closeMenu);
       document.removeEventListener("scroll", closeMenu, true);
     };
-  }, [activeMenuProjectId]);
+  }, [activeMenuProjectId, headerMenuAnchorRect]);
+
+  // Reset inline header rename & menu when switching sessions
+  useEffect(() => {
+    setHeaderRenaming(false);
+    setHeaderMenuAnchorRect(undefined);
+    setCopiedSessionId(false);
+  }, [activeSessionId]);
 
   // Pressing "/" focuses project search filter when not in an input
   useEffect(() => {
@@ -1043,7 +1062,7 @@ export function App() {
                                   type="button"
                                   className="project-context-menu-item"
                                   onClick={() => {
-                                    void navigator.clipboard.writeText(project.path!);
+                                    void copyTextToClipboard(project.path!);
                                     setCopiedProjectId(project.id);
                                     setTimeout(() => setCopiedProjectId(undefined), 1500);
                                     setActiveMenuProjectId(undefined);
@@ -1374,7 +1393,26 @@ export function App() {
                 </svg>
               )}
             </button>
-            {activeSessionId !== undefined && (
+            {activeSessionId !== undefined && (() => {
+              const activeSession = sessions.find(s => s.sessionId === activeSessionId);
+              const activeSessionName = activeSession?.name ?? `session ${activeSessionId.slice(0, 8)}`;
+              const startHeaderRename = () => {
+                setHeaderMenuAnchorRect(undefined);
+                setHeaderRenameValue(activeSession?.name ?? "");
+                setHeaderRenaming(true);
+                window.setTimeout(() => {
+                  headerRenameInputRef.current?.focus();
+                  headerRenameInputRef.current?.select();
+                }, 0);
+              };
+              const commitHeaderRename = () => {
+                const trimmed = headerRenameValue.trim();
+                if (trimmed.length > 0 && trimmed !== activeSession?.name) {
+                  void useSessionStore.getState().renameSession(activeSessionId, trimmed);
+                }
+                setHeaderRenaming(false);
+              };
+              return (
               <>
                 <span
                   style={{
@@ -1382,13 +1420,45 @@ export function App() {
                     fontWeight: 500,
                     color: "var(--text-secondary)",
                     marginLeft: "8px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    minWidth: 0,
                   }}
                 >
                   {activeProjectId !== undefined && projects.find(p => p.id === activeProjectId)?.name
-                    ? <><span style={{ color: "var(--text-dim)" }}>{projects.find(p => p.id === activeProjectId)!.name.toLowerCase()}</span><span style={{ color: "var(--text-ghost)", margin: "0 4px" }}>/</span></>
+                    ? <><span style={{ color: "var(--text-dim)", flexShrink: 0 }}>{projects.find(p => p.id === activeProjectId)!.name.toLowerCase()}</span><span style={{ color: "var(--text-ghost)", margin: "0 4px", flexShrink: 0 }}>/</span></>
                     : null
                   }
-                  {sessions.find(s => s.sessionId === activeSessionId)?.name ?? `session ${activeSessionId.slice(0, 8)}`}
+                  {headerRenaming ? (
+                    <input
+                      ref={headerRenameInputRef}
+                      type="text"
+                      className="header-rename-input"
+                      value={headerRenameValue}
+                      onChange={(e) => setHeaderRenameValue(e.target.value)}
+                      onBlur={commitHeaderRename}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitHeaderRename();
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          setHeaderRenaming(false);
+                        }
+                      }}
+                      aria-label="Session name"
+                    />
+                  ) : (
+                    <span
+                      className="header-session-title"
+                      onDoubleClick={() => {
+                        if (!isMobile) startHeaderRename();
+                      }}
+                      title={isMobile ? activeSessionName : `${activeSessionName} (double-click to rename)`}
+                    >
+                      {activeSessionName}
+                    </span>
+                  )}
                 </span>
                 {!isMobile && (
                 <button
@@ -1405,20 +1475,78 @@ export function App() {
                   </svg>
                 </button>
                 )}
-                {!isMobile && activeProjectId !== undefined && (
+                {!isMobile && (
                   <button
                     type="button"
-                    onClick={() => setShowPrompt((v) => !v)}
-                    title="System prompt for this project"
-                    className={`header-btn${showPrompt ? " active" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setHeaderMenuAnchorRect((prev) =>
+                        prev
+                          ? undefined
+                          : { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+                      );
+                    }}
+                    title="Session actions"
+                    aria-label="Session actions"
+                    aria-expanded={Boolean(headerMenuAnchorRect)}
+                    className={`header-btn${headerMenuAnchorRect ? " active" : ""}`}
                   >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z" />
-                    </svg>
+                    <MoreHorizontal size={14} />
                   </button>
                 )}
+                {headerMenuAnchorRect && createPortal(
+                  <div
+                    className="project-context-menu"
+                    style={{
+                      position: "fixed",
+                      top: headerMenuAnchorRect.bottom + 4,
+                      left: Math.max(8, Math.min(headerMenuAnchorRect.left, window.innerWidth - 188)),
+                      right: "auto",
+                      width: 180,
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className="project-context-menu-item"
+                      onClick={startHeaderRename}
+                    >
+                      <SquarePen size={13} />
+                      <span>Rename</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="project-context-menu-item"
+                      onClick={() => {
+                        void copyTextToClipboard(activeSessionId);
+                        setCopiedSessionId(true);
+                        window.setTimeout(() => {
+                          setCopiedSessionId(false);
+                          setHeaderMenuAnchorRect(undefined);
+                        }, 550);
+                      }}
+                    >
+                      {copiedSessionId ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedSessionId ? "Copied ID" : "Copy session ID"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="project-context-menu-item is-danger"
+                      onClick={() => {
+                        setHeaderMenuAnchorRect(undefined);
+                        void useSessionStore.getState().archiveSession(activeSessionId);
+                      }}
+                    >
+                      <Archive size={13} />
+                      <span>Archive</span>
+                    </button>
+                  </div>,
+                  document.body,
+                )}
               </>
-            )}
+              );
+            })()}
           </div>
           <div className="header-right rail-mobile-only">
             <div className="ctx-popover-anchor">

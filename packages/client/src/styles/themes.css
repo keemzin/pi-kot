@@ -3839,6 +3839,35 @@ strong {
 	border-color: var(--accent-subtle-border, transparent);
 }
 
+.header-session-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+	border-radius: var(--radius-sm);
+	padding: 1px 4px;
+	margin: -1px -4px;
+	cursor: text;
+}
+
+.header-session-title:hover {
+	background: var(--bg-glass-hover);
+}
+
+.header-rename-input {
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--text-primary);
+	background: var(--bg-solid);
+	border: 1px solid var(--accent);
+	border-radius: var(--radius-sm);
+	padding: 1px 6px;
+	min-width: 140px;
+	max-width: 280px;
+	outline: none;
+}
+
 /* ── Mobile header overflow ── */
 @media (max-width: 600px) {
 	.header {

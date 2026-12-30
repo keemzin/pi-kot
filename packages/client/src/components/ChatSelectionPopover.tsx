@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, Copy, MessageSquareQuote } from "lucide-react";
 import { useSelectionBridge } from "../stores/selection-bridge";
 import { useLayoutStore } from "../stores/layout-store";
+import { copyTextToClipboard } from "../lib/clipboard";
 
 const MAX_QUOTE_CHARS = 2000;
 const POPOVER_HALF_W = 92;
@@ -156,7 +157,7 @@ export function ChatSelectionPopover({
 
   const handleCopy = () => {
     if (!popover) return;
-    void navigator.clipboard?.writeText(popover.text).catch(() => {});
+    void copyTextToClipboard(popover.text);
     setCopied(true);
     setTimeout(() => {
       setCopied(false);
