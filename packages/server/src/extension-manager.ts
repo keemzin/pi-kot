@@ -103,6 +103,17 @@ function npmPackagePath(): string {
 const knownExtensions: Omit<RecommendedExtension, "installed">[] = [
   // ── Tools ──
   {
+    id: "donsetch",
+    name: "donsetch",
+    description:
+      "Keyless local web toolkit for pi — web_search, web_fetch (pages & PDFs as Markdown), web_crawl, and web_screenshot with no API keys required.",
+    package: "npm:donsetch",
+    category: "tools",
+    verified: true,
+    enablesFeatures: ["Keyless web search, fetch, crawl, and screenshots"],
+    icon: "🧭",
+  },
+  {
     id: "pi-web-access",
     name: "pi-web-access",
     description:
@@ -112,16 +123,6 @@ const knownExtensions: Omit<RecommendedExtension, "installed">[] = [
     verified: true,
     enablesFeatures: ["Web search in agent sessions"],
     icon: "🌐",
-  },
-  {
-    id: "pi-playwright",
-    name: "pi-playwright",
-    description:
-      "Automated browser testing and web scraping via Playwright. Steer the agent through real web UI.",
-    package: "npm:pi-playwright",
-    category: "tools",
-    enablesFeatures: ["Browser automation in agent sessions"],
-    icon: "🎭",
   },
   {
     id: "pi-vision-tool",

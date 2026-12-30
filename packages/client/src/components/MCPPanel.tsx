@@ -12,7 +12,7 @@ const EXPOSURE_OPTIONS: Array<{ value: McpExposure; label: string; hint: string 
 import { SlidePanel } from "./SlidePanel";
 import { useI18n } from "../hooks/useI18n";
 
-export function MCPPanel({ onClose }: { onClose: () => void }) {
+export function McpTab() {
   const { t } = useI18n();
   const settings = useMcpStore((s) => s.settings);
   const globalServers = useMcpStore((s) => s.globalServers);
@@ -71,8 +71,7 @@ export function MCPPanel({ onClose }: { onClose: () => void }) {
   const serverEntries = Object.entries(globalServers);
 
   return (
-    <SlidePanel open onClose={onClose} title={t("settings.mcp.title")} style={{ maxWidth: "520px" }}>
-      <div style={{ padding: "12px 16px 16px" }}>
+      <div>
           {error !== null && (
             <div className="mcp-error">{error}</div>
           )}
@@ -186,6 +185,16 @@ export function MCPPanel({ onClose }: { onClose: () => void }) {
             </>
           )}
         </div>
+  );
+}
+
+export function MCPPanel({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <SlidePanel open onClose={onClose} title={t("settings.mcp.title")} style={{ maxWidth: "520px" }}>
+      <div style={{ padding: "12px 16px 16px" }}>
+        <McpTab />
+      </div>
     </SlidePanel>
   );
 }

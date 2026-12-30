@@ -4960,6 +4960,50 @@ strong {
 	max-width: 80%;
 }
 
+.user-msg-quote {
+	margin: 0 0 8px;
+	padding: 7px 11px;
+	border-left: 2px solid color-mix(in srgb, currentColor 42%, transparent);
+	border-radius: 2px 8px 8px 2px;
+	background: color-mix(in srgb, currentColor 11%, transparent);
+	color: color-mix(in srgb, currentColor 82%, transparent);
+	font-size: 0.92em;
+	font-weight: 400;
+	line-height: 1.48;
+	white-space: pre-wrap;
+}
+
+.user-msg-quote:last-child {
+	margin-bottom: 0;
+}
+
+.user-msg-plain {
+	display: block;
+}
+
+.user-msg-plain + .user-msg-quote {
+	margin-top: 8px;
+}
+
+.user-bubble-text:not(.is-expanded) .user-msg-quote {
+	margin: 0 0 3px;
+	padding: 2px 8px;
+	border-left-width: 2px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.user-bubble-text:not(.is-expanded).has-plain .user-msg-quote {
+	width: 0;
+	min-width: 100%;
+	box-sizing: border-box;
+}
+
+.user-bubble-text:not(.is-expanded):not(.has-plain) .user-msg-quote {
+	max-width: 100%;
+}
+
 .message-bubble.assistant {
 	flex: 1;
 	min-width: 0;

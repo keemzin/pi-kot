@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeSelectionPopoverPosition } from "./ChatSelectionPopover";
+import { computeSelectionPopoverPosition, formatSelectionAsQuote } from "./ChatSelectionPopover";
 
 describe("computeSelectionPopoverPosition", () => {
   it("positions above the selection on desktop when there is room", () => {
@@ -68,5 +68,13 @@ describe("computeSelectionPopoverPosition", () => {
       isTouch: true,
     });
     expect(rightPos.left).toBe(288);
+  });
+});
+
+describe("formatSelectionAsQuote", () => {
+  it("prefixes non-empty lines with '> ' and blank lines with '>'", () => {
+    expect(formatSelectionAsQuote("Web\n\n  web_search — ranked")).toBe(
+      "> Web\n>\n>   web_search — ranked\n\n",
+    );
   });
 });

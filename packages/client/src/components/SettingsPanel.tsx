@@ -26,6 +26,7 @@ import { AgentTab } from "./settings/AgentTab";
 import { GeneralTab } from "./settings/GeneralTab";
 import { PackagesTab } from "./PackagesTab";
 import { SkillsTab } from "./SkillsTab";
+import { McpTab } from "./MCPPanel";
 import { TunnelTab } from "./TunnelTab";
 import { useSessionStore } from "../stores/session-store";
 import { useI18n } from "../hooks/useI18n";
@@ -37,17 +38,17 @@ export type SettingsTab =
   | "agent"
   | "packages"
   | "skills"
+  | "mcp"
   | "tunnel"
   | "general";
 
 interface Props {
   onClose: () => void;
   initialTab?: SettingsTab;
-  onOpenMCP?: () => void;
 }
 
 interface NavItem {
-  id: SettingsTab | "mcp";
+  id: SettingsTab;
   label: string;
   description: string;
   keywords: string;
@@ -59,7 +60,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-export function SettingsPanel({ onClose, initialTab, onOpenMCP }: Props) {
+export function SettingsPanel({ onClose, initialTab }: Props) {
   const { t } = useI18n();
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? "appearance");
   const [mobileDetailOpen, setMobileDetailOpen] = useState(initialTab !== undefined);
@@ -105,16 +106,14 @@ export function SettingsPanel({ onClose, initialTab, onOpenMCP }: Props) {
         keywords: "skills prompt rules enable disable",
         icon: <Sparkles size={15} />,
       },
-    ];
-    if (onOpenMCP) {
-      extensionItems.push({
+      {
         id: "mcp",
         label: "MCP Servers",
         description: "Configure Model Context Protocol tools",
         keywords: "mcp servers tools stdio http sse",
         icon: <Plug size={15} />,
-      });
-    }
+      },
+    ];
 
     return [
       {
@@ -180,7 +179,7 @@ export function SettingsPanel({ onClose, initialTab, onOpenMCP }: Props) {
         ],
       },
     ];
-  }, [t, onOpenMCP]);
+  }, [t]);
 
   const filteredGroups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -208,11 +207,7 @@ export function SettingsPanel({ onClose, initialTab, onOpenMCP }: Props) {
     return undefined;
   }, [groups, tab]);
 
-  const selectItem = (id: SettingsTab | "mcp") => {
-    if (id === "mcp") {
-      onOpenMCP?.();
-      return;
-    }
+  const selectItem = (id: SettingsTab) => {
     setError(undefined);
     setTab(id);
     if (isMobile) setMobileDetailOpen(true);
@@ -229,6 +224,7 @@ export function SettingsPanel({ onClose, initialTab, onOpenMCP }: Props) {
         <PackagesTab onError={setError} projectPath={projectPath} />
       )}
       {tab === "skills" && <SkillsTab onError={setError} />}
+      {tab === "mcp" && <McpTab />}
       {tab === "tunnel" && <TunnelTab />}
       {tab === "general" && <GeneralTab />}
     </>

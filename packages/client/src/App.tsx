@@ -17,7 +17,7 @@ import {
   History,
   Blocks,
   Settings,
-  LogOut,
+  Sparkles,
   RotateCcw,
   Unplug,
 } from "lucide-react";
@@ -27,9 +27,8 @@ import { ChatInput } from "./components/ChatInput";
 import { AskUserQuestionPanel } from "./components/AskUserQuestionPanel";
 
 import { ContextInspectPopover, useContextData, ContextPill } from "./components/ContextBar";
-import { MCPPanel } from "./components/MCPPanel";
 import { SessionTreePanel } from "./components/SessionTreePanel";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
 import { FileExplorer } from "./components/FileExplorer";
 import { FileViewerPanel } from "./components/FileViewerPanel";
 import { ArtifactViewer } from "./components/ArtifactViewer";
@@ -178,6 +177,7 @@ export function App() {
   const [headerRenaming, setHeaderRenaming] = useState(false);
   const [headerRenameValue, setHeaderRenameValue] = useState("");
   const [copiedSessionId, setCopiedSessionId] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const headerRenameInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedProjectId, setCopiedProjectId] = useState<string | undefined>(undefined);
 
@@ -357,6 +357,14 @@ export function App() {
     setShowAddProjectDialog, setExplorerTab, toggleExplorerTab,
     setIsMobile,
   } = useLayoutStore();
+  // Route any showMCP trigger (e.g. `/mcp` slash command) straight into Settings → MCP Servers
+  useEffect(() => {
+    if (showMCP) {
+      setShowMCP(false);
+      setSettingsInitialTab("mcp");
+      setShowSettings(true);
+    }
+  }, [showMCP, setShowMCP, setShowSettings]);
   const viewerTabs = useLayoutStore((s) => s.viewerTabs);
   const swipeToOpenSidebar = usePreferencesStore((s) => s.swipeToOpenSidebar);
   const [viewerMinimized, setViewerMinimized] = useState(false);
@@ -1340,7 +1348,7 @@ export function App() {
         <div className="sidebar-footer">
           <button
             type="button"
-            onClick={() => { setShowSettings(true); setSidebarCollapsed(true); }}
+            onClick={() => { setSettingsInitialTab(undefined); setShowSettings(true); setSidebarCollapsed(true); }}
             className="sidebar-footer-icon-btn"
             title={t("sidebar.nav.settings")}
             aria-label={t("sidebar.nav.settings")}
@@ -1349,7 +1357,7 @@ export function App() {
           </button>
           <button
             type="button"
-            onClick={() => { setShowMCP(true); setSidebarCollapsed(true); }}
+            onClick={() => { setSettingsInitialTab("mcp"); setShowSettings(true); setSidebarCollapsed(true); }}
             className="sidebar-footer-icon-btn"
             title={t("sidebar.nav.mcp")}
             aria-label={t("sidebar.nav.mcp")}
@@ -1358,12 +1366,12 @@ export function App() {
           </button>
           <button
             type="button"
-            onClick={() => { handleClearToken(); setSidebarCollapsed(true); }}
-            className="sidebar-footer-icon-btn is-muted"
-            title={t("sidebar.nav.signOut")}
-            aria-label={t("sidebar.nav.signOut")}
+            onClick={() => { setSettingsInitialTab("skills"); setShowSettings(true); setSidebarCollapsed(true); }}
+            className="sidebar-footer-icon-btn"
+            title={t("settings.tabs.skills") || "Skills"}
+            aria-label={t("settings.tabs.skills") || "Skills"}
           >
-            <LogOut size={14} strokeWidth={1.75} />
+            <Sparkles size={14} strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -1781,9 +1789,9 @@ export function App() {
               runningProcessesCount={runningProcessesCount}
               hasArtifacts={hasArtifacts}
               showMCP={showMCP}
-              onOpenMCP={() => setShowMCP(true)}
+              onOpenMCP={() => { setSettingsInitialTab("mcp"); setShowSettings(true); }}
               showSettings={showSettings}
-              onOpenSettings={() => setShowSettings(true)}
+              onOpenSettings={() => { setSettingsInitialTab(undefined); setShowSettings(true); }}
               onSignOut={handleClearToken}
             />
           )}
@@ -2043,10 +2051,10 @@ export function App() {
       {showSettings && (
         <ErrorBoundary label="SettingsPanel" compact>
           <SettingsPanel
-            onClose={() => setShowSettings(false)}
-            onOpenMCP={() => {
+            initialTab={settingsInitialTab}
+            onClose={() => {
               setShowSettings(false);
-              setShowMCP(true);
+              setSettingsInitialTab(undefined);
             }}
           />
         </ErrorBoundary>
@@ -2093,12 +2101,6 @@ export function App() {
         </ErrorBoundary>
       )}
 
-      {showMCP && (
-        <ErrorBoundary label="MCPPanel" compact>
-          <MCPPanel onClose={() => setShowMCP(false)} />
-        </ErrorBoundary>
-      )}
-
       {isMobile && (
         <MobileActionsSheet
           open={showMobileActions}
@@ -2115,8 +2117,8 @@ export function App() {
           onOpenTerminal={() => { setShowTerminal(true); setSidebarCollapsed(true); }}
           onOpenProcesses={() => toggleExplorerTab("processes")}
           onOpenSystemPrompt={() => setShowPrompt(true)}
-          onOpenMCP={() => setShowMCP(true)}
-          onOpenSettings={() => setShowSettings(true)}
+          onOpenMCP={() => { setSettingsInitialTab("mcp"); setShowSettings(true); }}
+          onOpenSettings={() => { setSettingsInitialTab(undefined); setShowSettings(true); }}
           onSignOut={handleClearToken}
         />
       )}

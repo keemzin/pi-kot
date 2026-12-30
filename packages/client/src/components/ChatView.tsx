@@ -623,6 +623,80 @@ function renderUserRefs(text: string): React.ReactNode {
 	return nodes;
 }
 
+export interface UserTextSegment {
+	kind: "text" | "quote";
+	text: string;
+}
+
+/**
+ * Split user message text into plain segments and contiguous Markdown `>` quote
+ * blocks (e.g. inserted by "Add to chat") without mutating raw SDK text.
+ */
+export function splitUserQuoteSegments(text: string): UserTextSegment[] {
+	const lines = text.split(/\r?\n/);
+	const segments: UserTextSegment[] = [];
+	let mode: "text" | "quote" | null = null;
+	let buf: string[] = [];
+
+	const flush = (): void => {
+		if (!mode || buf.length === 0) return;
+		if (mode === "quote") {
+			// Trim empty outer lines inside the quote block
+			let start = 0;
+			let end = buf.length;
+			while (start < end && buf[start]!.trim() === "") start++;
+			while (end > start && buf[end - 1]!.trim() === "") end--;
+			const joined = buf.slice(start, end).join("\n");
+			if (joined.length > 0) {
+				segments.push({ kind: "quote", text: joined });
+			}
+		} else {
+			// Drop leading/trailing blank separator lines adjacent to quote blocks
+			let start = 0;
+			let end = buf.length;
+			if (segments.length > 0) {
+				while (start < end && buf[start]!.trim() === "") start++;
+			}
+			const joined = buf.slice(start, end).join("\n");
+			if (joined.trim().length > 0) {
+				segments.push({ kind: "text", text: joined.replace(/\n+$/, "") });
+			}
+		}
+		buf = [];
+	};
+
+	for (const line of lines) {
+		const isQuote = /^\s*>/.test(line);
+		const nextMode: "text" | "quote" = isQuote ? "quote" : "text";
+		if (mode !== null && mode !== nextMode) {
+			flush();
+		}
+		mode = nextMode;
+		buf.push(isQuote ? line.replace(/^\s*>\s?/, "") : line);
+	}
+	flush();
+	return segments;
+}
+
+function renderUserTextWithQuotes(text: string): React.ReactNode {
+	const segs = splitUserQuoteSegments(text);
+	if (segs.length === 0) return null;
+	if (segs.length === 1 && segs[0]!.kind === "text") {
+		return renderUserRefs(text);
+	}
+	return segs.map((seg, i) =>
+		seg.kind === "quote" ? (
+			<blockquote key={`q${i}`} className="user-msg-quote">
+				{renderUserRefs(seg.text)}
+			</blockquote>
+		) : (
+			<span key={`t${i}`} className="user-msg-plain">
+				{renderUserRefs(seg.text)}
+			</span>
+		),
+	);
+}
+
 function renderStopReasonNotice(
 	lastAssistant: Record<string, unknown> | undefined,
 	isLiveStreamingTurn: boolean,
@@ -672,12 +746,21 @@ const UserMessageBubble = memo(function UserMessageBubble({
 	const [isLong, setIsLong] = useState(false);
 	const textRef = useRef<HTMLDivElement>(null);
 
+	const segs = useMemo(() => splitUserQuoteSegments(text), [text]);
+	const hasMultilineQuote = segs.some(
+		(s) => s.kind === "quote" && s.text.includes("\n"),
+	);
+	const hasPlain = segs.some((s) => s.kind === "text");
+
 	useEffect(() => {
 		const el = textRef.current;
 		if (!el) return;
 		const check = () => {
 			if (!expanded) {
-				setIsLong(el.scrollHeight > el.clientHeight);
+				const quoteEl = el.querySelector<HTMLElement>(".user-msg-quote");
+				const quoteOverflow =
+					quoteEl !== null && quoteEl.scrollWidth > quoteEl.clientWidth + 1;
+				setIsLong(el.scrollHeight > el.clientHeight || quoteOverflow);
 			}
 		};
 		check();
@@ -687,7 +770,7 @@ const UserMessageBubble = memo(function UserMessageBubble({
 	}, [text, expanded]);
 
 	const hasImages = images !== undefined && images.length > 0;
-	const canToggle = isLong || hasImages;
+	const canToggle = isLong || hasImages || hasMultilineQuote;
 
 	return (
 		<div className={`message-row user${animated ? " msg-enter" : ""}`}>
@@ -696,7 +779,7 @@ const UserMessageBubble = memo(function UserMessageBubble({
 				{isFollowUp && <span className="steer-tag">{t("chat.followUp")}</span>}
 				<div
 					ref={textRef}
-					className={`user-bubble-text${expanded ? " is-expanded" : ""}`}
+					className={`user-bubble-text${expanded ? " is-expanded" : ""}${hasPlain ? " has-plain" : ""}`}
 					style={
 						{
 							overflow: "hidden",
@@ -712,7 +795,7 @@ const UserMessageBubble = memo(function UserMessageBubble({
 						} as React.CSSProperties
 					}
 				>
-					{renderUserRefs(text)}
+					{renderUserTextWithQuotes(text)}
 				</div>
 				{hasImages && expanded && (
 					<div className="user-images-below">
@@ -2669,7 +2752,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 								{isSteer && <span className="steer-tag">{t("chat.steer")}</span>}
 								{isFollowUp && <span className="steer-tag">{t("chat.followUp")}</span>}
 								<UserImages images={extractImages(currentUser.content)} />
-								{text}
+								{renderUserTextWithQuotes(text)}
 							</div>
 						</div>
 						{text.length > 0 && (

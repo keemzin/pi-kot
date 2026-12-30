@@ -73,7 +73,7 @@ export function formatSelectionAsQuote(raw: string): string {
       : trimmed;
   return `${clipped
     .split(/\r?\n/)
-    .map((line) => `> ${line}`)
+    .map((line) => (line.trim().length === 0 ? ">" : `> ${line}`))
     .join("\n")}\n\n`;
 }
 

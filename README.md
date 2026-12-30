@@ -266,8 +266,8 @@ Some features only appear **after** installing the corresponding extension. Head
 
 | Extension | Package | Unlocks |
 | --- | --- | --- |
+| **donsetch** 🧭 | `npm:donsetch` | Keyless web search, fetch (pages/PDFs as Markdown), bounded crawl, and screenshots — no API keys required |
 | **pi-web-access** 🌐 | `npm:pi-web-access` | Web search, content extraction, API interaction tools for the agent |
-| **pi-playwright** 🎭 | `npm:pi-playwright` | Browser automation — the agent can interact with real web UI |
 | **pi-vision-tool** 👁️ | `npm:pi-vision-tool` | **Vision agent selection** — non-vision models can delegate `describe_image` to a vision-capable model; full vision settings exposed in Extensions → Packages and slash commands (`/vision config`, `/vision show`, etc.) |
 | **pi-rewind** ⏪ | `npm:@ayulab/pi-rewind` | **Session revert** — checkpoint, rewind, and branch from any prior state |
 
