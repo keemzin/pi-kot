@@ -4,13 +4,13 @@ plugins {
 
 android {
     namespace = "com.pikot.android"
-    compileSdk = 37
+    compileSdk = 36
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "com.pikot.android"
         minSdk = 29
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 1
         versionName = "1.9.0"
         ndk { abiFilters += "arm64-v8a" }
