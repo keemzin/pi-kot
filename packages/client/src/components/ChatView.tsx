@@ -750,6 +750,7 @@ const UserMessageBubble = memo(function UserMessageBubble({
 	const hasMultilineQuote = segs.some(
 		(s) => s.kind === "quote" && s.text.includes("\n"),
 	);
+	const hasQuote = segs.some((s) => s.kind === "quote");
 	const hasPlain = segs.some((s) => s.kind === "text");
 
 	useEffect(() => {
@@ -784,7 +785,7 @@ const UserMessageBubble = memo(function UserMessageBubble({
 						{
 							overflow: "hidden",
 							transition: "max-height 0.25s ease",
-							maxHeight: !expanded ? "4em" : "4000px",
+							maxHeight: !expanded ? (hasQuote ? "3.2em" : "2.62em") : "4000px",
 							...(!expanded
 								? {
 										display: "-webkit-box",

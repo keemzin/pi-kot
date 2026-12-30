@@ -980,6 +980,10 @@
 }
 
 /* ═══ Base Body ═══ */
+html {
+	background: var(--bg-solid);
+}
+
 body {
 	font-family:
 		"SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
@@ -16076,29 +16080,6 @@ strong {
 }
 
 @media (max-width: 600px) {
-  .sticky-user-header {
-    padding-top: 2px;
-  }
-  .sticky-user-header::after {
-    bottom: -6px;
-    height: 6px;
-  }
-  .sticky-user-header .message-row.user {
-    padding: 2px 0;
-  }
-  .sticky-user-header .message-bubble.user {
-    padding: 6px 12px;
-    font-size: 13px;
-    border-radius: 12px;
-    max-width: 94%;
-  }
-  .sticky-user-header .user-bubble-text:not(.is-expanded) {
-    -webkit-line-clamp: 1 !important;
-    max-height: 1.4em !important;
-  }
-  .sticky-user-header .user-bubble-footer-row {
-    margin-top: 2px;
-  }
   .code-block-header {
     padding: 4px 10px;
   }
