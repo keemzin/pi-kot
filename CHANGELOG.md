@@ -2,6 +2,21 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.7.0] — 2026-12-30
+
+### Highlights & Features
+
+- **Syntax-Highlighted Expanded Tool Views**: Extracted a reusable `HighlightedCode` component (Flexoki light/dark Prism themes) to unwrap `codemode` / `javascript_repl` `code` as JavaScript, `bash` `command` as shell, and `write` `content` by file extension, pretty-print JSON outputs (including `codemode` `Output:` blocks), add per-section copy buttons and language badges, and raise the expanded code box height (`80px` → `280px`) with clean horizontal scrolling.
+- **Mobile Prompt Navigator Bottom Sheet**: Added a compact bottom-right `current/total` pill (`<= 820px`) opening a portal bottom sheet with `↑`/`↓` prev/next stepping, `44px` thumb-friendly rows, and auto-scroll to the active prompt.
+- **Fork Indicators & One-Tap Fork Button**: Added `(Fork)` naming, SDK-first `parentSessionId` tracking with a `GitFork` badge beside session timestamps, and an inline `Fork` button beside message actions (`Copy` / `Save as PNG`) while keeping user message actions subtly visible.
+- **Scrollable Markdown Tables**: Made markdown tables horizontally touch-scrollable (`width: max-content; min-width: 100%`) with readable column widths (`96–320px` desktop, `110–190px` mobile).
+
+### Fixes & Reliability
+
+- **Mobile Selection Popover**: Positioned `Add to chat` **below** selected text on touch devices (`rect.bottom + 44px`) so Android/iOS native copy toolbars and drag handles no longer cover it, with smart fallbacks above the toolbar or docked above the composer.
+- **Trail Accuracy & Stability**: Fixed stuck orange shimmer (`minShimmerActive` cleanup), moved `isSingleStandaloneTool` early return after hooks (prevents Rules of Hooks crash on streaming turns), switched per-tool durations to SDK timestamps / `codemode` nested durations (eliminating browser-clock mismatches), deduplicated `codemode` call previews, and attached interstitial `thinking` blocks to the following step's chunk.
+- **Aborts, Stop Notices & Session Tree Scroll**: Added abort-source logging, deferred `rebuildSessionTools()` while streaming until `agent_end`, added persistent inline stop notices (`aborted`/`error`/`length`), and fixed `SessionTreePanel` scroll containment.
+
 ## [1.6.0] — 2026-12-29
 
 ### Highlights & Features
