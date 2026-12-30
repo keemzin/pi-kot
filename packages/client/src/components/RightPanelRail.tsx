@@ -16,6 +16,7 @@ import { useSessionStore } from "../stores/session-store";
 import type { SessionContextResponse } from "../lib/api-client/types";
 import { ContextInspectPopover, ContextRing } from "./ContextBar";
 import { useI18n } from "../hooks/useI18n";
+import { CHATS_PROJECT_ID } from "../lib/api-client";
 
 interface RightPanelRailProps {
 	activeProjectId: string | undefined;
@@ -251,6 +252,9 @@ export function RightPanelRail({
 					? "warn"
 					: undefined;
 
+	const isChatMode = activeProjectId === CHATS_PROJECT_ID;
+	const showProjectTools = !isChatMode;
+
 	return (
 		<aside className="right-panel-rail" aria-label="Workspace panels">
 			<div className="right-panel-rail-group">
@@ -277,34 +281,38 @@ export function RightPanelRail({
 					)}
 				</div>
 
-				<RailItem
-					id="files"
-					title="Files"
-					description="Browse & edit workspace files"
-					active={explorerTab === "files"}
-					hoveredId={hoveredId}
-					onHover={setHoveredId}
-					onClick={() => onToggleExplorerTab("files")}
-				>
-					<FolderOpen size={16} strokeWidth={1.75} />
-				</RailItem>
+				{showProjectTools && (
+					<>
+						<RailItem
+							id="files"
+							title="Files"
+							description="Browse & edit workspace files"
+							active={explorerTab === "files"}
+							hoveredId={hoveredId}
+							onHover={setHoveredId}
+							onClick={() => onToggleExplorerTab("files")}
+						>
+							<FolderOpen size={16} strokeWidth={1.75} />
+						</RailItem>
 
-				<RailItem
-					id="git"
-					title="Git"
-					description={
-						gitChangedCount > 0
-							? `${gitChangedCount} changed file${gitChangedCount === 1 ? "" : "s"}`
-							: "Changes, diffs & history"
-					}
-					active={explorerTab === "git"}
-					badgeCount={gitChangedCount}
-					hoveredId={hoveredId}
-					onHover={setHoveredId}
-					onClick={() => onToggleExplorerTab("git")}
-				>
-					<GitBranch size={16} strokeWidth={1.75} />
-				</RailItem>
+						<RailItem
+							id="git"
+							title="Git"
+							description={
+								gitChangedCount > 0
+									? `${gitChangedCount} changed file${gitChangedCount === 1 ? "" : "s"}`
+									: "Changes, diffs & history"
+							}
+							active={explorerTab === "git"}
+							badgeCount={gitChangedCount}
+							hoveredId={hoveredId}
+							onHover={setHoveredId}
+							onClick={() => onToggleExplorerTab("git")}
+						>
+							<GitBranch size={16} strokeWidth={1.75} />
+						</RailItem>
+					</>
+				)}
 
 				<RailItem
 					id="artifacts"
@@ -319,47 +327,51 @@ export function RightPanelRail({
 					<Layers size={16} strokeWidth={1.75} />
 				</RailItem>
 
-				<RailItem
-					id="processes"
-					title="Processes"
-					description={
-						runningProcessesCount > 0
-							? `${runningProcessesCount} background job(s) running`
-							: "Background jobs & logs"
-					}
-					active={explorerTab === "processes"}
-					badgeCount={runningProcessesCount}
-					badgeTone="running"
-					hoveredId={hoveredId}
-					onHover={setHoveredId}
-					onClick={() => onToggleExplorerTab("processes")}
-				>
-					<Activity size={16} strokeWidth={1.75} />
-				</RailItem>
+				{showProjectTools && (
+					<>
+						<RailItem
+							id="processes"
+							title="Processes"
+							description={
+								runningProcessesCount > 0
+									? `${runningProcessesCount} background job(s) running`
+									: "Background jobs & logs"
+							}
+							active={explorerTab === "processes"}
+							badgeCount={runningProcessesCount}
+							badgeTone="running"
+							hoveredId={hoveredId}
+							onHover={setHoveredId}
+							onClick={() => onToggleExplorerTab("processes")}
+						>
+							<Activity size={16} strokeWidth={1.75} />
+						</RailItem>
 
-				<RailItem
-					id="terminal"
-					title="Terminal"
-					description="Built-in terminal"
-					active={showTerminal}
-					hoveredId={hoveredId}
-					onHover={setHoveredId}
-					onClick={onToggleTerminal}
-				>
-					<Terminal size={16} strokeWidth={1.75} />
-				</RailItem>
+						<RailItem
+							id="terminal"
+							title="Terminal"
+							description="Built-in terminal"
+							active={showTerminal}
+							hoveredId={hoveredId}
+							onHover={setHoveredId}
+							onClick={onToggleTerminal}
+						>
+							<Terminal size={16} strokeWidth={1.75} />
+						</RailItem>
 
-				<RailItem
-					id="system-prompt"
-					title="System prompt"
-					description="Project prompt addendum"
-					active={explorerTab === "system-prompt"}
-					hoveredId={hoveredId}
-					onHover={setHoveredId}
-					onClick={() => onToggleExplorerTab("system-prompt")}
-				>
-					<Sparkles size={16} strokeWidth={1.75} />
-				</RailItem>
+						<RailItem
+							id="system-prompt"
+							title="System prompt"
+							description="Project prompt addendum"
+							active={explorerTab === "system-prompt"}
+							hoveredId={hoveredId}
+							onHover={setHoveredId}
+							onClick={() => onToggleExplorerTab("system-prompt")}
+						>
+							<Sparkles size={16} strokeWidth={1.75} />
+						</RailItem>
+					</>
+				)}
 			</div>
 
 			<div className="right-panel-rail-group is-bottom">

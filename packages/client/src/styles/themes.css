@@ -2334,6 +2334,13 @@ strong {
 	padding: 0;
 }
 
+.sidebar-scope-pill .project-action-btn {
+	opacity: 0.72;
+	pointer-events: auto;
+}
+
+.sidebar-scope-pill:hover .project-action-btn,
+.sidebar-scope-pill:focus-within .project-action-btn,
 .sidebar-project-row:hover .project-action-btn,
 .sidebar-project-row:focus-within .project-action-btn,
 .sidebar-project-row.menu-open .project-action-btn,
@@ -13180,6 +13187,11 @@ strong {
   background: var(--accent-glow) !important;
   border-color: var(--accent) !important;
   box-shadow: 0 0 10px var(--accent-glow) !important;
+}
+
+.ti-toolbar-btn.active.is-locked:disabled {
+  opacity: 1;
+  cursor: default;
 }
 
 .orchestration-popover-card {

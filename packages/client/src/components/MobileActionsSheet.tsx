@@ -20,6 +20,7 @@ interface MobileActionsSheetProps {
   hasProject: boolean;
   hasSession: boolean;
   hasArtifacts: boolean;
+  isChatMode?: boolean;
   explorerTab: string | undefined;
   terminalOpen: boolean;
   runningProcessesCount: number;
@@ -47,6 +48,7 @@ export function MobileActionsSheet({
   hasProject,
   hasSession,
   hasArtifacts,
+  isChatMode = false,
   explorerTab,
   terminalOpen,
   runningProcessesCount,
@@ -103,36 +105,38 @@ export function MobileActionsSheet({
         </div>
 
         <div className="mobile-actions-grid">
+          {hasProject && !isChatMode && (
+            <button
+              type="button"
+              className={`mobile-actions-tile${explorerTab === "git" ? " is-active" : ""}`}
+              onClick={() => run(onOpenGit)}
+            >
+              <GitBranch size={17} />
+              <span>Git</span>
+            </button>
+          )}
           {hasProject && (
-            <>
-              <button
-                type="button"
-                className={`mobile-actions-tile${explorerTab === "git" ? " is-active" : ""}`}
-                onClick={() => run(onOpenGit)}
-              >
-                <GitBranch size={17} />
-                <span>Git</span>
-              </button>
-              <button
-                type="button"
-                className={`mobile-actions-tile${explorerTab === "artifacts" ? " is-active" : ""}`}
-                onClick={() => run(onOpenArtifacts)}
-              >
-                <span className="mobile-actions-icon-wrap">
-                  <SquareCode size={17} />
-                  {hasArtifacts && <span className="mobile-actions-dot" aria-hidden="true" />}
-                </span>
-                <span>Artifacts</span>
-              </button>
-              <button
-                type="button"
-                className="mobile-actions-tile"
-                onClick={() => run(onOpenSystemPrompt)}
-              >
-                <Sparkles size={17} />
-                <span>Prompt</span>
-              </button>
-            </>
+            <button
+              type="button"
+              className={`mobile-actions-tile${explorerTab === "artifacts" ? " is-active" : ""}`}
+              onClick={() => run(onOpenArtifacts)}
+            >
+              <span className="mobile-actions-icon-wrap">
+                <SquareCode size={17} />
+                {hasArtifacts && <span className="mobile-actions-dot" aria-hidden="true" />}
+              </span>
+              <span>Artifacts</span>
+            </button>
+          )}
+          {hasProject && !isChatMode && (
+            <button
+              type="button"
+              className="mobile-actions-tile"
+              onClick={() => run(onOpenSystemPrompt)}
+            >
+              <Sparkles size={17} />
+              <span>Prompt</span>
+            </button>
           )}
           {hasSession && (
             <>
@@ -166,25 +170,29 @@ export function MobileActionsSheet({
               )}
             </>
           )}
-          <button
-            type="button"
-            className={`mobile-actions-tile${terminalOpen ? " is-active" : ""}`}
-            onClick={() => run(onOpenTerminal)}
-          >
-            <Terminal size={17} />
-            <span>Terminal</span>
-          </button>
-          <button
-            type="button"
-            className={`mobile-actions-tile${explorerTab === "processes" ? " is-active" : ""}`}
-            onClick={() => run(onOpenProcesses)}
-          >
-            <span className="mobile-actions-icon-wrap">
-              <Activity size={17} />
-              {runningProcessesCount > 0 && <span className="mobile-actions-dot" aria-hidden="true" />}
-            </span>
-            <span>Processes</span>
-          </button>
+          {!isChatMode && (
+            <>
+              <button
+                type="button"
+                className={`mobile-actions-tile${terminalOpen ? " is-active" : ""}`}
+                onClick={() => run(onOpenTerminal)}
+              >
+                <Terminal size={17} />
+                <span>Terminal</span>
+              </button>
+              <button
+                type="button"
+                className={`mobile-actions-tile${explorerTab === "processes" ? " is-active" : ""}`}
+                onClick={() => run(onOpenProcesses)}
+              >
+                <span className="mobile-actions-icon-wrap">
+                  <Activity size={17} />
+                  {runningProcessesCount > 0 && <span className="mobile-actions-dot" aria-hidden="true" />}
+                </span>
+                <span>Processes</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="mobile-actions-tile"

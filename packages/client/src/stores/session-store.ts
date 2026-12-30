@@ -1,9 +1,11 @@
 import { create } from "zustand";
 import {
+	CHATS_PROJECT_ID,
 	type SessionSummary,
 	type Project,
 	type ImageContent,
 	createSession,
+	setSessionWebEnabled,
 	listSessions,
 	getSessionMessages,
 	sendPrompt,
@@ -124,6 +126,11 @@ interface SessionActions {
 	setActiveProject: (id: string) => Promise<void>;
 	loadProjectSessions: (projectId: string) => Promise<void>;
 	createAndActivate: (projectId?: string) => Promise<string>;
+	createChatSession: (webEnabled?: boolean) => Promise<string>;
+	setChatWebEnabled: (
+		sessionId: string,
+		webEnabled: boolean,
+	) => Promise<{ ok: boolean; webEnabled: boolean; webToolsAvailable: boolean }>;
 	setActiveSession: (id: string) => Promise<void>;
 	connectSSE: (sessionId: string) => void;
 	sendPrompt: (text: string, images?: ImageContent[]) => Promise<void>;
@@ -214,6 +221,10 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 					/* private */
 				}
 				await get().loadProjectSessions(nextProjectId);
+			}
+			// Always load lightweight Chat sessions too so the sidebar Chats section populates on startup.
+			if (nextProjectId !== CHATS_PROJECT_ID) {
+				void get().loadProjectSessions(CHATS_PROJECT_ID);
 			}
 		} catch (err) {
 			set({
@@ -306,6 +317,120 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 				error: err instanceof Error ? err.message : "Failed to create session",
 			});
 			return "";
+		}
+	},
+
+	createChatSession: async (webEnabled = false) => {
+		set({ loading: true, error: undefined });
+		try {
+			const res = await createSession({
+				projectId: CHATS_PROJECT_ID,
+				mode: "chat",
+				webEnabled,
+			});
+			const summary: SessionSummary = {
+				sessionId: res.sessionId,
+				projectId: CHATS_PROJECT_ID,
+				isLive: true,
+				messageCount: 0,
+				lastActivityAt: res.createdAt,
+				createdAt: res.createdAt,
+				mode: "chat",
+				webEnabled: res.webEnabled ?? webEnabled,
+			};
+			set((s) => {
+				const existing = (s.projectSessions[CHATS_PROJECT_ID] ?? []).filter(
+					(item) => item.sessionId !== res.sessionId,
+				);
+				const nextList = [summary, ...existing];
+				return {
+					activeProjectId: CHATS_PROJECT_ID,
+					sessions: nextList,
+					projectSessions: {
+						...s.projectSessions,
+						[CHATS_PROJECT_ID]: nextList,
+					},
+					activeSessionId: res.sessionId,
+					messages: [],
+					loading: false,
+				};
+			});
+			try {
+				localStorage.setItem(ACTIVE_PROJECT_KEY, CHATS_PROJECT_ID);
+				localStorage.setItem(ACTIVE_SESSION_KEY, res.sessionId);
+			} catch {
+				/* private */
+			}
+			get().connectSSE(res.sessionId);
+			return res.sessionId;
+		} catch (err) {
+			set({
+				loading: false,
+				error: err instanceof Error ? err.message : "Failed to create chat",
+			});
+			return "";
+		}
+	},
+
+	setChatWebEnabled: async (sessionId: string, webEnabled: boolean) => {
+		const updateList = (list: SessionSummary[], val: boolean) =>
+			list.map((item) =>
+				item.sessionId === sessionId ? { ...item, webEnabled: val } : item,
+			);
+		set((s) => ({
+			sessions: updateList(s.sessions, webEnabled),
+			projectSessions: {
+				...s.projectSessions,
+				...(s.projectSessions[CHATS_PROJECT_ID]
+					? {
+							[CHATS_PROJECT_ID]: updateList(
+								s.projectSessions[CHATS_PROJECT_ID]!,
+								webEnabled,
+							),
+						}
+					: {}),
+			},
+		}));
+		try {
+			const res = await setSessionWebEnabled(sessionId, webEnabled);
+			if (res.webEnabled !== webEnabled) {
+				set((s) => ({
+					sessions: updateList(s.sessions, res.webEnabled),
+					projectSessions: {
+						...s.projectSessions,
+						...(s.projectSessions[CHATS_PROJECT_ID]
+							? {
+									[CHATS_PROJECT_ID]: updateList(
+										s.projectSessions[CHATS_PROJECT_ID]!,
+										res.webEnabled,
+									),
+								}
+							: {}),
+					},
+				}));
+			}
+			return {
+				ok: res.ok,
+				webEnabled: res.webEnabled,
+				webToolsAvailable: res.webToolsAvailable,
+			};
+		} catch (err) {
+			set((s) => ({
+				sessions: updateList(s.sessions, !webEnabled),
+				projectSessions: {
+					...s.projectSessions,
+					...(s.projectSessions[CHATS_PROJECT_ID]
+						? {
+								[CHATS_PROJECT_ID]: updateList(
+									s.projectSessions[CHATS_PROJECT_ID]!,
+									!webEnabled,
+								),
+							}
+						: {}),
+				},
+				error: err instanceof Error ? err.message : "Failed to toggle Web search",
+			}));
+			return { ok: false, webEnabled: !webEnabled, webToolsAvailable: true };
 		}
 	},
 

@@ -156,6 +156,8 @@ export async function login(password: string): Promise<LoginResponse> {
 
 // ---- Sessions ----
 
+export const CHATS_PROJECT_ID = "__chats__";
+
 export interface SessionSummary {
   sessionId: string;
   projectId: string;
@@ -166,6 +168,8 @@ export interface SessionSummary {
   messageCount: number;
   supervisorId?: string;
   parentSessionId?: string;
+  mode?: "agent" | "chat";
+  webEnabled?: boolean;
   archivedAt?: string;
   expiresInDays?: number;
 }
@@ -173,12 +177,16 @@ export interface SessionSummary {
 export interface CreateSessionRequest {
   projectId?: string;
   workspacePath?: string;
+  mode?: "agent" | "chat";
+  webEnabled?: boolean;
 }
 
 export interface CreateSessionResponse {
   sessionId: string;
   projectId: string;
   createdAt: string;
+  mode?: "agent" | "chat";
+  webEnabled?: boolean;
 }
 
 export interface SessionMessagesResponse {
@@ -193,6 +201,24 @@ export async function createSession(
   req: CreateSessionRequest = {},
 ): Promise<CreateSessionResponse> {
   return request<CreateSessionResponse>("POST", "/api/v1/sessions", req);
+}
+
+export interface SetSessionWebResponse {
+  ok: boolean;
+  webEnabled: boolean;
+  webToolsAvailable: boolean;
+  webTools: string[];
+}
+
+export async function setSessionWebEnabled(
+  sessionId: string,
+  webEnabled: boolean,
+): Promise<SetSessionWebResponse> {
+  return request<SetSessionWebResponse>(
+    "PATCH",
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/web`,
+    { webEnabled },
+  );
 }
 
 export async function listSessions(

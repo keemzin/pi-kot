@@ -39,6 +39,77 @@ import { readRemoteAgentsFiles, type RemoteAgentsFile } from "./ssh/transport.js
  * in an operational state (the SDK skips resourceLoader.reload()
  * when a pre-built resourceLoader is provided).
  */
+export const CHATS_PROJECT_ID = "__chats__";
+export type SessionMode = "agent" | "chat";
+const SESSION_META_TYPE = "pikot-session-meta";
+
+/** Extension tools allowed when a Chat session has its Web toggle enabled. */
+export const CHAT_WEB_TOOL_NAMES = new Set<string>([
+  "web_search",
+  "web_fetch",
+  "web_crawl",
+  "web_screenshot",
+  "fetch_content",
+  "websearch",
+  "webfetch",
+]);
+
+const CHAT_SYSTEM_PROMPT_PLAIN = "You are a helpful, concise assistant.";
+const CHAT_SYSTEM_PROMPT_WEB =
+  "You are a helpful, concise assistant. You have web tools to search and fetch current information when needed. You do not have access to local files or shell commands.";
+
+export function readSessionChatMeta(
+  sessionManager: SessionManager,
+  projectId?: string,
+): { mode: SessionMode; webEnabled: boolean } {
+  const entries = sessionManager.getEntries();
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i] as { type?: string; customType?: string; data?: unknown };
+    if (e.type === "custom" && e.customType === SESSION_META_TYPE && e.data && typeof e.data === "object") {
+      const d = e.data as { mode?: unknown; webEnabled?: unknown };
+      const mode: SessionMode =
+        d.mode === "chat" || projectId === CHATS_PROJECT_ID ? "chat" : "agent";
+      return { mode, webEnabled: mode === "chat" && d.webEnabled === true };
+    }
+  }
+  return {
+    mode: projectId === CHATS_PROJECT_ID ? "chat" : "agent",
+    webEnabled: false,
+  };
+}
+
+/**
+ * Lightweight DefaultResourceLoader for Chat sessions — strips coding system prompt,
+ * AGENTS.md, skills, prompt templates, and coding extensions for minimal prefill.
+ */
+export async function buildChatResourceLoader(
+  cwd: string,
+  webEnabled: boolean,
+): Promise<DefaultResourceLoader> {
+  const loader = new DefaultResourceLoader({
+    cwd,
+    agentDir: config.piConfigDir,
+    systemPrompt: webEnabled ? CHAT_SYSTEM_PROMPT_WEB : CHAT_SYSTEM_PROMPT_PLAIN,
+    noExtensions: !webEnabled,
+    noSkills: true,
+    noPromptTemplates: true,
+    agentsFilesOverride: () => ({ agentsFiles: [] }),
+  });
+  await loader.reload();
+  return loader;
+}
+
+async function buildChatWebExcludedTools(cwd: string): Promise<string[]> {
+  const extResources = await discoverExtensionResources(cwd);
+  const excluded = new Set<string>();
+  for (const t of extResources.tools) {
+    if (!CHAT_WEB_TOOL_NAMES.has(t.name)) {
+      excluded.add(t.name);
+    }
+  }
+  return Array.from(excluded);
+}
+
 // Web UI context file — tells the agent it's running in a browser
 const webUiContextFile = fileURLToPath(
   new URL("./contexts/web-ui.md", import.meta.url),
@@ -239,6 +310,10 @@ export interface LiveSession {
   unsubscribe: () => void;
   /** The session name set via appendSessionInfo, if any. */
   name: string | undefined;
+  /** Session mode: full coding agent vs lightweight Chat session. */
+  mode?: SessionMode;
+  /** For Chat sessions: whether web search/fetch tools are enabled. */
+  webEnabled?: boolean;
   /** In-memory plan mode toggle state. */
   planModeActive?: boolean;
   /** Deferred tool rebuild requested while the session was actively streaming. */
@@ -312,6 +387,8 @@ export interface DiscoveredSession {
   name?: string;
   /** Parent session UUID extracted from SDK's parentSessionPath header, if forked. */
   parentSessionId?: string;
+  mode?: SessionMode;
+  webEnabled?: boolean;
 }
 
 function extractParentSessionId(parentPath?: string): string | undefined {
@@ -338,6 +415,7 @@ export async function discoverSessionsOnDisk(
       messageCount: info.messageCount,
       name: info.name,
       parentSessionId: extractParentSessionId(info.parentSessionPath),
+      ...(projectId === CHATS_PROJECT_ID ? { mode: "chat" as const } : {}),
     }));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
@@ -358,6 +436,8 @@ export interface UnifiedSession {
   lastActivityAt: Date;
   messageCount: number;
   parentSessionId?: string;
+  mode?: SessionMode;
+  webEnabled?: boolean;
   archivedAt?: Date;
   expiresInDays?: number;
 }
@@ -379,6 +459,8 @@ export async function listSessionsForProject(
         lastActivityAt: l.lastActivityAt,
         messageCount: l.session.messages.length,
         parentSessionId: extractParentSessionId(l.sessionManager.getHeader()?.parentSession),
+        mode: l.mode ?? (projectId === CHATS_PROJECT_ID ? "chat" : "agent"),
+        webEnabled: l.webEnabled ?? false,
       },
     ]),
   );
@@ -402,6 +484,8 @@ export async function listSessionsForProject(
       lastActivityAt: d.modifiedAt,
       messageCount: d.messageCount,
       parentSessionId: d.parentSessionId,
+      mode: d.mode ?? (projectId === CHATS_PROJECT_ID ? "chat" : "agent"),
+      webEnabled: d.webEnabled ?? false,
     });
   }
 
@@ -442,36 +526,65 @@ async function resolveSessionBackend(projectId: string, rawWorkspacePath: string
 export async function createSession(
   projectId: string,
   rawWorkspacePath: string,
+  opts?: { mode?: SessionMode; webEnabled?: boolean },
 ): Promise<LiveSession> {
-  const backend = await resolveSessionBackend(projectId, rawWorkspacePath);
+  const mode: SessionMode =
+    opts?.mode === "chat" || projectId === CHATS_PROJECT_ID ? "chat" : "agent";
+  const webEnabled = mode === "chat" && opts?.webEnabled === true;
+  const effectiveProjectId = mode === "chat" ? CHATS_PROJECT_ID : projectId;
+  const backend =
+    mode === "chat"
+      ? {
+          remote: undefined,
+          workspacePath: resolveSafeWorkspacePath(config.workspacePath),
+          localCwd: resolveSafeWorkspacePath(config.workspacePath),
+          remoteTools: [] as ToolDefinition[],
+        }
+      : await resolveSessionBackend(effectiveProjectId, rawWorkspacePath);
   const workspacePath = backend.workspacePath;
-  const dir = await ensureSessionDir(projectId);
+  const dir = await ensureSessionDir(effectiveProjectId);
   const sessionManager = SessionManager.create(workspacePath, dir);
   const sessionId = sessionManager.getSessionId();
-  const orchestrationTools = await resolveOrchestrationTools(sessionId);
-  const customTools: ToolDefinition[] = [
-    ...backend.remoteTools,
-    createAskUserQuestionTool(sessionId),
-    createPlanModeQuestionTool(sessionId),
-    createSubmitPlanTool(sessionId),
-    ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
-    ...orchestrationTools,
-  ];
+  if (mode === "chat") {
+    try {
+      sessionManager.appendCustomEntry(SESSION_META_TYPE, { mode: "chat", webEnabled });
+    } catch {
+      // best-effort
+    }
+  }
 
-  // Register this CWD so artifact route can find files here
-  if (!backend.remote) registerArtifactCwd(workspacePath);
+  let customTools: ToolDefinition[] = [];
+  let resourceLoader: DefaultResourceLoader;
+  let excludeTools: string[] = [];
 
-  const resourceLoader = await buildResourceLoader(backend.localCwd, projectId, backend.remote);
-  const excludeTools = await buildExcludedTools(
-    customTools,
-    projectId,
-    backend.localCwd,
-  );
+  if (mode === "chat") {
+    resourceLoader = await buildChatResourceLoader(backend.localCwd, webEnabled);
+    excludeTools = webEnabled ? await buildChatWebExcludedTools(backend.localCwd) : [];
+  } else {
+    const orchestrationTools = await resolveOrchestrationTools(sessionId);
+    customTools = [
+      ...backend.remoteTools,
+      createAskUserQuestionTool(sessionId),
+      createPlanModeQuestionTool(sessionId),
+      createSubmitPlanTool(sessionId),
+      ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
+      ...orchestrationTools,
+    ];
+    // Register this CWD so artifact route can find files here
+    if (!backend.remote) registerArtifactCwd(workspacePath);
+    resourceLoader = await buildResourceLoader(backend.localCwd, effectiveProjectId, backend.remote);
+    excludeTools = await buildExcludedTools(
+      customTools,
+      effectiveProjectId,
+      backend.localCwd,
+    );
+  }
+
   const { session } = await createAgentSession({
     cwd: backend.remote ? backend.remote.remotePath : backend.localCwd,
     sessionManager,
     agentDir: config.piConfigDir,
-    ...(backend.remote
+    ...(mode === "chat" || backend.remote
       ? {
           noTools: "builtin" as const,
           settingsManager: SettingsManager.create(backend.localCwd, config.piConfigDir),
@@ -495,7 +608,7 @@ export async function createSession(
   const live: LiveSession = {
     session,
     sessionId: session.sessionId,
-    projectId,
+    projectId: effectiveProjectId,
     workspacePath,
     sessionManager,
     clients,
@@ -504,6 +617,8 @@ export async function createSession(
     lastAgentStartIndex: undefined,
     unsubscribe: () => undefined,
     name: sessionManager.getSessionName(),
+    mode,
+    webEnabled,
     currentExecAbort: undefined,
   };
 
@@ -777,6 +892,84 @@ export function autoNameSession(sessionId: string, promptText: string): void {
   live.name = name;
 }
 
+export interface SetSessionWebResult {
+  ok: boolean;
+  webEnabled: boolean;
+  webToolsAvailable: boolean;
+  webTools: string[];
+}
+
+/**
+ * Toggle Web tools (donsetch / pi-web-access) for a live Chat session.
+ * Falls back to `webEnabled: false` with `webToolsAvailable: false` when
+ * no web tool extension is installed so the UI can prompt the user.
+ */
+export async function setSessionWebEnabled(
+  sessionId: string,
+  webEnabled: boolean,
+): Promise<SetSessionWebResult | null> {
+  let live = registry.get(sessionId);
+  if (live === undefined) {
+    try {
+      live = await resumeSessionById(sessionId);
+    } catch {
+      return null;
+    }
+  }
+  if (live.mode !== "chat" && live.projectId !== CHATS_PROJECT_ID) return null;
+  // One-way latch: once Web is ON for a Chat session, keep it ON to avoid
+  // mid-session KV cache resets and stale tool-call history confusion.
+  if (!webEnabled && live.webEnabled) {
+    const webTools = live.session
+      .getAllTools()
+      .map((t) => t.name)
+      .filter((name) => CHAT_WEB_TOOL_NAMES.has(name));
+    return {
+      ok: true,
+      webEnabled: true,
+      webToolsAvailable: webTools.length > 0,
+      webTools,
+    };
+  }
+  live.mode = "chat";
+  live.webEnabled = webEnabled;
+  try {
+    live.sessionManager.appendCustomEntry(SESSION_META_TYPE, {
+      mode: "chat",
+      webEnabled,
+    });
+  } catch {
+    // best-effort
+  }
+  await rebuildSessionTools(sessionId);
+
+  if (!webEnabled) {
+    return { ok: true, webEnabled: false, webToolsAvailable: true, webTools: [] };
+  }
+
+  const webTools = live.session
+    .getAllTools()
+    .map((t) => t.name)
+    .filter((name) => CHAT_WEB_TOOL_NAMES.has(name));
+
+  if (webTools.length === 0) {
+    // Revert back to pure zero-tool Chat mode
+    live.webEnabled = false;
+    try {
+      live.sessionManager.appendCustomEntry(SESSION_META_TYPE, {
+        mode: "chat",
+        webEnabled: false,
+      });
+    } catch {
+      // best-effort
+    }
+    await rebuildSessionTools(sessionId);
+    return { ok: true, webEnabled: false, webToolsAvailable: false, webTools: [] };
+  }
+
+  return { ok: true, webEnabled: true, webToolsAvailable: true, webTools };
+}
+
 /**
  * Resolve orchestration tools for a session, if supervisor mode is active.
  * Returns empty array when orchestration is disabled or the session isn't
@@ -887,18 +1080,30 @@ export async function rebuildSessionTools(
     `[session] rebuildSessionTools session=${sessionId} (isStreaming=${String(live.session.isStreaming)}, force=${String(Boolean(opts?.force))})`,
   );
 
-  const backend = await resolveSessionBackend(live.projectId, live.workspacePath);
+  const isChat = live.mode === "chat" || live.projectId === CHATS_PROJECT_ID;
+  const webEnabled = isChat && Boolean(live.webEnabled);
+  const backend = isChat
+    ? {
+        remote: undefined,
+        workspacePath: resolveSafeWorkspacePath(config.workspacePath),
+        localCwd: resolveSafeWorkspacePath(config.workspacePath),
+        remoteTools: [] as ToolDefinition[],
+      }
+    : await resolveSessionBackend(live.projectId, live.workspacePath);
   live.workspacePath = backend.workspacePath;
 
-  const orchestrationTools = await resolveOrchestrationTools(sessionId);
-  const customTools: ToolDefinition[] = [
-    ...backend.remoteTools,
-    createAskUserQuestionTool(sessionId),
-    createPlanModeQuestionTool(sessionId),
-    createSubmitPlanTool(sessionId),
-    ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
-    ...orchestrationTools,
-  ];
+  let customTools: ToolDefinition[] = [];
+  if (!isChat) {
+    const orchestrationTools = await resolveOrchestrationTools(sessionId);
+    customTools = [
+      ...backend.remoteTools,
+      createAskUserQuestionTool(sessionId),
+      createPlanModeQuestionTool(sessionId),
+      createSubmitPlanTool(sessionId),
+      ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
+      ...orchestrationTools,
+    ];
+  }
 
   // Unsubscribe old subscription, abort any in-flight turn, close active custom UI surfaces
   cancelCustomSurfacesForSession(live.sessionId);
@@ -917,17 +1122,23 @@ export async function rebuildSessionTools(
   } catch { /* ignore */ }
 
   // Create new AgentSession with same SessionManager but updated tools
-  const resourceLoader = await buildResourceLoader(backend.localCwd, live.projectId, backend.remote);
-  const excludeTools = await buildExcludedTools(
-    customTools,
-    live.projectId,
-    backend.localCwd,
-  );
+  const resourceLoader = isChat
+    ? await buildChatResourceLoader(backend.localCwd, webEnabled)
+    : await buildResourceLoader(backend.localCwd, live.projectId, backend.remote);
+  const excludeTools = isChat
+    ? webEnabled
+      ? await buildChatWebExcludedTools(backend.localCwd)
+      : []
+    : await buildExcludedTools(
+        customTools,
+        live.projectId,
+        backend.localCwd,
+      );
   const { session } = await createAgentSession({
     cwd: backend.remote ? backend.remote.remotePath : backend.localCwd,
     sessionManager: live.sessionManager,
     agentDir: config.piConfigDir,
-    ...(backend.remote
+    ...(isChat || backend.remote
       ? {
           noTools: "builtin" as const,
           settingsManager: SettingsManager.create(backend.localCwd, config.piConfigDir),
@@ -1039,6 +1250,20 @@ export async function disposeAllSessions(): Promise<void> {
 export async function findSessionLocation(
   sessionId: string,
 ): Promise<{ projectId: string; workspacePath: string } | undefined> {
+  // Check the built-in lightweight Chats directory first (not listed in projects.json)
+  try {
+    const chatsDir = join(config.sessionDir, CHATS_PROJECT_ID);
+    const files = await readdir(chatsDir);
+    if (files.some((f) => f.includes(sessionId))) {
+      return {
+        projectId: CHATS_PROJECT_ID,
+        workspacePath: resolveSafeWorkspacePath(config.workspacePath),
+      };
+    }
+  } catch {
+    // __chats__ dir doesn't exist yet
+  }
+
   // Check all project directories
   const { readProjects } = await import("./workspace-store.js");
   try {
@@ -1109,27 +1334,40 @@ async function resumeSessionByIdInternal(
 
   const sessionPath = join(dir, match);
   const sessionManager = SessionManager.open(sessionPath, dir);
-  const orchestrationTools = await resolveOrchestrationTools(sessionId);
-  const customTools: ToolDefinition[] = [
-    ...backend.remoteTools,
-    createAskUserQuestionTool(sessionId),
-    createPlanModeQuestionTool(sessionId),
-    createSubmitPlanTool(sessionId),
-    ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
-    ...orchestrationTools,
-  ];
+  const meta = readSessionChatMeta(sessionManager, loc.projectId);
+  const isChat = meta.mode === "chat";
+  const webEnabled = isChat && meta.webEnabled;
 
-  const resourceLoader = await buildResourceLoader(backend.localCwd, loc.projectId, backend.remote);
-  const excludeTools = await buildExcludedTools(
-    customTools,
-    loc.projectId,
-    backend.localCwd,
-  );
+  let customTools: ToolDefinition[] = [];
+  if (!isChat) {
+    const orchestrationTools = await resolveOrchestrationTools(sessionId);
+    customTools = [
+      ...backend.remoteTools,
+      createAskUserQuestionTool(sessionId),
+      createPlanModeQuestionTool(sessionId),
+      createSubmitPlanTool(sessionId),
+      ...(backend.remote ? [] : [createProcessTool(sessionId, backend.localCwd)]),
+      ...orchestrationTools,
+    ];
+  }
+
+  const resourceLoader = isChat
+    ? await buildChatResourceLoader(backend.localCwd, webEnabled)
+    : await buildResourceLoader(backend.localCwd, loc.projectId, backend.remote);
+  const excludeTools = isChat
+    ? webEnabled
+      ? await buildChatWebExcludedTools(backend.localCwd)
+      : []
+    : await buildExcludedTools(
+        customTools,
+        loc.projectId,
+        backend.localCwd,
+      );
   const { session } = await createAgentSession({
     cwd: backend.remote ? backend.remote.remotePath : backend.localCwd,
     sessionManager,
     agentDir: config.piConfigDir,
-    ...(backend.remote
+    ...(isChat || backend.remote
       ? {
           noTools: "builtin" as const,
           settingsManager: SettingsManager.create(backend.localCwd, config.piConfigDir),
@@ -1161,6 +1399,8 @@ async function resumeSessionByIdInternal(
     lastAgentStartIndex: undefined,
     unsubscribe: () => undefined,
     name: sessionManager.getSessionName(),
+    mode: meta.mode,
+    webEnabled,
     currentExecAbort: undefined,
   };
 
@@ -1232,27 +1472,45 @@ export async function forkSession(
   } catch {
     // best-effort
   }
-  const orchestrationTools = await resolveOrchestrationTools(forkedId);
-  const customTools: ToolDefinition[] = [
-    ...backend.remoteTools,
-    createAskUserQuestionTool(forkedId),
-    createPlanModeQuestionTool(forkedId),
-    createSubmitPlanTool(forkedId),
-    ...(backend.remote ? [] : [createProcessTool(forkedId, backend.localCwd)]),
-    ...orchestrationTools,
-  ];
+  const sourceIsChat = sourceLive.mode === "chat" || sourceLive.projectId === CHATS_PROJECT_ID;
+  const sourceWebEnabled = sourceIsChat && Boolean(sourceLive.webEnabled);
+  if (sourceIsChat) {
+    try {
+      forkedSM.appendCustomEntry(SESSION_META_TYPE, { mode: "chat", webEnabled: sourceWebEnabled });
+    } catch {
+      // best-effort
+    }
+  }
+  let customTools: ToolDefinition[] = [];
+  if (!sourceIsChat) {
+    const orchestrationTools = await resolveOrchestrationTools(forkedId);
+    customTools = [
+      ...backend.remoteTools,
+      createAskUserQuestionTool(forkedId),
+      createPlanModeQuestionTool(forkedId),
+      createSubmitPlanTool(forkedId),
+      ...(backend.remote ? [] : [createProcessTool(forkedId, backend.localCwd)]),
+      ...orchestrationTools,
+    ];
+  }
 
-  const resourceLoader = await buildResourceLoader(backend.localCwd, sourceLive.projectId, backend.remote);
-  const excludeTools = await buildExcludedTools(
-    customTools,
-    sourceLive.projectId,
-    backend.localCwd,
-  );
+  const resourceLoader = sourceIsChat
+    ? await buildChatResourceLoader(backend.localCwd, sourceWebEnabled)
+    : await buildResourceLoader(backend.localCwd, sourceLive.projectId, backend.remote);
+  const excludeTools = sourceIsChat
+    ? sourceWebEnabled
+      ? await buildChatWebExcludedTools(backend.localCwd)
+      : []
+    : await buildExcludedTools(
+        customTools,
+        sourceLive.projectId,
+        backend.localCwd,
+      );
   const { session } = await createAgentSession({
     cwd: backend.remote ? backend.remote.remotePath : backend.localCwd,
     sessionManager: forkedSM,
     agentDir: config.piConfigDir,
-    ...(backend.remote
+    ...(sourceIsChat || backend.remote
       ? {
           noTools: "builtin" as const,
           settingsManager: SettingsManager.create(backend.localCwd, config.piConfigDir),
@@ -1262,7 +1520,7 @@ export async function forkSession(
     resourceLoader,
     ...(excludeTools.length > 0 ? { excludeTools } : {}),
   });
-  if (!backend.remote) registerArtifactCwd(backend.workspacePath);
+  if (!backend.remote && !sourceIsChat) registerArtifactCwd(backend.workspacePath);
 
   // Wire real command context actions (navigateTree, etc.) and uiContext so
   // extension commands like /rewind can navigate the conversation.
@@ -1283,6 +1541,8 @@ export async function forkSession(
     createdAt: now,
     lastActivityAt: now,
     lastAgentStartIndex: undefined,
+    mode: sourceIsChat ? "chat" : "agent",
+    webEnabled: sourceWebEnabled,
     unsubscribe: () => undefined,
     name: forkedSM.getSessionName(),
     currentExecAbort: undefined,

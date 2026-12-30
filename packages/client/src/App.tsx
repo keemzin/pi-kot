@@ -18,6 +18,7 @@ import {
   Blocks,
   Settings,
   Sparkles,
+  MessageCircle,
   RotateCcw,
   Unplug,
 } from "lucide-react";
@@ -59,6 +60,7 @@ import { useExtensionUIStore } from "./stores/extension-ui-store";
 
 import type { SessionContextResponse } from "./lib/api-client/types";
 import {
+  CHATS_PROJECT_ID,
   fetchAuthStatus,
   login,
   onUnauthorized,
@@ -123,6 +125,7 @@ export function App() {
   const loadProjectSessions = useSessionStore((s) => s.loadProjectSessions);
   const setActiveProject = useSessionStore((s) => s.setActiveProject);
   const createAndActivate = useSessionStore((s) => s.createAndActivate);
+  const createChatSession = useSessionStore((s) => s.createChatSession);
   const setActiveSession = useSessionStore((s) => s.setActiveSession);
   const refreshSessions = useSessionStore((s) => s.refreshSessions);
   const reorderProjects = useSessionStore((s) => s.reorderProjects);
@@ -197,6 +200,12 @@ export function App() {
 
   const projectLookup = useMemo(() => {
     const map = new Map<string, ProjectBadgeInfo>();
+    map.set(CHATS_PROJECT_ID, {
+      name: "Chat",
+      color: "var(--accent)",
+      isRemote: false,
+      remoteDisconnected: false,
+    });
     for (const p of projects) {
       map.set(p.id, {
         name: p.name,
@@ -211,6 +220,11 @@ export function App() {
   const allSessionsSorted = useMemo(() => {
     const seen = new Set<string>();
     const combined: SessionSummary[] = [];
+    for (const s of projectSessions[CHATS_PROJECT_ID] ?? []) {
+      if (seen.has(s.sessionId)) continue;
+      seen.add(s.sessionId);
+      combined.push(s.projectId ? s : { ...s, projectId: CHATS_PROJECT_ID });
+    }
     for (const p of projects) {
       const list = projectSessions[p.id] ?? [];
       for (const s of list) {
@@ -228,9 +242,11 @@ export function App() {
   }, [projects, projectSessions]);
 
   const scopedProjectId =
-    sidebarScope !== "all" && projects.some((p) => p.id === sidebarScope)
-      ? sidebarScope
-      : undefined;
+    sidebarScope === CHATS_PROJECT_ID
+      ? CHATS_PROJECT_ID
+      : sidebarScope !== "all" && projects.some((p) => p.id === sidebarScope)
+        ? sidebarScope
+        : undefined;
   const displayedSessions =
     scopedProjectId !== undefined
       ? (projectSessions[scopedProjectId] ?? [])
@@ -365,6 +381,15 @@ export function App() {
       setShowSettings(true);
     }
   }, [showMCP, setShowMCP, setShowSettings]);
+
+  // In Chat mode, close coding-only side panels (keep Artifacts)
+  useEffect(() => {
+    if (activeProjectId !== CHATS_PROJECT_ID) return;
+    if (explorerTab && explorerTab !== "artifacts") {
+      setExplorerTab(undefined);
+    }
+    if (showTerminal) setShowTerminal(false);
+  }, [activeProjectId, explorerTab, showTerminal, setExplorerTab, setShowTerminal]);
   const viewerTabs = useLayoutStore((s) => s.viewerTabs);
   const swipeToOpenSidebar = usePreferencesStore((s) => s.swipeToOpenSidebar);
   const [viewerMinimized, setViewerMinimized] = useState(false);
@@ -734,13 +759,18 @@ export function App() {
       />
       {/* Sidebar — collapsible */}
       <div ref={sidebarElRef} className={`sidebar${sidebarCollapsed ? " collapsed" : ""}`}>
-        {/* Top bar: New session + connection indicator + collapse */}
+        {/* Top bar: New session + New Chat + connection indicator + collapse */}
         <div className="sidebar-header">
           <button
             type="button"
             className="sidebar-new-session-btn"
             onClick={() => {
-              const target = scopedProjectId ?? activeProjectId ?? projects[0]?.id;
+              const target =
+                scopedProjectId && scopedProjectId !== CHATS_PROJECT_ID
+                  ? scopedProjectId
+                  : activeProjectId && activeProjectId !== CHATS_PROJECT_ID
+                    ? activeProjectId
+                    : projects[0]?.id;
               if (target) {
                 setShowArchived(undefined);
                 void createAndActivate(target);
@@ -749,7 +779,7 @@ export function App() {
                 setShowAddProjectDialog(true);
               }
             }}
-            title="New session"
+            title="New agent session"
           >
             <SquarePen size={14} strokeWidth={1.85} />
             <span>{t("sidebar.newSession")}</span>
@@ -856,6 +886,60 @@ export function App() {
             <History size={14} strokeWidth={1.8} />
             <span>All sessions</span>
           </button>
+
+          <div
+            className={`sidebar-scope-pill${scopedProjectId === CHATS_PROJECT_ID && showArchived === undefined ? " is-active" : ""}`}
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setShowArchived(undefined);
+              if (scopedProjectId === CHATS_PROJECT_ID) {
+                setSidebarScope("all");
+              } else {
+                setSidebarScope(CHATS_PROJECT_ID);
+                void loadProjectSessions(CHATS_PROJECT_ID);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setShowArchived(undefined);
+                if (scopedProjectId === CHATS_PROJECT_ID) {
+                  setSidebarScope("all");
+                } else {
+                  setSidebarScope(CHATS_PROJECT_ID);
+                  void loadProjectSessions(CHATS_PROJECT_ID);
+                }
+              }
+            }}
+            title="Lightweight Chat sessions (no coding tools, optional Web toggle)"
+            style={{ cursor: "pointer" }}
+          >
+            <MessageCircle size={14} strokeWidth={1.8} />
+            <span>Chats</span>
+            <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
+              {(projectSessions[CHATS_PROJECT_ID]?.length ?? 0) > 0 && (
+                <span className="sidebar-project-count">
+                  {projectSessions[CHATS_PROJECT_ID]!.length}
+                </span>
+              )}
+              <button
+                type="button"
+                className="project-action-btn"
+                title="New Chat"
+                aria-label="New Chat"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowArchived(undefined);
+                  setSidebarScope(CHATS_PROJECT_ID);
+                  void createChatSession(false);
+                  closeSidebarOnMobile();
+                }}
+              >
+                <Plus size={14} />
+              </button>
+            </span>
+          </div>
 
           <div className="sidebar-project-rows">
             {projects.map((project: Project) => {
@@ -1435,9 +1519,11 @@ export function App() {
                     minWidth: 0,
                   }}
                 >
-                  {activeProjectId !== undefined && projects.find(p => p.id === activeProjectId)?.name
-                    ? <><span style={{ color: "var(--text-dim)", flexShrink: 0 }}>{projects.find(p => p.id === activeProjectId)!.name.toLowerCase()}</span><span style={{ color: "var(--text-ghost)", margin: "0 4px", flexShrink: 0 }}>/</span></>
-                    : null
+                  {activeProjectId === CHATS_PROJECT_ID
+                    ? <><span style={{ color: "var(--text-dim)", flexShrink: 0 }}>chat</span><span style={{ color: "var(--text-ghost)", margin: "0 4px", flexShrink: 0 }}>/</span></>
+                    : activeProjectId !== undefined && projects.find(p => p.id === activeProjectId)?.name
+                      ? <><span style={{ color: "var(--text-dim)", flexShrink: 0 }}>{projects.find(p => p.id === activeProjectId)!.name.toLowerCase()}</span><span style={{ color: "var(--text-ghost)", margin: "0 4px", flexShrink: 0 }}>/</span></>
+                      : null
                   }
                   {headerRenaming ? (
                     <input
@@ -1573,6 +1659,7 @@ export function App() {
                 />
               )}
             </div>
+            {activeProjectId !== CHATS_PROJECT_ID && (
             <button
               type="button"
               onClick={() => toggleExplorerTab("files")}
@@ -1583,6 +1670,7 @@ export function App() {
                 <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
               </svg>
             </button>
+            )}
 
             {!isMobile && (
             <button
@@ -2110,6 +2198,7 @@ export function App() {
           hasProject={activeProjectId !== undefined}
           hasSession={activeSessionId !== undefined}
           hasArtifacts={hasArtifacts}
+          isChatMode={activeProjectId === CHATS_PROJECT_ID}
           explorerTab={explorerTab}
           terminalOpen={showTerminal}
           runningProcessesCount={runningProcessesCount}

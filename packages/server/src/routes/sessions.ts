@@ -6,12 +6,14 @@ import {
 import { buildDisplayMessages } from "../display-messages.js";
 import { buildTurnDiff } from "../turn-diff-builder.js";
 import {
+  CHATS_PROJECT_ID,
   createSession,
   disposeSession,
   listSessions,
   listSessionsForProject,
   getSession,
   renameSession,
+  setSessionWebEnabled,
   archiveSession,
   unarchiveSession,
   listArchivedSessions,
@@ -28,18 +30,20 @@ import { buildSnapshot } from "../event-stream.js";
 export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
   // POST /api/v1/sessions — create a new session
   fastify.post<{
-    Body: { projectId?: string; workspacePath?: string };
+    Body: { projectId?: string; workspacePath?: string; mode?: "agent" | "chat"; webEnabled?: boolean };
   }>(
     "/sessions",
     {
       schema: {
-        description: "Create a new session.",
+        description: "Create a new session (Agent mode inside a project, or lightweight Chat mode).",
         tags: ["sessions"],
         body: {
           type: "object",
           properties: {
-            projectId: { type: "string", description: "Project ID (default: 'default')" },
+            projectId: { type: "string", description: "Project ID (default: 'default'; '__chats__' for Chat mode)" },
             workspacePath: { type: "string", description: "Working directory (default: config.workspacePath)" },
+            mode: { type: "string", enum: ["agent", "chat"] },
+            webEnabled: { type: "boolean" },
           },
         },
         response: {
@@ -50,12 +54,31 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
               sessionId: { type: "string" },
               projectId: { type: "string" },
               createdAt: { type: "string" },
+              mode: { type: "string", enum: ["agent", "chat"] },
+              webEnabled: { type: "boolean" },
             },
           },
         },
       },
     },
     async (req, reply) => {
+      const requestedMode =
+        req.body.mode === "chat" || req.body.projectId === CHATS_PROJECT_ID ? "chat" : "agent";
+      if (requestedMode === "chat") {
+        const { config } = await import("../config.js");
+        const live = await createSession(CHATS_PROJECT_ID, config.workspacePath, {
+          mode: "chat",
+          webEnabled: req.body.webEnabled === true,
+        });
+        return reply.code(201).send({
+          sessionId: live.sessionId,
+          projectId: live.projectId,
+          createdAt: live.createdAt.toISOString(),
+          mode: "chat",
+          webEnabled: live.webEnabled ?? false,
+        });
+      }
+
       let projectId = req.body.projectId ?? "default";
 
       // Backward compat: resolve "default" to the Default project's UUID
@@ -80,6 +103,8 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
         sessionId: live.sessionId,
         projectId: live.projectId,
         createdAt: live.createdAt.toISOString(),
+        mode: live.mode ?? "agent",
+        webEnabled: live.webEnabled ?? false,
       });
     },
   );
@@ -127,6 +152,8 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
                     messageCount: { type: "integer" },
                     supervisorId: { type: "string" },
                     parentSessionId: { type: "string" },
+                    mode: { type: "string", enum: ["agent", "chat"] },
+                    webEnabled: { type: "boolean" },
                   },
                 },
               },
@@ -185,6 +212,8 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
             messageCount: s.messageCount,
             supervisorId: (await getSupervisorIdForWorker(s.sessionId)) ?? undefined,
             parentSessionId: s.parentSessionId,
+            mode: s.mode,
+            webEnabled: s.webEnabled,
           })),
         );
         return { sessions: unifiedSessions };
@@ -208,6 +237,8 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
             messageCount: s.session.messages.length,
             supervisorId: (await getSupervisorIdForWorker(s.sessionId)) ?? undefined,
             parentSessionId,
+            mode: s.mode ?? (s.projectId === CHATS_PROJECT_ID ? "chat" : "agent"),
+            webEnabled: s.webEnabled ?? false,
           };
         }),
       );
@@ -279,6 +310,53 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       return reply.code(404).send({ error: "session_not_found" });
+    },
+  );
+
+  // PATCH /api/v1/sessions/:id/web — toggle Web tools for a Chat session
+  fastify.patch<{
+    Params: { id: string };
+    Body: { webEnabled: boolean };
+  }>(
+    "/sessions/:id/web",
+    {
+      schema: {
+        description: "Enable or disable web tools (donsetch / pi-web-access) for a Chat session.",
+        tags: ["sessions"],
+        params: {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+        body: {
+          type: "object",
+          required: ["webEnabled"],
+          properties: { webEnabled: { type: "boolean" } },
+        },
+        response: {
+          200: {
+            type: "object",
+            required: ["ok", "webEnabled", "webToolsAvailable", "webTools"],
+            properties: {
+              ok: { type: "boolean" },
+              webEnabled: { type: "boolean" },
+              webToolsAvailable: { type: "boolean" },
+              webTools: { type: "array", items: { type: "string" } },
+            },
+          },
+          404: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const result = await setSessionWebEnabled(req.params.id, req.body.webEnabled);
+      if (result === null) {
+        return reply.code(404).send({ error: "chat_session_not_found" });
+      }
+      return result;
     },
   );
 

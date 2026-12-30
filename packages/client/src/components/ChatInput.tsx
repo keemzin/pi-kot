@@ -1,8 +1,9 @@
 import { type FormEvent, useRef, useEffect, useState, useCallback, type ClipboardEvent } from "react";
-import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle, Check, Plus } from "lucide-react";
+import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle, Check, Plus, Globe } from "lucide-react";
 import { useImagePreviewStore } from "../stores/image-preview-store";
 import { OrchestrationPanel } from "./OrchestrationPanel";
 import { useSessionStore } from "../stores/session-store";
+import { CHATS_PROJECT_ID } from "../lib/api-client";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { usePlanReviewStore } from "../stores/plan-review-store";
 import { useExtensionUIStore } from "../stores/extension-ui-store";
@@ -14,6 +15,7 @@ import { ExtensionCustomSurface } from "./ExtensionCustomSurface";
 import { getSessionModel, setSessionThinking } from "../lib/api-client";
 import { useSelectionBridge } from "../stores/selection-bridge";
 import { useLayoutStore } from "../stores/layout-store";
+import { alertDialog } from "../stores/dialog-store";
 import { parseRefChips, type RefChip } from "../lib/ref-chips";
 import {
   applySlashInsertion,
@@ -164,6 +166,35 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
   }, [compactMessage]);
 
   const toolsRevision = useSessionStore((s) => s.toolsRevisionBySession[sessionId] ?? 0);
+  const activeSessionSummary = useSessionStore((s) =>
+    s.sessions.find((item) => item.sessionId === sessionId),
+  );
+  const setChatWebEnabled = useSessionStore((s) => s.setChatWebEnabled);
+  const isChatMode =
+    activeSessionSummary?.mode === "chat" ||
+    activeSessionSummary?.projectId === CHATS_PROJECT_ID;
+  const chatWebEnabled = isChatMode && Boolean(activeSessionSummary?.webEnabled);
+  const [webToggleBusy, setWebToggleBusy] = useState(false);
+
+  const handleToggleChatWeb = useCallback(async () => {
+    if (!isChatMode || chatWebEnabled || webToggleBusy) return;
+    setWebToggleBusy(true);
+    try {
+      const res = await setChatWebEnabled(sessionId, true);
+      if (!res.webToolsAvailable) {
+        await alertDialog({
+          title: "Web search extension required",
+          message:
+            "Install donsetch (recommended) or pi-web-access to enable Web search in Chat mode.",
+          detail: "Settings → Packages → Recommended, or run: pi install npm:donsetch",
+          tone: "warning",
+          buttonText: "OK",
+        });
+      }
+    } finally {
+      setWebToggleBusy(false);
+    }
+  }, [isChatMode, webToggleBusy, setChatWebEnabled, sessionId, chatWebEnabled]);
 
   // Fetch unified command catalog (extensions, skills, prompt templates) from session
   useEffect(() => {
@@ -1472,7 +1503,11 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
                 ? "Compacting…"
                 : isStreaming
                   ? "Steer the agent…"
-                  : t("chat.placeholder")
+                  : isChatMode
+                    ? chatWebEnabled
+                      ? "Search the web or ask anything…"
+                      : "Ask anything…"
+                    : t("chat.placeholder")
             }
             disabled={compacting}
             rows={1}
@@ -1529,40 +1564,65 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
               onChange={handleFileChange}
             />
 
-            <div className="orch-popover-anchor">
+            {isChatMode ? (
               <button
                 type="button"
-                className={`ti-toolbar-btn${showOrch ? " active" : ""}`}
-                onClick={() => setShowOrch?.(!showOrch)}
-                title={showOrch ? "Close Subagents Orchestration" : "Subagents Orchestration"}
+                className={`ti-toolbar-btn${chatWebEnabled ? " active is-locked" : ""}`}
+                onClick={() => void handleToggleChatWeb()}
+                disabled={chatWebEnabled || webToggleBusy || isStreaming}
+                title={
+                  chatWebEnabled
+                    ? "Web tools ON for this chat. Start a new chat to turn off."
+                    : "Web tools OFF. Click to enable for this chat (stays on to preserve cache)."
+                }
+                aria-label={
+                  chatWebEnabled
+                    ? "Web search enabled for this chat"
+                    : "Enable web search for this chat"
+                }
+                aria-pressed={chatWebEnabled}
                 tabIndex={-1}
-                aria-expanded={Boolean(showOrch)}
               >
-                <Zap size={14} fill={showOrch ? "currentColor" : "none"} />
+                <Globe size={14} />
               </button>
+            ) : (
+              <>
+                <div className="orch-popover-anchor">
+                  <button
+                    type="button"
+                    className={`ti-toolbar-btn${showOrch ? " active" : ""}`}
+                    onClick={() => setShowOrch?.(!showOrch)}
+                    title={showOrch ? "Close Subagents Orchestration" : "Subagents Orchestration"}
+                    tabIndex={-1}
+                    aria-expanded={Boolean(showOrch)}
+                  >
+                    <Zap size={14} fill={showOrch ? "currentColor" : "none"} />
+                  </button>
 
-              {showOrch && (
-                <OrchestrationPanel
-                  sessionId={sessionId}
-                  open={showOrch}
-                  onClose={() => setShowOrch?.(false)}
-                />
-              )}
-            </div>
+                  {showOrch && (
+                    <OrchestrationPanel
+                      sessionId={sessionId}
+                      open={showOrch}
+                      onClose={() => setShowOrch?.(false)}
+                    />
+                  )}
+                </div>
 
-            <button
-              type="button"
-              className={`ti-toolbar-btn${planModeActive ? " active" : ""}`}
-              onClick={handleTogglePlanMode}
-              title={
-                planModeActive
-                  ? "Plan Mode Active (click to exit)"
-                  : "Toggle Plan Mode (/plan)"
-              }
-              tabIndex={-1}
-            >
-              <ClipboardList size={14} />
-            </button>
+                <button
+                  type="button"
+                  className={`ti-toolbar-btn${planModeActive ? " active" : ""}`}
+                  onClick={handleTogglePlanMode}
+                  title={
+                    planModeActive
+                      ? "Plan Mode Active (click to exit)"
+                      : "Toggle Plan Mode (/plan)"
+                  }
+                  tabIndex={-1}
+                >
+                  <ClipboardList size={14} />
+                </button>
+              </>
+            )}
           </div>
 
           <div className="ti-toolbar-right">

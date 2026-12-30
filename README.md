@@ -27,6 +27,7 @@ This project was built out of **love and curiosity**.
 | Feature | Description |
 | --- | --- |
 | **💬 Chat** | Full agent conversation with streaming, markdown rendering, code blocks with syntax highlighting, diff views, and KaTeX math — no intermediate adapter, SDK types consumed directly |
+| **💭 Lightweight Chat Mode** | Dedicated **Chats** sidebar section with zero coding-tool prefill (no `AGENTS.md`, skills, shell, or file tools), optional one-way **Web** toggle (`donsetch` / `pi-web-access`), Artifacts, and streamlined UI panels |
 | **🗂️ Trail / Tool Grouping** | Consecutive tool calls collapse into a single **Trail** card. In-between agent reasoning appears as collapsible **Justification** steps with a chain-of-thought view that follows the agent live |
 | **🌐 Internationalization** | Full multi-language support (**English** & **简体中文 / Simplified Chinese**), auto-detected from browser locale or configurable in Settings |
 | **🖥️ Terminal** | Multi-tab xterm.js terminal with persistent PTY sessions, **touch gestures** (long-press+drag arrows, double-tap Tab, 3-finger paste), and a mobile quick-keys bar |
@@ -200,6 +201,17 @@ When the agent executes consecutive tool calls or intersperses text between acti
 - **Auto (Justify)**: Collapses reasoning steps into preview rows. The newest step automatically stays expanded while the agent is live so you can follow its train of thought in real-time.
 - **Expand All**: Expands all tools, justifications, and thinking blocks.
 - **Consecutive Tool Grouping**: Identical consecutive actions (like reading multiple files) are automatically bundled (e.g. `8 × Read`) to avoid visual noise while remaining interactive.
+
+---
+
+## 💭 Lightweight Chat Mode
+
+For fast, everyday Q&A and web research without coding-harness overhead, pi-kot includes a dedicated **Chats** section right in the sidebar (below **All sessions**):
+
+- **Minimal prefill**: Strips coding tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`, `codemode`), `AGENTS.md`, skills, prompt templates, and MCP servers so sessions stay lean and fast — especially on local models.
+- **One-way Web toggle**: Click the globe button in the composer to enable web search/fetch extensions ([`donsetch`](https://pi.dev/packages/donsetch) recommended, or `pi-web-access`). If none is installed, pi-kot prompts you to install one. Once enabled, Web stays **ON** for that session to avoid mid-session KV cache resets and stale tool-call confusion — start a new chat with `+` for pure offline chat.
+- **Streamlined UI**: Hides coding-only panels (`Files`, `Git`, `Processes`, `Terminal`, `System prompt`) on desktop and mobile while keeping **Artifacts**, the **Context Inspector** (with **Compact session**), and standard utilities.
+- **Persistent sessions**: Chat history and Web state are stored in JSONL under `__chats__` via SDK custom entries and survive server restarts.
 
 ---
 
