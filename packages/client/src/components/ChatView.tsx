@@ -2533,7 +2533,13 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 					parseTimestampMs(currentUser?.timestamp) ??
 					parseTimestampMs(currentAssistants[0]?.timestamp);
 				const lastAssistant = currentAssistants[currentAssistants.length - 1];
-				const endMs = parseTimestampMs(lastAssistant?.timestamp);
+				let endMs = parseTimestampMs(lastAssistant?.timestamp);
+				for (const id of turnToolCallIds) {
+					const resTs = parseTimestampMs(toolResults.get(id)?.timestamp);
+					if (resTs !== undefined && (endMs === undefined || resTs > endMs)) {
+						endMs = resTs;
+					}
+				}
 				const durationMs =
 					startMs !== undefined && endMs !== undefined && endMs > startMs
 						? endMs - startMs

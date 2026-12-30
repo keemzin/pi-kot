@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
 	buildGroupedTurn,
+	computeToolDurationMs,
 	extractCodemodeCalls,
+	formatCodemodePreview,
 	getToolDisplayName,
 	getToolDescription,
 	getSyntheticChunkTitle,
@@ -433,6 +435,66 @@ describe("groupChunks", () => {
 		expect(chunks).toHaveLength(1);
 		expect(chunks[0]!.just.text).toBe("Hound — test hound");
 		expect(chunks[0]!.just.isSynthetic).toBe(true);
+	});
+
+	it("attaches interstitial thinking to the next chunk instead of the previous one", () => {
+		const entries = [
+			{ kind: "tool" as const, block: { name: "codemode", arguments: {} } },
+			{ kind: "thinking" as const, text: "Three pages failed, retrying sequentially." },
+			{ kind: "justification" as const, text: "Retrying sequentially." },
+			{ kind: "tool" as const, block: { name: "codemode", arguments: {} } },
+		];
+		const { chunks } = groupChunks(entries, false);
+		expect(chunks).toHaveLength(2);
+		expect(chunks[0]!.tools.map((e) => e.kind)).toEqual(["tool"]);
+		expect(chunks[1]!.just.text).toBe("Retrying sequentially.");
+		expect(chunks[1]!.tools.map((e) => e.kind)).toEqual(["thinking", "tool"]);
+	});
+});
+
+describe("formatCodemodePreview", () => {
+	it("deduplicates identical nested call names", () => {
+		expect(
+			formatCodemodePreview([
+				{ id: "1", name: "mcp__crawl4ai__md", args: "", status: "ok" },
+				{ id: "2", name: "mcp__crawl4ai__md", args: "", status: "ok" },
+				{ id: "3", name: "mcp__crawl4ai__md", args: "", status: "ok" },
+			]),
+		).toBe("3 calls: crawl4ai.md");
+	});
+
+	it("shows counts for mixed nested call names", () => {
+		expect(
+			formatCodemodePreview([
+				{ id: "1", name: "mcp__crawl4ai__md", args: "", status: "ok" },
+				{ id: "2", name: "mcp__crawl4ai__md", args: "", status: "ok" },
+				{ id: "3", name: "mcp__hound__search", args: "", status: "ok" },
+			]),
+		).toBe("3 calls: 2× crawl4ai.md, hound.search");
+	});
+});
+
+describe("computeToolDurationMs", () => {
+	it("prefers codemode nested call durationMs when present", () => {
+		expect(
+			computeToolDurationMs(
+				1000,
+				{ role: "toolResult", timestamp: 9000 },
+				[
+					{ id: "1", name: "a", args: "", status: "ok", durationMs: 1200 },
+					{ id: "2", name: "b", args: "", status: "ok", durationMs: 3400 },
+				],
+			),
+		).toBe(3400);
+	});
+
+	it("uses SDK result.timestamp - startedAt otherwise", () => {
+		expect(computeToolDurationMs(1000, { role: "toolResult", timestamp: 3500 })).toBe(2500);
+	});
+
+	it("returns undefined when no SDK timestamps exist", () => {
+		expect(computeToolDurationMs(undefined, { role: "toolResult" })).toBeUndefined();
+		expect(computeToolDurationMs(5000, { role: "toolResult", timestamp: 4000 })).toBeUndefined();
 	});
 });
 

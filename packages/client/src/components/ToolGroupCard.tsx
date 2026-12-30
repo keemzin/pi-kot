@@ -27,6 +27,8 @@ export type ToolGroupEntry =
 			kind: "tool";
 			block: Record<string, unknown>;
 			result?: PairableMessage | undefined;
+			/** SDK assistant message timestamp (ms) when this tool call was issued. */
+			startedAt?: number;
 	  }
 	| { kind: "thinking"; text: string }
 	| { kind: "justification"; text: string; isSynthetic?: boolean }
@@ -197,10 +199,15 @@ export function buildGroupedTurn(
 				} else {
 					if (current === undefined) current = [];
 					if (!currentFirstToolId && id) currentFirstToolId = id;
+					const msgTs =
+						typeof m.timestamp === "number" && Number.isFinite(m.timestamp)
+							? m.timestamp
+							: undefined;
 					current.push({
 						kind: "tool",
 						block: { name: toolName, arguments: args, id },
 						result: id ? getResult(id) : undefined,
+						...(msgTs !== undefined ? { startedAt: msgTs } : {}),
 					});
 				}
 			} else if (
@@ -684,11 +691,62 @@ export function countDiffLines(diff: string): { adds: number; dels: number } {
 	return { adds, dels };
 }
 
+/**
+ * Format a compact, deduplicated summary for `codemode` nested calls
+ * (e.g. `4 calls: crawl4ai.md` or `4 calls: 3× crawl4ai.md, hound.search`).
+ */
+export function formatCodemodePreview(calls: CodemodeNestedCall[]): string {
+	if (calls.length === 0) return "";
+	const counts = new Map<string, number>();
+	for (const c of calls) {
+		const short = c.name.replace(/^mcp__/, "").replace(/__/g, ".");
+		counts.set(short, (counts.get(short) ?? 0) + 1);
+	}
+	const distinct = [...counts.entries()];
+	const shown = distinct
+		.slice(0, 3)
+		.map(([label, count]) =>
+			distinct.length === 1 || count === 1 ? label : `${count}× ${label}`,
+		)
+		.join(", ");
+	const suffix = distinct.length > 3 ? "…" : "";
+	const unit = calls.length === 1 ? "call" : "calls";
+	return `${calls.length} ${unit}: ${shown}${suffix}`;
+}
+
+/**
+ * Derive a settled tool duration strictly from SDK timing data so per-tool
+ * numbers stay consistent with the Trail header and survive page reloads.
+ */
+export function computeToolDurationMs(
+	startedAt: number | undefined,
+	result: PairableMessage | undefined,
+	codemodeCalls: CodemodeNestedCall[] = [],
+): number | undefined {
+	if (!result) return undefined;
+	// Prefer explicit per-call durations from codemode (max ≈ parallel wall time).
+	const nestedDurs = codemodeCalls
+		.map((c) => c.durationMs)
+		.filter((d): d is number => typeof d === "number" && Number.isFinite(d) && d >= 0);
+	if (nestedDurs.length > 0) {
+		return Math.max(...nestedDurs);
+	}
+	const resultTs =
+		typeof result.timestamp === "number" && Number.isFinite(result.timestamp)
+			? result.timestamp
+			: undefined;
+	if (startedAt !== undefined && resultTs !== undefined && resultTs > startedAt) {
+		return resultTs - startedAt;
+	}
+	return undefined;
+}
+
 /* ── ToolCallEntry — single tool call + result as a timeline node ──────── */
 
 export const ToolCallEntry = memo(function ToolCallEntry({
 	block,
 	result,
+	startedAt,
 	initialExpanded = false,
 	displayName,
 	previewOverride,
@@ -699,6 +757,8 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 }: {
 	block: Record<string, unknown>;
 	result: PairableMessage | undefined;
+	/** SDK assistant message timestamp (ms) when this tool call was issued. */
+	startedAt?: number;
 	initialExpanded?: boolean;
 	/** Friendly label override (grouped mode shows "Read"/"Wrote"/…). */
 	displayName?: string;
@@ -713,8 +773,6 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 	isLastInTurn: boolean;
 }) {
 	const { t } = useI18n();
-	// Local override for expanded state. If undefined, we follow the global preference.
-	const [localExpanded, setLocalExpanded] = useState<boolean | undefined>();
 	const [detailsOpen, setDetailsOpen] = useState(initialExpanded);
 	const [justCompleted, setJustCompleted] = useState(false);
 	const [minShimmerActive, setMinShimmerActive] = useState(false);
@@ -722,7 +780,6 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 	const startedAtRef = useRef<number | null>(
 		result === undefined && !suppressRunning ? Date.now() : null,
 	);
-	const settledDurationRef = useRef<number | undefined>(undefined);
 	const argsPreRef = useRef<HTMLPreElement>(null);
 	useEffect(() => {
 		if (result === undefined && !suppressRunning) {
@@ -731,12 +788,10 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 			const floor = window.setTimeout(() => setMinShimmerActive(false), 300);
 			return () => window.clearTimeout(floor);
 		}
+		setMinShimmerActive(false);
 	}, [result, suppressRunning]);
 	useEffect(() => {
 		if (wasRunning.current && result !== undefined) {
-			if (startedAtRef.current !== null) {
-				settledDurationRef.current = Math.max(100, Date.now() - startedAtRef.current);
-			}
 			setJustCompleted(true);
 			const t = setTimeout(() => setJustCompleted(false), 600);
 			return () => clearTimeout(t);
@@ -771,12 +826,8 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 
 	const codemodeCalls = name === "codemode" ? extractCodemodeCalls(result) : [];
 	const codemodePreview =
-		codemodeCalls.length > 0
-			? `${codemodeCalls.length} ${codemodeCalls.length === 1 ? "call" : "calls"}: ${codemodeCalls
-					.slice(0, 3)
-					.map((c) => c.name.replace(/^mcp__/, "").replace(/__/g, "."))
-					.join(", ")}${codemodeCalls.length > 3 ? "…" : ""}`
-			: undefined;
+		codemodeCalls.length > 0 ? formatCodemodePreview(codemodeCalls) : undefined;
+	const settledDurationMs = computeToolDurationMs(startedAt, result, codemodeCalls);
 	// Smart disclosure: clean human-friendly preview without raw JSON leaks
 	const outputPreview = codemodePreview ?? formatToolOutputPreview(outputText);
 
@@ -814,7 +865,7 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 			</span>
 			<div className="tool-timeline-content">
 				<div 
-					className={`tool-timeline-row ${hasDetails ? "clickable" : ""}${isRunning || minShimmerActive ? " is-shimmering" : ""}`}
+					className={`tool-timeline-row ${hasDetails ? "clickable" : ""}${isRunning && minShimmerActive ? " is-shimmering" : ""}`}
 					onClick={hasDetails ? () => setDetailsOpen(o => !o) : undefined}
 					role={hasDetails ? "button" : undefined}
 					tabIndex={hasDetails ? 0 : undefined}
@@ -842,11 +893,11 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 							{t("chat.running")}
 						</span>
 					)}
-					{(isRunning || settledDurationRef.current !== undefined) && (
+					{(isRunning || settledDurationMs !== undefined) && (
 						<ElapsedTimer
 							running={isRunning}
 							startedAt={startedAtRef.current}
-							durationMs={settledDurationRef.current}
+							durationMs={settledDurationMs}
 							intervalMs={250}
 							className="tool-timeline-duration"
 						/>
@@ -1147,7 +1198,8 @@ export function getSyntheticChunkTitle(
 	return `${toolEntries.length} tools (${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""})`;
 }
 
-/** Groups entries into chunks: each justification + the tools/thinking that follow it. */
+/** Groups entries into chunks: each justification + the tools/thinking that follow it.
+ *  Thinking blocks after a tool run belong to the *next* chunk's reasoning. */
 export function groupChunks(
 	entries: ToolGroupEntry[],
 	isStreaming = false,
@@ -1157,7 +1209,34 @@ export function groupChunks(
 } {
 	const chunks: ToolGroupChunk[] = [];
 	let current: ToolGroupChunk | null = null;
+	let pendingThinking: ToolGroupEntry[] = [];
+	const flushPendingInto = (target: ToolGroupChunk) => {
+		if (pendingThinking.length > 0) {
+			target.tools.push(...pendingThinking);
+			pendingThinking = [];
+		}
+	};
+
 	for (const e of entries) {
+		if (e.kind === "thinking") {
+			if (current && current.tools.some((t) => t.kind === "tool")) {
+				// Buffer interstitial thinking so it leads the next step's chunk
+				pendingThinking.push(e);
+			} else {
+				if (!current) {
+					current = {
+						just: {
+							kind: "justification",
+							text: isStreaming ? "Working..." : "",
+							isSynthetic: true,
+						},
+						tools: [],
+					};
+				}
+				current.tools.push(e);
+			}
+			continue;
+		}
 		if (e.kind === "justification") {
 			if (
 				current &&
@@ -1166,6 +1245,7 @@ export function groupChunks(
 				!current.tools.some((t) => t.kind === "tool")
 			) {
 				current.just = e;
+				flushPendingInto(current);
 			} else {
 				if (current) {
 					if (current.just.isSynthetic) {
@@ -1177,6 +1257,7 @@ export function groupChunks(
 					chunks.push(current);
 				}
 				current = { just: e, tools: [] };
+				flushPendingInto(current);
 			}
 		} else {
 			if (!current) {
@@ -1189,10 +1270,12 @@ export function groupChunks(
 					tools: [],
 				};
 			}
+			flushPendingInto(current);
 			current.tools.push(e);
 		}
 	}
 	if (current) {
+		flushPendingInto(current);
 		if (current.just.isSynthetic) {
 			current.just.text = getSyntheticChunkTitle(
 				current.tools,
@@ -1200,6 +1283,15 @@ export function groupChunks(
 			);
 		}
 		chunks.push(current);
+	} else if (pendingThinking.length > 0) {
+		chunks.push({
+			just: {
+				kind: "justification",
+				text: getSyntheticChunkTitle([], isStreaming),
+				isSynthetic: true,
+			},
+			tools: pendingThinking,
+		});
 	}
 	return { leading: [], chunks };
 }
@@ -1435,28 +1527,6 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 	const isSingleStandaloneTool =
 		!hasJustifications && toolEntries.length === 1 && entries.length === 1;
 
-	// When a turn contains only 1 tool call without preceding assistant justification,
-	// render it cleanly as a standalone tool card instead of an awkward empty Trail.
-	if (isSingleStandaloneTool) {
-		const entry = toolEntries[0]!;
-		const name = String(entry.block.name ?? "tool");
-		const args = (entry.block.arguments ?? {}) as Record<string, unknown>;
-		return (
-			<div className="trail-single-tool">
-				<ToolCallEntry
-					block={entry.block}
-					result={entry.result}
-					displayName={getToolDisplayName(name)}
-					previewOverride={getToolDescription(name, args) || undefined}
-					icon={<TrailIcon toolName={name} />}
-					suppressRunning={!isStreaming}
-					isActive={isStreaming && entry.result === undefined}
-					isLastInTurn={true}
-				/>
-			</div>
-		);
-	}
-
 	// Default resting view for a trail comes from the user preference.
 	const trailDefaultView = usePreferencesStore((s) => s.trailDefaultView);
 	// Two-state view: "justify" (collapsed) ↔ "full" (everything expanded).
@@ -1565,6 +1635,7 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 					key={`tool-${idx}-${String(entry.block.id ?? "")}`}
 					block={entry.block}
 					result={entry.result}
+					startedAt={entry.startedAt}
 					displayName={getToolDisplayName(name)}
 					previewOverride={getToolDescription(name, args) || undefined}
 					icon={<TrailIcon toolName={name} />}
@@ -1661,6 +1732,30 @@ export const ToolGroupCard = memo(function ToolGroupCard({
 	const chunkIdxOffset = collapseActive
 			? chunks.length - JUSTIFY_COLLAPSE_THRESHOLD
 			: 0;
+
+	// When a turn contains only 1 tool call without preceding assistant justification,
+	// render it cleanly as a standalone tool card instead of an awkward empty Trail.
+	// Kept after all hooks so streaming in a 2nd tool doesn't violate Rules of Hooks.
+	if (isSingleStandaloneTool) {
+		const entry = toolEntries[0]!;
+		const name = String(entry.block.name ?? "tool");
+		const args = (entry.block.arguments ?? {}) as Record<string, unknown>;
+		return (
+			<div className="trail-single-tool">
+				<ToolCallEntry
+					block={entry.block}
+					result={entry.result}
+					startedAt={entry.startedAt}
+					displayName={getToolDisplayName(name)}
+					previewOverride={getToolDescription(name, args) || undefined}
+					icon={<TrailIcon toolName={name} />}
+					suppressRunning={!isStreaming}
+					isActive={isStreaming && entry.result === undefined}
+					isLastInTurn={true}
+				/>
+			</div>
+		);
+	}
 
 	return (
 		<div className="trail-group">
