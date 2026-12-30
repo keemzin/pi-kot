@@ -87,7 +87,7 @@ const FLEXOKI_DARK_THEME: PrismTheme = {
   ],
 };
 
-function ThemeAwareCode({ className, children, ...rest }: HTMLAttributes<HTMLElement>): ReactNode {
+function useIsLightTheme(): boolean {
   const [isLight, setIsLight] = useState(() => {
     if (typeof window === "undefined") return false;
     try {
@@ -114,6 +114,53 @@ function ThemeAwareCode({ className, children, ...rest }: HTMLAttributes<HTMLEle
       obs.disconnect();
     };
   }, []);
+
+  return isLight;
+}
+
+export function HighlightedCode({
+  code,
+  language = "text",
+  className = "",
+  preRef,
+}: {
+  code: string;
+  language?: string;
+  className?: string;
+  preRef?: React.RefObject<HTMLPreElement | null>;
+}): ReactNode {
+  const isLight = useIsLightTheme();
+  const prismTheme = isLight ? FLEXOKI_LIGHT_THEME : FLEXOKI_DARK_THEME;
+  const norm = language.toLowerCase();
+  const lang = norm === "shell" || norm === "zsh" || norm === "sh" ? "bash" : norm;
+
+  return (
+    <Highlight code={code} language={lang} theme={prismTheme}>
+      {({ style, tokens, getLineProps, getTokenProps }) => (
+        <pre
+          ref={preRef}
+          className={className}
+          style={{ ...style, background: "transparent" }}
+        >
+          {tokens.map((line, i) => {
+            const lineProps = getLineProps({ line });
+            return (
+              <div key={i} {...lineProps}>
+                {line.map((token, key) => {
+                  const tokenProps = getTokenProps({ token });
+                  return <span key={key} {...tokenProps} />;
+                })}
+              </div>
+            );
+          })}
+        </pre>
+      )}
+    </Highlight>
+  );
+}
+
+function ThemeAwareCode({ className, children, ...rest }: HTMLAttributes<HTMLElement>): ReactNode {
+  const isLight = useIsLightTheme();
 
   const langMatch = /language-([\w-]+)/.exec(className ?? "");
   const code = String(children ?? "").replace(/\n$/, "");

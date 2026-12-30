@@ -6244,7 +6244,7 @@ strong {
 /* ── Nested codemode tool calls ─────────────────────── */
 
 .codemode-nested-calls {
-	padding: 0 12px 6px;
+	padding: 0;
 }
 
 .codemode-nested-list {
@@ -9531,29 +9531,90 @@ strong {
 
 /* Expanded details pane: args + full output */
 .tool-timeline-details {
-	margin-top: 5px;
+	margin-top: 8px;
+	margin-bottom: 4px;
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 10px;
+}
+.tool-timeline-section {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+.tool-timeline-section-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
 }
 .tool-timeline-section-label {
-	font-size: 9px;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 9.5px;
 	text-transform: uppercase;
 	letter-spacing: 0.5px;
 	color: var(--text-dim);
 	margin-bottom: 2px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.tool-timeline-lang {
+	font-family: var(--font-mono);
+	font-size: 9px;
+	text-transform: lowercase;
+	letter-spacing: 0;
+	padding: 0 5px;
+	border-radius: 4px;
+	background: var(--surface-2);
+	color: var(--text-secondary);
+}
+.tool-timeline-meta {
+	text-transform: none;
+	letter-spacing: 0;
+	font-family: var(--font-mono);
+	font-size: 10px;
+	color: var(--text-secondary);
+	opacity: 0.8;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.tool-timeline-copy-btn {
+	appearance: none;
+	border: none;
+	background: transparent;
+	color: var(--text-dim);
+	width: 20px;
+	height: 20px;
+	border-radius: var(--radius-sm);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	flex-shrink: 0;
+	transition: background-color 120ms ease, color 120ms ease;
+}
+.tool-timeline-copy-btn:hover {
+	background: var(--surface-2);
+	color: var(--text-primary);
 }
 .tool-timeline-code {
-	padding: 6px 8px;
-	white-space: pre-wrap;
-	word-break: break-word;
-	font-size: 11px;
+	margin: 0;
+	padding: 10px 12px;
+	white-space: pre;
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	line-height: 1.55;
 	color: var(--text-secondary);
 	background: var(--bg-glass);
 	border-radius: var(--radius-sm);
 	border: 1px solid var(--border);
-	max-height: 80px;
-	overflow-y: auto;
+	max-height: 280px;
+	overflow: auto;
 	scroll-behavior: smooth;
 }
 

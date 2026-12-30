@@ -4,6 +4,8 @@ import {
 	computeToolDurationMs,
 	extractCodemodeCalls,
 	formatCodemodePreview,
+	formatToolInputForDisplay,
+	formatToolOutputForDisplay,
 	getToolDisplayName,
 	getToolDescription,
 	getSyntheticChunkTitle,
@@ -475,11 +477,24 @@ describe("formatCodemodePreview", () => {
 });
 
 describe("computeToolDurationMs", () => {
-	it("prefers codemode nested call durationMs when present", () => {
+	it("prefers SDK result.timestamp - startedAt over nested durations", () => {
 		expect(
 			computeToolDurationMs(
 				1000,
-				{ role: "toolResult", timestamp: 9000 },
+				{ role: "toolResult", timestamp: 4100 },
+				[
+					{ id: "1", name: "a", args: "", status: "ok", durationMs: 1100 },
+					{ id: "2", name: "b", args: "", status: "ok", durationMs: 980 },
+				],
+			),
+		).toBe(3100);
+	});
+
+	it("falls back to codemode nested call durationMs when SDK timestamps are missing", () => {
+		expect(
+			computeToolDurationMs(
+				undefined,
+				{ role: "toolResult" },
 				[
 					{ id: "1", name: "a", args: "", status: "ok", durationMs: 1200 },
 					{ id: "2", name: "b", args: "", status: "ok", durationMs: 3400 },
@@ -495,6 +510,51 @@ describe("computeToolDurationMs", () => {
 	it("returns undefined when no SDK timestamps exist", () => {
 		expect(computeToolDurationMs(undefined, { role: "toolResult" })).toBeUndefined();
 		expect(computeToolDurationMs(5000, { role: "toolResult", timestamp: 4000 })).toBeUndefined();
+	});
+});
+
+describe("formatToolInputForDisplay", () => {
+	it("unwraps codemode code as javascript", () => {
+		expect(
+			formatToolInputForDisplay("codemode", { code: "const x = 1;\nreturn x;" }),
+		).toEqual({ code: "const x = 1;\nreturn x;", language: "javascript" });
+	});
+
+	it("unwraps bash command as bash", () => {
+		expect(
+			formatToolInputForDisplay("bash", { command: "ls -la\necho hi" }),
+		).toEqual({ code: "ls -la\necho hi", language: "bash" });
+	});
+
+	it("unwraps write content and infers language from path", () => {
+		expect(
+			formatToolInputForDisplay("write", { path: "src/app.ts", content: "export const a = 1;" }),
+		).toEqual({ code: "export const a = 1;", language: "typescript" });
+	});
+
+	it("pretty-prints other tool args as json", () => {
+		expect(
+			formatToolInputForDisplay("read", { path: "a.ts" }),
+		).toEqual({ code: '{\n  "path": "a.ts"\n}', language: "json" });
+	});
+});
+
+describe("formatToolOutputForDisplay", () => {
+	it("pretty-prints pure JSON output", () => {
+		expect(formatToolOutputForDisplay('{"a":1,"b":2}')).toEqual({
+			code: '{\n  "a": 1,\n  "b": 2\n}',
+			language: "json",
+		});
+	});
+
+	it("splits codemode header and pretty-prints Output JSON", () => {
+		expect(
+			formatToolOutputForDisplay('Script completed\nWall time 3.1 seconds\nOutput:\n{"k":1}'),
+		).toEqual({
+			header: "Script completed\nWall time 3.1 seconds",
+			code: '{\n  "k": 1\n}',
+			language: "json",
+		});
 	});
 });
 

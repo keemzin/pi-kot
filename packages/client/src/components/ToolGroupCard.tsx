@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ChatMarkdown } from "./ChatMarkdown";
+import { Check, Copy } from "lucide-react";
+import { ChatMarkdown, HighlightedCode } from "./ChatMarkdown";
 import { ChatEditDiff } from "./ChatEditDiff";
 import { toolPreviewFromArgs } from "../lib/tool-call-pairing";
 import { usePreferencesStore } from "../stores/preferences-store";
@@ -714,6 +715,137 @@ export function formatCodemodePreview(calls: CodemodeNestedCall[]): string {
 	return `${calls.length} ${unit}: ${shown}${suffix}`;
 }
 
+function inferLangFromPath(path: string | undefined): string {
+	if (!path) return "text";
+	const ext = path.split(".").pop()?.toLowerCase() ?? "";
+	const map: Record<string, string> = {
+		js: "javascript",
+		mjs: "javascript",
+		cjs: "javascript",
+		jsx: "jsx",
+		ts: "typescript",
+		tsx: "tsx",
+		py: "python",
+		sh: "bash",
+		zsh: "bash",
+		bash: "bash",
+		json: "json",
+		md: "markdown",
+		html: "markup",
+		htm: "markup",
+		svg: "markup",
+		css: "css",
+		yml: "yaml",
+		yaml: "yaml",
+		sql: "sql",
+	};
+	return map[ext] ?? "text";
+}
+
+/**
+ * Unwrap raw tool arguments into readable, syntax-highlighted code when a tool
+ * carries a primary source field (codemode `code`, bash `command`, write `content`).
+ */
+export function formatToolInputForDisplay(
+	name: string,
+	args: unknown,
+): { code: string; language: string } {
+	if (typeof args === "string") {
+		return { code: args, language: "text" };
+	}
+	const rec =
+		args && typeof args === "object"
+			? (args as Record<string, unknown>)
+			: undefined;
+	const t = name.toLowerCase();
+	if (rec) {
+		if (
+			(t === "codemode" || t === "javascript_repl") &&
+			typeof rec.code === "string"
+		) {
+			return { code: rec.code, language: "javascript" };
+		}
+		if (
+			(t === "bash" || t === "shell" || t === "cmd" || t === "terminal") &&
+			typeof rec.command === "string"
+		) {
+			return { code: rec.command, language: "bash" };
+		}
+		if (
+			(t === "write" || t === "create" || t === "file_write") &&
+			typeof rec.content === "string"
+		) {
+			const filePath =
+				typeof rec.path === "string"
+					? rec.path
+					: typeof rec.file_path === "string"
+						? rec.file_path
+						: undefined;
+			return { code: rec.content, language: inferLangFromPath(filePath) };
+		}
+	}
+	return { code: JSON.stringify(args ?? {}, null, 2), language: "json" };
+}
+
+/**
+ * Pretty-print JSON tool outputs (including codemode's `Output:\n{...}` block)
+ * so expanded results are readable instead of a single clipped line.
+ */
+export function formatToolOutputForDisplay(
+	outputText: string,
+): { header?: string; code: string; language: string } {
+	const trimmed = outputText.trim();
+	if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+		try {
+			return {
+				code: JSON.stringify(JSON.parse(trimmed), null, 2),
+				language: "json",
+			};
+		} catch {
+			// fall through
+		}
+	}
+	const marker = "\nOutput:\n";
+	const idx = outputText.indexOf(marker);
+	if (idx >= 0) {
+		const header = outputText.slice(0, idx).trim();
+		const body = outputText.slice(idx + marker.length).trim();
+		if (body.startsWith("{") || body.startsWith("[")) {
+			try {
+				return {
+					header,
+					code: JSON.stringify(JSON.parse(body), null, 2),
+					language: "json",
+				};
+			} catch {
+				// fall through
+			}
+		}
+		return { header, code: body, language: "text" };
+	}
+	return { code: outputText, language: "text" };
+}
+
+function ToolCodeCopyButton({ code }: { code: string }) {
+	const [copied, setCopied] = useState(false);
+	return (
+		<button
+			type="button"
+			className="tool-timeline-copy-btn"
+			onClick={(e) => {
+				e.stopPropagation();
+				void navigator.clipboard?.writeText(code).catch(() => {});
+				setCopied(true);
+				window.setTimeout(() => setCopied(false), 1200);
+			}}
+			title={copied ? "Copied" : "Copy"}
+			aria-label={copied ? "Copied" : "Copy code"}
+		>
+			{copied ? <Check size={11} /> : <Copy size={11} />}
+		</button>
+	);
+}
+
 /**
  * Derive a settled tool duration strictly from SDK timing data so per-tool
  * numbers stay consistent with the Trail header and survive page reloads.
@@ -724,19 +856,20 @@ export function computeToolDurationMs(
 	codemodeCalls: CodemodeNestedCall[] = [],
 ): number | undefined {
 	if (!result) return undefined;
-	// Prefer explicit per-call durations from codemode (max ≈ parallel wall time).
+	const resultTs =
+		typeof result.timestamp === "number" && Number.isFinite(result.timestamp)
+			? result.timestamp
+			: undefined;
+	// Prefer real SDK wall time (handles sequential codemode scripts accurately).
+	if (startedAt !== undefined && resultTs !== undefined && resultTs > startedAt) {
+		return resultTs - startedAt;
+	}
+	// Fallback when SDK timestamps aren't present: max nested call duration.
 	const nestedDurs = codemodeCalls
 		.map((c) => c.durationMs)
 		.filter((d): d is number => typeof d === "number" && Number.isFinite(d) && d >= 0);
 	if (nestedDurs.length > 0) {
 		return Math.max(...nestedDurs);
-	}
-	const resultTs =
-		typeof result.timestamp === "number" && Number.isFinite(result.timestamp)
-			? result.timestamp
-			: undefined;
-	if (startedAt !== undefined && resultTs !== undefined && resultTs > startedAt) {
-		return resultTs - startedAt;
 	}
 	return undefined;
 }
@@ -800,8 +933,8 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 	}, [result]);
 	const name = String(block.name ?? "tool");
 	const args = block.arguments ?? block.input ?? {};
-	const argsText =
-		typeof args === "string" ? args : JSON.stringify(args, null, 2);
+	const formattedInput = formatToolInputForDisplay(name, args);
+	const argsText = formattedInput.code;
 
 	const isError = result?.isError === true;
 	const isRunning = result === undefined && !suppressRunning;
@@ -852,6 +985,10 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 	const editStats =
 		editDiff !== undefined ? countDiffLines(editDiff) : undefined;
 	const hasDetails = argsText.length > 2 || outputText.length > 0 || codemodeCalls.length > 0;
+	const formattedOutput =
+		detailsOpen && outputText.length > 0
+			? formatToolOutputForDisplay(outputText)
+			: undefined;
 
 	return (
 		<div
@@ -912,11 +1049,24 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 				{detailsOpen && (
 					<div className="tool-timeline-details">
 						{argsText.length > 2 && (
-							<div>
-								<div className="tool-timeline-section-label">{t("chat.toolInput")}</div>
-								<pre className="tool-timeline-code" ref={argsPreRef}>
-									{argsText}
-								</pre>
+							<div className="tool-timeline-section">
+								<div className="tool-timeline-section-header">
+									<span className="tool-timeline-section-label">
+										{t("chat.toolInput")}
+										{formattedInput.language !== "text" && (
+											<span className="tool-timeline-lang">
+												{formattedInput.language}
+											</span>
+										)}
+									</span>
+									<ToolCodeCopyButton code={argsText} />
+								</div>
+								<HighlightedCode
+									code={argsText}
+									language={formattedInput.language}
+									className="tool-timeline-code"
+									preRef={argsPreRef}
+								/>
 							</div>
 						)}
 						{codemodeCalls.length > 0 && (
@@ -974,25 +1124,37 @@ export const ToolCallEntry = memo(function ToolCallEntry({
 									dels={editStats.dels}
 								/>
 							</div>
-						) : outputText.length > 0 ? (
-							<div>
-								<div className="tool-timeline-section-label">
-									{isError ? "error" : "output"}
-									{editStats !== undefined && !isError && (
-										<span className="ml-2 font-mono text-[10px]">
-											<span className="text-emerald-400 light:text-emerald-700">
-												+{editStats.adds}
-											</span>{" "}
-											<span className="text-red-400 light:text-red-700">
-												-{editStats.dels}
+						) : formattedOutput ? (
+							<div className="tool-timeline-section">
+								<div className="tool-timeline-section-header">
+									<span className="tool-timeline-section-label">
+										{isError ? "error" : "output"}
+										{formattedOutput.header && (
+											<span className="tool-timeline-meta">
+												{formattedOutput.header.replace(/\s*\n\s*/g, " · ")}
 											</span>
-											{editFn !== undefined && (
-												<span className="ml-1 text-neutral-500">{editFn}</span>
-											)}
-										</span>
-									)}
+										)}
+										{editStats !== undefined && !isError && (
+											<span className="ml-2 font-mono text-[10px]">
+												<span className="text-emerald-400 light:text-emerald-700">
+													+{editStats.adds}
+												</span>{" "}
+												<span className="text-red-400 light:text-red-700">
+													-{editStats.dels}
+												</span>
+												{editFn !== undefined && (
+													<span className="ml-1 text-neutral-500">{editFn}</span>
+												)}
+											</span>
+										)}
+									</span>
+									<ToolCodeCopyButton code={formattedOutput.code} />
 								</div>
-								<pre className="tool-timeline-code">{outputText}</pre>
+								<HighlightedCode
+									code={formattedOutput.code}
+									language={formattedOutput.language}
+									className="tool-timeline-code"
+								/>
 							</div>
 						) : null}
 					</div>
