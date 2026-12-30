@@ -43,6 +43,10 @@ export type UiSettings = {
 	userBubbleBorderColor?: string | null;
 	/** Color inline code snippets with the theme accent color. */
 	accentInlineCode: boolean;
+	/** Chat prose font size (12–22px). */
+	chatFontSize: number;
+	/** File editor & rendered viewer font size (11–22px). */
+	viewerFontSize: number;
 	/** Mode extensions see when binding (`tui` hosts interactive custom UI;
 	 *  `rpc` falls back to standard dialogs). */
 	extensionUiMode: "tui" | "rpc";
@@ -72,6 +76,8 @@ const DEFAULTS: UiSettings = {
 	userBubbleTextColor: null,
 	userBubbleBorderColor: null,
 	accentInlineCode: false,
+	chatFontSize: 16,
+	viewerFontSize: 14,
 	extensionUiMode: "tui",
 	favoriteSessions: [],
 };
@@ -131,6 +137,12 @@ function normalize(value: unknown): UiSettings {
 		settings.userBubbleBorderColor = v.userBubbleBorderColor;
 	if (typeof v.accentInlineCode === "boolean")
 		settings.accentInlineCode = v.accentInlineCode;
+	if (typeof v.chatFontSize === "number" && Number.isFinite(v.chatFontSize)) {
+		settings.chatFontSize = Math.min(22, Math.max(12, Math.round(v.chatFontSize)));
+	}
+	if (typeof v.viewerFontSize === "number" && Number.isFinite(v.viewerFontSize)) {
+		settings.viewerFontSize = Math.min(22, Math.max(11, Math.round(v.viewerFontSize)));
+	}
 	if (v.extensionUiMode === "tui" || v.extensionUiMode === "rpc")
 		settings.extensionUiMode = v.extensionUiMode;
 	if (Array.isArray(v.favoriteSessions)) {

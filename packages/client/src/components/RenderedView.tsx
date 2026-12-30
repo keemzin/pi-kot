@@ -393,7 +393,7 @@ const MARKDOWN_COMPONENTS = {
   h1: ({ children }: any) => (
     <h1
       style={{
-        fontSize: "20px",
+        fontSize: "1.43em",
         fontWeight: 700,
         margin: "20px 0 10px",
         color: "var(--text-primary)",
@@ -407,7 +407,7 @@ const MARKDOWN_COMPONENTS = {
   h2: ({ children }: any) => (
     <h2
       style={{
-        fontSize: "17px",
+        fontSize: "1.21em",
         fontWeight: 600,
         margin: "18px 0 8px",
         color: "var(--text-primary)",
@@ -421,7 +421,7 @@ const MARKDOWN_COMPONENTS = {
   h3: ({ children }: any) => (
     <h3
       style={{
-        fontSize: "15px",
+        fontSize: "1.07em",
         fontWeight: 600,
         margin: "14px 0 6px",
         color: "var(--text-primary)",
@@ -455,7 +455,7 @@ export function RenderedView({ content, fileName }: Props) {
         className="markdown-preview"
         style={{
           padding: "16px 20px",
-          fontSize: "14px",
+          fontSize: "var(--viewer-font-size, 14px)",
           lineHeight: 1.7,
           color: "var(--text-primary)",
           overflowY: "auto",
@@ -502,7 +502,7 @@ export function RenderedView({ content, fileName }: Props) {
     <div
       style={{
         padding: "16px 0",
-        fontSize: "13px",
+        fontSize: "calc(var(--viewer-font-size, 14px) - 1px)",
         overflowY: "auto",
         height: "100%",
       }}

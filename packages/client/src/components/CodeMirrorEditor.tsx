@@ -246,7 +246,7 @@ export function CodeMirrorEditor({
     // gets an explicit z-index so text content doesn't layer over
     // the line numbers during horizontal scroll.
     const chromeTheme = EditorView.theme({
-      "&": { fontSize: "13px", height: "100%", color: "var(--text-primary)" },
+      "&": { fontSize: "calc(var(--viewer-font-size, 14px) - 1px)", height: "100%", color: "var(--text-primary)" },
       ".cm-scroller": { overflow: "auto" },
       ".cm-content": {
         fontFamily: "var(--font-mono, 'JetBrains Mono', 'Fira Code', monospace)",

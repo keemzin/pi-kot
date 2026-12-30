@@ -11,7 +11,7 @@ import {
 import { getUiSettings, updateUiSettings } from "../../lib/api-client";
 import { usePreferencesStore } from "../../stores/preferences-store";
 import { useI18n } from "../../hooks/useI18n";
-import { MessageSquare, Palette, RotateCcw } from "lucide-react";
+import { MessageSquare, Palette, RotateCcw, Type } from "lucide-react";
 import { SettingCard, SettingRow, SettingToggle, SettingDivider } from "./shared";
 
 type UiSettings = {
@@ -21,6 +21,8 @@ type UiSettings = {
 	userBubbleTextColor?: string | null;
 	userBubbleBorderColor?: string | null;
 	accentInlineCode?: boolean;
+	chatFontSize?: number;
+	viewerFontSize?: number;
 };
 
 // ── Apply user bubble overrides to CSS :root ──
@@ -95,6 +97,28 @@ export function AppearanceTab() {
 	const zAccentInline = usePreferencesStore((s) => s.accentInlineCode);
 	const zSetAccentInline = usePreferencesStore((s) => s.setAccentInlineCode);
 	const [accentInlineCode, setAccentInlineCode] = useState(zAccentInline);
+
+	// ── Font sizes state ──
+	const chatFontSize = usePreferencesStore((s) => s.chatFontSize);
+	const setChatFontSize = usePreferencesStore((s) => s.setChatFontSize);
+	const viewerFontSize = usePreferencesStore((s) => s.viewerFontSize);
+	const setViewerFontSize = usePreferencesStore((s) => s.setViewerFontSize);
+	const typoPersistTimerRef = useRef<number | null>(null);
+	const pendingTypoPatchRef = useRef<UiSettings | null>(null);
+
+	const flushTypoPersist = useCallback(() => {
+		if (typoPersistTimerRef.current !== null) {
+			window.clearTimeout(typoPersistTimerRef.current);
+			typoPersistTimerRef.current = null;
+		}
+		const patch = pendingTypoPatchRef.current;
+		if (patch) {
+			pendingTypoPatchRef.current = null;
+			updateUiSettings(patch).catch(() => {});
+		}
+	}, []);
+
+	useEffect(() => flushTypoPersist, [flushTypoPersist]);
 
 	// ── User bubble (use ref to avoid stale closure in updateBubbleColor) ──
 	const [bubbleBg, setBubbleBg] = useState<string | null>(() =>
@@ -179,6 +203,17 @@ export function AppearanceTab() {
 					}
 				}
 
+				if (typeof server.chatFontSize === "number" && Number.isFinite(server.chatFontSize)) {
+					if (usePreferencesStore.getState().chatFontSize !== server.chatFontSize) {
+						setChatFontSize(server.chatFontSize);
+					}
+				}
+				if (typeof server.viewerFontSize === "number" && Number.isFinite(server.viewerFontSize)) {
+					if (usePreferencesStore.getState().viewerFontSize !== server.viewerFontSize) {
+						setViewerFontSize(server.viewerFontSize);
+					}
+				}
+
 				// Bubble overrides — use server value, or fallback to localStorage, or null
 				const bg =
 					server.userBubbleColor !== undefined
@@ -247,6 +282,37 @@ export function AppearanceTab() {
 		zSetAccentInline(val);
 		persist({ accentInlineCode: val });
 	};
+
+	const updateChatFontSize = (next: number) => {
+		setChatFontSize(next);
+		pendingTypoPatchRef.current = { ...pendingTypoPatchRef.current, chatFontSize: next };
+		if (typoPersistTimerRef.current !== null) {
+			window.clearTimeout(typoPersistTimerRef.current);
+		}
+		typoPersistTimerRef.current = window.setTimeout(flushTypoPersist, 250);
+	};
+
+	const updateViewerFontSize = (next: number) => {
+		setViewerFontSize(next);
+		pendingTypoPatchRef.current = { ...pendingTypoPatchRef.current, viewerFontSize: next };
+		if (typoPersistTimerRef.current !== null) {
+			window.clearTimeout(typoPersistTimerRef.current);
+		}
+		typoPersistTimerRef.current = window.setTimeout(flushTypoPersist, 250);
+	};
+
+	const resetFontSizes = () => {
+		setChatFontSize(16);
+		setViewerFontSize(14);
+		if (typoPersistTimerRef.current !== null) {
+			window.clearTimeout(typoPersistTimerRef.current);
+			typoPersistTimerRef.current = null;
+		}
+		pendingTypoPatchRef.current = null;
+		persist({ chatFontSize: 16, viewerFontSize: 14 });
+	};
+
+	const isDefaultFontSizes = chatFontSize === 16 && viewerFontSize === 14;
 
 	const selectBubblePreset = (idx: number) => {
 		const p = BUBBLE_PRESETS[idx];
@@ -651,7 +717,133 @@ export function AppearanceTab() {
 				</div>
 			</SettingCard>
 
-			{/* Card 3: Typography & Code */}
+			{/* Card 3: Font Sizes */}
+			<SettingCard
+				icon={<Type size={15} />}
+				title="Font Sizes"
+				subtitle="Adjust text size for chat messages, code editor, and file viewer"
+				action={
+					!isDefaultFontSizes ? (
+						<button
+							type="button"
+							className="settings-btn-subtle"
+							onClick={resetFontSizes}
+							title="Reset font sizes to default"
+							style={{
+								display: "inline-flex",
+								alignItems: "center",
+								gap: 4,
+								fontSize: 11,
+								padding: "4px 8px",
+							}}
+						>
+							<RotateCcw size={12} />
+							Reset
+						</button>
+					) : undefined
+				}
+			>
+				<SettingRow
+					label="Chat"
+					hint="User bubbles & assistant replies (12px–22px)"
+				>
+					<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+						<input
+							type="range"
+							min={12}
+							max={22}
+							step={1}
+							value={chatFontSize}
+							onChange={(e) => updateChatFontSize(Number(e.target.value))}
+							aria-label="Chat font size"
+							style={{ width: 110, accentColor: "var(--accent)", cursor: "pointer" }}
+						/>
+						<span
+							style={{
+								fontSize: 12,
+								fontFamily: "var(--font-mono)",
+								color: "var(--text-primary)",
+								minWidth: 34,
+								textAlign: "right",
+							}}
+						>
+							{chatFontSize}px
+						</span>
+					</div>
+				</SettingRow>
+
+				<SettingDivider />
+
+				<SettingRow
+					label="Editor & Viewer"
+					hint="Raw code editor & rendered markdown (11px–22px)"
+				>
+					<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+						<input
+							type="range"
+							min={11}
+							max={22}
+							step={1}
+							value={viewerFontSize}
+							onChange={(e) => updateViewerFontSize(Number(e.target.value))}
+							aria-label="Editor and viewer font size"
+							style={{ width: 110, accentColor: "var(--accent)", cursor: "pointer" }}
+						/>
+						<span
+							style={{
+								fontSize: 12,
+								fontFamily: "var(--font-mono)",
+								color: "var(--text-primary)",
+								minWidth: 34,
+								textAlign: "right",
+							}}
+						>
+							{viewerFontSize}px
+						</span>
+					</div>
+				</SettingRow>
+
+				<div
+					style={{
+						marginTop: 12,
+						padding: "10px 12px",
+						borderRadius: 10,
+						border: "1px solid var(--border)",
+						background: "var(--bg-solid)",
+						display: "flex",
+						flexDirection: "column",
+						gap: 6,
+					}}
+				>
+					<div style={{ display: "flex", justifyContent: "flex-end" }}>
+						<div
+							className="message-bubble user"
+							style={{ maxWidth: "85%" }}
+						>
+							How does this look?
+						</div>
+					</div>
+					<div className="message-bubble assistant">
+						<p className="md-p" style={{ margin: 0 }}>
+							Clean, readable prose synced across desktop and phone.
+						</p>
+					</div>
+					<div
+						style={{
+							marginTop: 4,
+							paddingTop: 6,
+							borderTop: "1px solid var(--border)",
+							fontFamily: "var(--font-mono)",
+							fontSize: "calc(var(--viewer-font-size, 14px) - 1px)",
+							color: "var(--text-secondary)",
+						}}
+					>
+						const greeting = &quot;editor preview&quot;;
+					</div>
+				</div>
+			</SettingCard>
+
+			{/* Card 4: Typography & Code */}
 			<SettingCard
 				icon={<Palette size={15} />}
 				title="Code Styling"

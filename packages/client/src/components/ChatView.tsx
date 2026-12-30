@@ -785,7 +785,11 @@ const UserMessageBubble = memo(function UserMessageBubble({
 						{
 							overflow: "hidden",
 							transition: "max-height 0.25s ease",
-							maxHeight: !expanded ? (hasQuote ? "3.2em" : "2.62em") : "4000px",
+							maxHeight: !expanded
+								? hasQuote
+									? "calc(2.66em + 7px)"
+									: "2.64em"
+								: "4000px",
 							...(!expanded
 								? {
 										display: "-webkit-box",
