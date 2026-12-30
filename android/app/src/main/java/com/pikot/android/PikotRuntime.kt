@@ -60,7 +60,7 @@ class PikotRuntime private constructor(private val ctx: Context) {
     val piConfigDir = File(home, ".pi/agent")
     val tmp = File(ctx.cacheDir, "tmp")
     val appRoot = File(ctx.filesDir, "pikot")
-    val serverEntry get() = File(appRoot, "dist/server/index.js")
+    val serverEntry get() = File(appRoot, "bin/pi-kot.mjs")
     val clientDist get() = File(appRoot, "dist/client")
     val node get() = File(nativeDir, "libx_node.so")
     private val certs get() = File(usr, "etc/tls/cert.pem")
@@ -120,8 +120,10 @@ class PikotRuntime private constructor(private val ctx: Context) {
             return
         }
         log("Starting pi-kot server on $BASE_URL…")
-        val pb = ProcessBuilder(node.path, serverEntry.path)
-            .directory(workspace)
+        val entryPath = runCatching { serverEntry.canonicalPath }.getOrDefault(serverEntry.path)
+        val cwdDir = runCatching { workspace.canonicalFile }.getOrDefault(workspace)
+        val pb = ProcessBuilder(node.path, entryPath)
+            .directory(cwdDir)
             .redirectErrorStream(true)
         pb.environment().putAll(serverEnv())
         val proc = pb.start()
@@ -166,9 +168,9 @@ class PikotRuntime private constructor(private val ctx: Context) {
         val env = mutableMapOf(
             "PATH" to "${bin.path}:/system/bin",
             "LD_LIBRARY_PATH" to nativeDir.path,
-            "HOME" to home.path,
-            "TMPDIR" to tmp.path,
-            "PREFIX" to usr.path,
+            "HOME" to runCatching { home.canonicalPath }.getOrDefault(home.path),
+            "TMPDIR" to runCatching { tmp.canonicalPath }.getOrDefault(tmp.path),
+            "PREFIX" to runCatching { usr.canonicalPath }.getOrDefault(usr.path),
             "SHELL" to File(bin, "bash").path,
             "LANG" to "en_US.UTF-8",
             "TERM" to "xterm-256color",
@@ -186,11 +188,11 @@ class PikotRuntime private constructor(private val ctx: Context) {
             "NODE_ENV" to "production",
             "HOST" to "127.0.0.1",
             "PORT" to PORT.toString(),
-            "WORKSPACE_PATH" to workspace.path,
-            "SESSION_DIR" to sessionDir.path,
-            "FORGE_DATA_DIR" to dataDir.path,
-            "PI_CONFIG_DIR" to piConfigDir.path,
-            "CLIENT_DIST_PATH" to clientDist.path,
+            "WORKSPACE_PATH" to runCatching { workspace.canonicalPath }.getOrDefault(workspace.path),
+            "SESSION_DIR" to runCatching { sessionDir.canonicalPath }.getOrDefault(sessionDir.path),
+            "FORGE_DATA_DIR" to runCatching { dataDir.canonicalPath }.getOrDefault(dataDir.path),
+            "PI_CONFIG_DIR" to runCatching { piConfigDir.canonicalPath }.getOrDefault(piConfigDir.path),
+            "CLIENT_DIST_PATH" to runCatching { clientDist.canonicalPath }.getOrDefault(clientDist.path),
             "SERVE_CLIENT" to "true",
             "PI_SKIP_VERSION_CHECK" to "1",
             "PI_TELEMETRY" to "0",
