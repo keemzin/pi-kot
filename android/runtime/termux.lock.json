@@ -1,0 +1,193 @@
+{
+ "packages": [
+  {
+   "package": "nodejs-lts",
+   "version": "24.22.3",
+   "sha256": "80edcc73db025db0baa09be27e3d65a16e6f2a72ab925f1873a1b808ab857c28"
+  },
+  {
+   "package": "libc++",
+   "version": "30",
+   "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"
+  },
+  {
+   "package": "openssl",
+   "version": "1:3.6.5",
+   "sha256": "a2fb7856875e63ef6b90442752e05974813372c3ca86d2513a78ea43c67a0f8b"
+  },
+  {
+   "package": "ca-certificates",
+   "version": "1:2026.11.05-1",
+   "sha256": "12fc350fc5ad638338b06b04835bce897615f8c93f96d30ac396cdb39b850c6b"
+  },
+  {
+   "package": "zlib",
+   "version": "1.4",
+   "sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e"
+  },
+  {
+   "package": "c-ares",
+   "version": "1.34.9",
+   "sha256": "623d84855e176f3f2a415d24c0e1d2f529356f4b5439bb3313e6d7ff0da4585c"
+  },
+  {
+   "package": "libicu",
+   "version": "79.1",
+   "sha256": "83c980a010e957738e3567127801d66a1b9bd7e404a4fda98788048ee57d606c"
+  },
+  {
+   "package": "libsqlite",
+   "version": "3.54.1-1",
+   "sha256": "661fb995f7215845007b222a85266ae99d9443e87e0604f8677edfd738e6b81a"
+  },
+  {
+   "package": "bash",
+   "version": "5.3.20",
+   "sha256": "26b5b3ab5b0ac0e3b372ac1e7ddd89270519c1eb25b88fe4175485c2de8086b2"
+  },
+  {
+   "package": "libandroid-support",
+   "version": "29-1",
+   "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517"
+  },
+  {
+   "package": "libiconv",
+   "version": "1.19.1",
+   "sha256": "a1c6323eff4f660e16ae6f5832356444b3269c19a4f61146355a49e7c4be5ed1"
+  },
+  {
+   "package": "readline",
+   "version": "8.3.6",
+   "sha256": "616cc73009bc0223f61caed8dd09455714455aa5ea5e180126e2f69c4c775136"
+  },
+  {
+   "package": "ncurses",
+   "version": "6.6.20260307+really6.5.20250830",
+   "sha256": "f44bbfdc3d42ec0217bffa978309390e59cea5a48a9a83226d4a496c42ad0b99"
+  },
+  {
+   "package": "git",
+   "version": "2.56.1",
+   "sha256": "3343f56fc99e2f0631a553a39789769495435cb07b6ffb3c71a7fcb7bd561e95"
+  },
+  {
+   "package": "libcurl",
+   "version": "8.23.0",
+   "sha256": "2011bb9709261bb3d5ecaa6672faa333be14cf48ad4af37031e3e365309557ac"
+  },
+  {
+   "package": "libnghttp2",
+   "version": "1.71.0",
+   "sha256": "ae33e7b21e0636be8686b9b13a20e31267f047f69cb26b4befd70c9a9bae221e"
+  },
+  {
+   "package": "libnghttp3",
+   "version": "1.19.0",
+   "sha256": "8bb6fa31f9281cd48047ec9a571cadf153538f5b38f0203ad7a4e221344b14a6"
+  },
+  {
+   "package": "libngtcp2",
+   "version": "1.26.0",
+   "sha256": "8225ecde58104ef5aa234fa54a1bea5051a8a9ef2937e5ba996b3e8dda68c8eb"
+  },
+  {
+   "package": "libssh2",
+   "version": "1.11.1-2",
+   "sha256": "1add4e0a926b848814e7e2f1817ea28b123c54cabd5bbc4e5cfd65291cbad84e"
+  },
+  {
+   "package": "libexpat",
+   "version": "2.10.0",
+   "sha256": "0e4411f01f6fb664f3f04f9420289472f9afc30db01ea1c5d1e57fd9fa2354be"
+  },
+  {
+   "package": "pcre2",
+   "version": "10.49",
+   "sha256": "c27995e5f52b8ecc9b8b3e662eb08e49f82a18bfd3f34343936acc7b23964724"
+  },
+  {
+   "package": "ripgrep",
+   "version": "15.2.0",
+   "sha256": "38e28bc297000517b24702568a483eca7dc3323eb6bdccc9033f031776bdcc6c"
+  },
+  {
+   "package": "fd",
+   "version": "10.5.2",
+   "sha256": "8578ee6a7aeb457b0c2f7fd7657c3f11191970cdf09699fc268577c5d5ca3d7a"
+  },
+  {
+   "package": "curl",
+   "version": "8.23.0",
+   "sha256": "e57a9975a828eb48790bec0da950795af165aa714f6a33d266c45a4e2898aa85"
+  },
+  {
+   "package": "gh",
+   "version": "2.105.0",
+   "sha256": "73a364d6afeb91f0a51fc0507c29f161dee7fff0fc060383f7d556216ce31eb7"
+  },
+  {
+   "package": "openssh",
+   "version": "10.6p2",
+   "sha256": "e5db7ee07fe619eec9044f2cd29d7ca49f5ff4c0b5a1dbcdcccfbcb3849077d8"
+  },
+  {
+   "package": "krb5",
+   "version": "1.22.3",
+   "sha256": "2f8b1831df2d00f821d71b44da2babada49097bc71a1ffcd25bcdbeff466564a"
+  },
+  {
+   "package": "libandroid-glob",
+   "version": "0.6-3",
+   "sha256": "2276ae8adedf0db76c2f4ffc94cc4cceb2f4f5d78e021b54e2e046d1233e7826"
+  },
+  {
+   "package": "libresolv-wrapper",
+   "version": "1.1.8",
+   "sha256": "41c989a4c6f85575ac542ab5d710fead6fec4cb41941f634666a68a765c13370"
+  },
+  {
+   "package": "libdb",
+   "version": "18.1.40-6",
+   "sha256": "60bfb4e8bed834d334806f39aae27ffc11ab819f2da2f9abb7a3b2d37970a532"
+  },
+  {
+   "package": "ldns",
+   "version": "1.9.2",
+   "sha256": "fcc8feb86be077e59cb3fd1f05867061ea1e985b11a36d30603ce1cdecd6b68a"
+  },
+  {
+   "package": "libedit",
+   "version": "20260512-3.1-0",
+   "sha256": "728da8f45e9c0027f0c5844346dd8cea153a43394bceee36a257972acf0ed440"
+  },
+  {
+   "package": "termux-auth",
+   "version": "1.5.0-1",
+   "sha256": "917f431ae85368deccf3a859e66fa9c9e99d354a0e948fc5ba174ce0359b37a9"
+  }
+ ],
+ "executables": [
+  "bash",
+  "curl",
+  "fd",
+  "gh",
+  "git",
+  "git-remote-http",
+  "node",
+  "rg",
+  "ssh",
+  "ssh-keygen"
+ ],
+ "data": [
+  "etc/tls/cert.pem",
+  "share/git-core/templates",
+  "share/terminfo/x/xterm-256color",
+  "share/terminfo/x/xterm",
+  "share/terminfo/d/dumb",
+  "share/terminfo/v/vt100",
+  "share/terminfo/s/screen-256color",
+  "share/terminfo/s/screen",
+  "share/terminfo/t/tmux-256color",
+  "share/terminfo/l/linux"
+ ]
+}

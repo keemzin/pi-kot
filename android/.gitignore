@@ -1,0 +1,17 @@
+# Generated runtime bundles & native binaries (built in CI or locally)
+app/src/main/jniLibs/
+app/src/main/assets/*.zip
+app/src/main/assets/*.version
+runtime/build/
+
+# Gradle / Android Studio build outputs
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
