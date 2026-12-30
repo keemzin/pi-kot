@@ -2,6 +2,22 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.8.0] — 2026-12-30
+
+### Highlights & Features
+
+- **Installable PWA Support**: Added `manifest.webmanifest`, crisp `π` SVG/PNG icons (`192×192`, `512×512`, `180×180` Apple touch icon), mobile web app meta tags, and a minimal **network-only** service worker (`sw.js`, no caching of HTML/JS/CSS/API/SSE) with `no-cache` headers so UI updates apply instantly with zero manual cache management.
+- **Tailscale Serve/Funnel Remote Access**: Added PiChamber-style **Ways to connect** in **Settings → Remote Access** (`packages/server/src/tailscale/service.ts`, `/api/v1/tunnel/tailscale/*`) with a direct Tailscale IP card, `Off` / `Private` / `Public` segmented control, Advanced HTTPS port selector (`443` / `8443` / `10000`), approval URL & retry flow, conflict protection, `UI_PASSWORD`/`API_KEY` auth gate on public Funnel mode, boot reconcile, and graceful shutdown cleanup. Tucked `ngrok` cleanly into a collapsible **ngrok (Alternative)** section.
+- **Skill Export & Import**: Added `GET /api/v1/config/skills/export` and `POST /api/v1/config/skills/import` (`packages/server/src/skill-bundle.ts`) supporting portable `pi-kot-skills` JSON bundles (including safe UTF-8 companion files) and single `SKILL.md` files, with path-traversal guards, overwrite confirmation, and live tool rebuild.
+- **Header Session Rename & Unified Settings Navigation**: Added desktop inline double-click rename + compact `…` session menu (`Rename`, `Copy session ID`, `Archive`), added mobile `Rename` and `Copy ID` tiles in `MobileActionsSheet`, moved **MCP Servers** into Settings as a native tab (removing the duplicate header sparkle icon and leftover desktop chevron), replaced the sidebar footer Sign out icon with a direct **Skills** shortcut, and added **`donsetch`** at the top of Recommended Extensions (replacing `pi-playwright`).
+- **1:1 Interactive Mobile Swipe Drawer**: Rebuilt `useTouchSwipe.ts` to match PiChamber's feel — live finger-tracked `.sidebar` + backdrop drag with zero React re-renders per frame, `6px` single intent classification, velocity fling detection, `38%` settle threshold, and guards for controls, modals, and horizontal scrollers.
+
+### Fixes & Improvements
+
+- **Styled User Quote Blocks**: Rendered contiguous `> ` lines inside user bubbles and sticky headers as adaptive translucent quote cards (`currentColor`-based for black/white/light/dark bubbles), fixed missing desktop **Show more** for truncated quotes, and sized collapsed quotes to fit the user's text width.
+- **HTTP/Tailscale Clipboard Copy**: Added shared `copyTextToClipboard()` helper with synchronous `document.execCommand("copy")` fallback so copying works on plain `http://` LAN/Tailscale origins (`Copy session ID`, `Copy path`, tool code copy, selection popover copy).
+- **Mobile Skills Toolbar Wrap**: Added `flexWrap: "wrap"` and width bounds in `SkillsTab.tsx` so toolbar controls never overflow horizontally on narrow mobile screens.
+
 ## [1.7.0] — 2026-12-30
 
 ### Highlights & Features
