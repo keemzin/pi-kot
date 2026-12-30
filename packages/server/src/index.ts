@@ -302,8 +302,12 @@ export async function buildServer() {
       root: config.clientDistPath,
       wildcard: false,
       setHeaders: (res, path) => {
-        if (path.endsWith(".html")) {
-          // Never cache HTML so users always get the latest js/css references
+        if (
+          path.endsWith(".html") ||
+          path.endsWith("sw.js") ||
+          path.endsWith(".webmanifest")
+        ) {
+          // Never cache HTML, service worker, or manifest so updates apply immediately
           res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
           res.setHeader("Pragma", "no-cache");
           res.setHeader("Expires", "0");
