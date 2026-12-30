@@ -2,14 +2,66 @@ import { useEffect, useState, useCallback, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, MessageSquareQuote } from "lucide-react";
 import { useSelectionBridge } from "../stores/selection-bridge";
+import { useLayoutStore } from "../stores/layout-store";
 
 const MAX_QUOTE_CHARS = 2000;
+const POPOVER_HALF_W = 92;
+const VIEWPORT_PAD_X = 10;
+// Clearance below selection on touch devices so Android/iOS drag handles don't overlap the popover.
+const TOUCH_HANDLE_CLEARANCE = 44;
+// Clearance above selection when a touch selection is near the bottom edge (above native action bar).
+const TOUCH_TOOLBAR_CLEARANCE = 78;
+// Reserve space at the bottom of touch viewports for the composer bar / browser chrome.
+const TOUCH_BOTTOM_RESERVE = 108;
 
 interface PopoverState {
   text: string;
   top: number;
   left: number;
   below: boolean;
+  dock: boolean;
+}
+
+export interface SelectionRectLike {
+  top: number;
+  bottom: number;
+  left: number;
+  width: number;
+}
+
+export function computeSelectionPopoverPosition({
+  rect,
+  viewportWidth,
+  viewportHeight,
+  isTouch,
+}: {
+  rect: SelectionRectLike;
+  viewportWidth: number;
+  viewportHeight: number;
+  isTouch: boolean;
+}): Omit<PopoverState, "text"> {
+  const minLeft = POPOVER_HALF_W + VIEWPORT_PAD_X;
+  const maxLeft = Math.max(minLeft, viewportWidth - POPOVER_HALF_W - VIEWPORT_PAD_X);
+  const left = Math.min(maxLeft, Math.max(minLeft, rect.left + rect.width / 2));
+
+  if (isTouch) {
+    const belowTop = rect.bottom + TOUCH_HANDLE_CLEARANCE;
+    if (belowTop <= viewportHeight - TOUCH_BOTTOM_RESERVE) {
+      return { top: belowTop, left, below: true, dock: false };
+    }
+    const aboveTop = rect.top - TOUCH_TOOLBAR_CLEARANCE;
+    if (aboveTop >= 52) {
+      return { top: aboveTop, left, below: false, dock: false };
+    }
+    return { top: 0, left: viewportWidth / 2, below: false, dock: true };
+  }
+
+  const below = rect.top < 56;
+  const top = below
+    ? Math.min(viewportHeight - 48, rect.bottom + 8)
+    : Math.max(12, rect.top - 8);
+
+  return { top, left, below, dock: false };
 }
 
 export function formatSelectionAsQuote(raw: string): string {
@@ -31,6 +83,7 @@ export function ChatSelectionPopover({
 }) {
   const [popover, setPopover] = useState<PopoverState | null>(null);
   const [copied, setCopied] = useState(false);
+  const isMobile = useLayoutStore((s) => s.isMobile);
 
   const updateFromSelection = useCallback(() => {
     const container = containerRef.current;
@@ -60,19 +113,19 @@ export function ChatSelectionPopover({
       return;
     }
 
-    const popoverHalfW = 92;
-    const minLeft = popoverHalfW + 10;
-    const maxLeft = Math.max(minLeft, window.innerWidth - popoverHalfW - 10);
-    const left = Math.min(maxLeft, Math.max(minLeft, rect.left + rect.width / 2));
-
-    const below = rect.top < 56;
-    const top = below
-      ? Math.min(window.innerHeight - 48, rect.bottom + 8)
-      : Math.max(12, rect.top - 8);
+    const isTouch =
+      isMobile ||
+      (typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches));
+    const pos = computeSelectionPopoverPosition({
+      rect,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      isTouch,
+    });
 
     setCopied(false);
-    setPopover({ text, top, left, below });
-  }, [containerRef]);
+    setPopover({ text, ...pos });
+  }, [containerRef, isMobile]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -115,8 +168,8 @@ export function ChatSelectionPopover({
 
   return createPortal(
     <div
-      className={`chat-selection-popover${popover.below ? " is-below" : ""}`}
-      style={{ top: popover.top, left: popover.left }}
+      className={`chat-selection-popover${popover.dock ? " is-mobile-dock" : popover.below ? " is-below" : ""}`}
+      style={popover.dock ? undefined : { top: popover.top, left: popover.left }}
       role="toolbar"
       aria-label="Selection actions"
       onMouseDown={(e) => e.preventDefault()}

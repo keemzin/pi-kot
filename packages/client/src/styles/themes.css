@@ -4856,7 +4856,7 @@ strong {
 	display: none;
 } /* Chrome/Safari/Edge */
 
-.messages-container > *:not(.prompt-nav-rail):not(.scroll-to-bottom-btn) {
+.messages-container > *:not(.prompt-nav-rail):not(.scroll-to-bottom-btn):not(.prompt-nav-mobile-trigger) {
 	width: 100%;
 }
 
@@ -6513,6 +6513,20 @@ strong {
 
 .chat-selection-popover.is-below {
 	transform: translate(-50%, 0);
+}
+
+.chat-selection-popover.is-mobile-dock {
+	top: auto;
+	bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+	left: 50%;
+	transform: translateX(-50%);
+}
+
+@media (pointer: coarse) {
+	.chat-selection-btn {
+		padding: 6px 10px;
+		font-size: 12px;
+	}
 }
 
 .chat-selection-btn {
@@ -14186,10 +14200,174 @@ strong {
   white-space: nowrap;
 }
 
+.prompt-nav-mobile-trigger {
+  display: none;
+}
+
 @media (max-width: 820px) {
   .prompt-nav-rail {
     display: none;
   }
+
+  .prompt-nav-mobile-trigger {
+    position: absolute;
+    right: 12px;
+    bottom: 14px;
+    z-index: 22;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border-bright);
+    background: color-mix(in srgb, var(--bg-solid) 88%, transparent);
+    -webkit-backdrop-filter: blur(var(--blur));
+    backdrop-filter: blur(var(--blur));
+    color: var(--text-secondary);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+    cursor: pointer;
+    transition: opacity 140ms ease, color 120ms ease, border-color 120ms ease, transform 120ms ease;
+  }
+
+  .prompt-nav-mobile-trigger:active {
+    opacity: 1;
+    color: var(--text-primary);
+    border-color: var(--accent);
+    transform: scale(0.96);
+  }
+}
+
+/* ═══ Mobile Prompt Navigator Bottom Sheet ═══ */
+.prompt-nav-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  background: rgba(0, 0, 0, 0.48);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.prompt-nav-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 70dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-solid);
+  border-top: 1px solid var(--border-bright, var(--border));
+  border-radius: 16px 16px 0 0;
+  padding: 12px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.35);
+  animation: sheetUp 0.2s var(--ease);
+}
+
+.prompt-nav-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.prompt-nav-sheet-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prompt-nav-sheet-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.prompt-nav-sheet-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.prompt-nav-sheet-icon-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm, 6px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.prompt-nav-sheet-icon-btn.is-close {
+  border-color: transparent;
+  color: var(--text-dim);
+}
+
+.prompt-nav-sheet-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.prompt-nav-sheet-icon-btn:not(:disabled):active {
+  background: var(--bg-glass-hover);
+  color: var(--text-primary);
+}
+
+.prompt-nav-sheet-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0 0;
+}
+
+.prompt-nav-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 10px;
+  border: none;
+  border-radius: var(--radius-sm, 8px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prompt-nav-sheet-item:active {
+  background: var(--bg-glass-hover);
+  color: var(--text-primary);
+}
+
+.prompt-nav-sheet-item.is-active {
+  background: var(--bg-glass-active);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.prompt-nav-sheet-item.is-active .prompt-nav-item-index {
+  color: var(--accent);
 }
 
 /* ═══ Centralized Reduced Motion Fallbacks ═══ */
