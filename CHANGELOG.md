@@ -2,6 +2,14 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.9.0] — 2026-12-30
+
+### Highlights & Features
+
+- **Lightweight Chat Mode**: Added a dedicated **Chats** sidebar scope (`__chats__`) with an always-visible `+` button to start low-overhead chat sessions that strip coding tools, `AGENTS.md`, skills, prompt templates, and MCP servers. Persists mode and Web state via SDK `appendCustomEntry("pikot-session-meta", ...)` and auto-resumes cold Chat sessions after restarts.
+- **Optional One-Way Web Toggle**: Added a circular globe toggle in the Chat composer (`PATCH /api/v1/sessions/:id/web`) enabling web extension tools (`donsetch` recommended, or `pi-web-access`: `web_search`, `web_fetch`, `web_crawl`, `web_screenshot`, `fetch_content`, `websearch`, `webfetch`). Prompts to install if no web extension is found, and latches **ON** for the rest of the session (both client UI and server-side) to prevent mid-session KV cache resets and stale `<tool_call>` confusion.
+- **Streamlined Chat Workspace Chrome**: Hidden coding-only panels (`Files`, `Git`, `Processes`, `Terminal`, `System prompt`) on desktop `RightPanelRail`, `MobileActionsSheet`, and the mobile header when in Chat mode while keeping **Artifacts**, **Context Inspector** (`Compact session`), and utilities. Automatically closes open coding panels when switching into a Chat session.
+
 ## [1.8.0] — 2026-12-30
 
 ### Highlights & Features
