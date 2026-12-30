@@ -412,6 +412,10 @@ export async function start(): Promise<void> {
     await fastify.listen({ port: config.port, host: config.host });
     fastify.log.info(`pi-kot server listening on :${config.port}`);
 
+    // Reconcile persisted Tailscale Serve/Funnel mapping non-blockingly
+    const { tailscaleService } = await import("./tailscale/service.js");
+    void tailscaleService.reconcileOnBoot().catch((err) => fastify.log.warn({ err }, "failed tailscale boot reconcile"));
+
     // 30-day archive retention: purge expired files on boot and every 6h
     const { purgeExpiredArchivedSessions } = await import("./session-store.js");
     void purgeExpiredArchivedSessions().catch((err) => fastify.log.warn({ err }, "failed archive purge"));
@@ -426,7 +430,10 @@ export async function start(): Promise<void> {
       if (shuttingDown) return;
       shuttingDown = true;
       fastify.log.info(`received ${sig}, shutting down gracefully`);
-      void fastify.close().finally(() => process.exit(0));
+      void tailscaleService
+        .stopOnShutdown()
+        .catch((err) => fastify.log.warn({ err }, "failed tailscale shutdown cleanup"))
+        .finally(() => fastify.close().finally(() => process.exit(0)));
     };
     process.once("SIGTERM", () => shutdown("SIGTERM"));
     process.once("SIGINT", () => shutdown("SIGINT"));

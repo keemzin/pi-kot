@@ -371,6 +371,8 @@ export function App() {
   const viewerActive = viewerTabs.length > 0 && !viewerMinimized;
 
   const viewerActivePath = useLayoutStore((s) => s.viewerActivePath);
+  const sidebarElRef = useRef<HTMLDivElement | null>(null);
+  const backdropElRef = useRef<HTMLDivElement | null>(null);
   // Opening a file (viewerTabs adds a tab or active path changes) un-minimizes the viewer.
   // This applies on every device — on desktop the viewer is a side panel,
   // on mobile CSS makes it full-width.
@@ -400,10 +402,11 @@ export function App() {
   }, []);
 
   useTouchSwipe({
-    onSwipeLeft: () => setSidebarCollapsed(true),
-    onSwipeRight: () => setSidebarCollapsed(false),
-    threshold: 60,
-    enabled: swipeToOpenSidebar,
+    sidebarRef: sidebarElRef,
+    backdropRef: backdropElRef,
+    isOpen: !sidebarCollapsed,
+    onOpenChange: (open) => setSidebarCollapsed(!open),
+    enabled: isMobile && swipeToOpenSidebar,
   });
 
   // Bootstrap: check auth, load projects, fetch models
@@ -722,16 +725,15 @@ export function App() {
 
   return (
     <div className="app-layout">
-      {/* Mobile backdrop — tapping outside sidebar closes it */}
-      {!sidebarCollapsed && (
-        <div
-          className="sidebar-backdrop"
-          onClick={() => setSidebarCollapsed(true)}
-          aria-hidden="true"
-        />
-      )}
+      {/* Mobile backdrop — stays mounted on mobile so drag fades opacity 1:1 */}
+      <div
+        ref={backdropElRef}
+        className={`sidebar-backdrop${!sidebarCollapsed ? " is-open" : ""}`}
+        onClick={() => setSidebarCollapsed(true)}
+        aria-hidden="true"
+      />
       {/* Sidebar — collapsible */}
-      <div className={`sidebar${sidebarCollapsed ? " collapsed" : ""}`}>
+      <div ref={sidebarElRef} className={`sidebar${sidebarCollapsed ? " collapsed" : ""}`}>
         {/* Top bar: New session + connection indicator + collapse */}
         <div className="sidebar-header">
           <button
@@ -2114,6 +2116,26 @@ export function App() {
           onOpenGit={() => toggleExplorerTab("git")}
           onOpenArtifacts={() => toggleExplorerTab("artifacts")}
           onOpenTree={() => setShowTreePanel(true)}
+          onRenameSession={
+            activeSessionId !== undefined
+              ? () => {
+                  const activeSession = sessions.find((s) => s.sessionId === activeSessionId);
+                  setHeaderRenameValue(activeSession?.name ?? "");
+                  setHeaderRenaming(true);
+                  window.setTimeout(() => {
+                    headerRenameInputRef.current?.focus();
+                    headerRenameInputRef.current?.select();
+                  }, 120);
+                }
+              : undefined
+          }
+          onCopySessionId={
+            activeSessionId !== undefined
+              ? () => {
+                  void copyTextToClipboard(activeSessionId);
+                }
+              : undefined
+          }
           onOpenTerminal={() => { setShowTerminal(true); setSidebarCollapsed(true); }}
           onOpenProcesses={() => toggleExplorerTab("processes")}
           onOpenSystemPrompt={() => setShowPrompt(true)}

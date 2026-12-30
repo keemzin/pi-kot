@@ -17,6 +17,11 @@ import {
   type TunnelStartResult,
 } from "../tunnel/types.js";
 import { config } from "../config.js";
+import {
+  normalizeHttpsPort,
+  normalizeTailscaleMode,
+  tailscaleService,
+} from "../tailscale/service.js";
 
 /**
  * Tunnel routes. The tunnel service is a server-wide singleton
@@ -293,6 +298,69 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       return { ok: true, wasActive };
+    },
+  );
+
+  // ── Tailscale Serve / Funnel routes ──────────────────────────────────────
+
+  fastify.get(
+    "/tunnel/tailscale/status",
+    {
+      schema: {
+        description: "Get Tailscale Serve/Funnel status and configuration",
+        tags: ["tunnel"],
+      },
+    },
+    async () => {
+      return tailscaleService.getStatus();
+    },
+  );
+
+  fastify.put<{
+    Body: { mode?: string; httpsPort?: number };
+  }>(
+    "/tunnel/tailscale/config",
+    {
+      schema: {
+        description: "Update Tailscale Serve/Funnel mode and HTTPS port",
+        tags: ["tunnel"],
+        body: {
+          type: "object",
+          properties: {
+            mode: { type: "string", enum: ["off", "private", "public"] },
+            httpsPort: { type: "number", enum: [443, 8443, 10000] },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const body = req.body ?? {};
+      const mode = normalizeTailscaleMode(body.mode);
+      const httpsPort = normalizeHttpsPort(body.httpsPort);
+      if (mode === null || httpsPort === null) {
+        return reply.status(400).send({
+          error: "invalid_config",
+          message: "mode must be off/private/public and httpsPort must be 443, 8443, or 10000.",
+        });
+      }
+      const status = await tailscaleService.setConfig(mode, httpsPort);
+      if (status.errorCode === "auth_required") {
+        return reply.status(403).send(status);
+      }
+      return status;
+    },
+  );
+
+  fastify.post(
+    "/tunnel/tailscale/retry",
+    {
+      schema: {
+        description: "Re-apply or re-check Tailscale Serve/Funnel mapping",
+        tags: ["tunnel"],
+      },
+    },
+    async () => {
+      return tailscaleService.retry();
     },
   );
 };

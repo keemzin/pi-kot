@@ -2150,6 +2150,52 @@ export async function stopTunnel(): Promise<TunnelStopResponse> {
   return request<TunnelStopResponse>("POST", "/api/v1/tunnel/stop");
 }
 
+// ---- Tailscale Serve / Funnel ----
+
+export type TailscaleMode = "off" | "private" | "public";
+export type TailscaleHttpsPort = 443 | 8443 | 10000;
+export type TailscaleState =
+  | "off"
+  | "unavailable"
+  | "needs-approval"
+  | "active"
+  | "conflict"
+  | "error";
+
+export interface TailscaleStatusResponse {
+  installed: boolean;
+  running: boolean;
+  loggedIn: boolean;
+  magicDnsName: string | null;
+  tailscaleIp: string | null;
+  httpsCertsAvailable: boolean | null;
+  mode: TailscaleMode;
+  httpsPort: TailscaleHttpsPort;
+  url: string | null;
+  localUrl: string | null;
+  state: TailscaleState;
+  approvalUrl: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  managedByUs: boolean;
+  publicAllowed: boolean;
+}
+
+export async function getTailscaleStatus(): Promise<TailscaleStatusResponse> {
+  return request<TailscaleStatusResponse>("GET", "/api/v1/tunnel/tailscale/status");
+}
+
+export async function updateTailscaleConfig(
+  mode: TailscaleMode,
+  httpsPort: TailscaleHttpsPort,
+): Promise<TailscaleStatusResponse> {
+  return request<TailscaleStatusResponse>("PUT", "/api/v1/tunnel/tailscale/config", { mode, httpsPort });
+}
+
+export async function retryTailscale(): Promise<TailscaleStatusResponse> {
+  return request<TailscaleStatusResponse>("POST", "/api/v1/tunnel/tailscale/retry");
+}
+
 // ---- Artifacts (saved files from .pi/artifacts/) ----
 
 export interface ArtifactFileInfo {

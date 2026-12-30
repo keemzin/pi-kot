@@ -1085,12 +1085,23 @@ strong {
 	background: rgba(0, 0, 0, 0.45);
 	-webkit-backdrop-filter: blur(2px);
 	backdrop-filter: blur(2px);
-	animation: fadeIn 0.2s var(--ease);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @media (max-width: 600px) {
 	.sidebar-backdrop {
 		display: block;
+	}
+
+	.sidebar-backdrop.is-open {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.sidebar-backdrop.is-dragging {
+		transition: none;
 	}
 }
 
@@ -1148,6 +1159,10 @@ strong {
 
 	.sidebar.collapsed {
 		transform: translateX(calc(var(--sidebar-width) * -1));
+	}
+
+	.sidebar.is-dragging {
+		transition: none;
 	}
 
 	/* Moderate touch targets for mobile */
@@ -3866,6 +3881,13 @@ strong {
 	min-width: 140px;
 	max-width: 280px;
 	outline: none;
+}
+
+@media (max-width: 600px) {
+	.header-rename-input {
+		min-width: 96px;
+		max-width: 48vw;
+	}
 }
 
 /* ── Mobile header overflow ── */

@@ -281,7 +281,7 @@ export function SettingsPanel({ onClose, initialTab }: Props) {
                         </span>
                       )}
                     </span>
-                    {(isMobile || item.id === "mcp") && (
+                    {isMobile && (
                       <ChevronRight
                         size={14}
                         className="settings-nav-item-chevron"

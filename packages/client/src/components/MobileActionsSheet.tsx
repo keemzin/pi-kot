@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import {
   Activity,
+  Copy,
   GitBranch,
   GitFork,
   LogOut,
@@ -8,6 +9,7 @@ import {
   Settings,
   Sparkles,
   SquareCode,
+  SquarePen,
   Terminal,
   X,
 } from "lucide-react";
@@ -24,6 +26,8 @@ interface MobileActionsSheetProps {
   onOpenGit: () => void;
   onOpenArtifacts: () => void;
   onOpenTree: () => void;
+  onRenameSession?: () => void;
+  onCopySessionId?: () => void;
   onOpenTerminal: () => void;
   onOpenProcesses: () => void;
   onOpenSystemPrompt: () => void;
@@ -49,6 +53,8 @@ export function MobileActionsSheet({
   onOpenGit,
   onOpenArtifacts,
   onOpenTree,
+  onRenameSession,
+  onCopySessionId,
   onOpenTerminal,
   onOpenProcesses,
   onOpenSystemPrompt,
@@ -129,14 +135,36 @@ export function MobileActionsSheet({
             </>
           )}
           {hasSession && (
-            <button
-              type="button"
-              className="mobile-actions-tile"
-              onClick={() => run(onOpenTree)}
-            >
-              <GitFork size={17} />
-              <span>Tree</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="mobile-actions-tile"
+                onClick={() => run(onOpenTree)}
+              >
+                <GitFork size={17} />
+                <span>Tree</span>
+              </button>
+              {onRenameSession && (
+                <button
+                  type="button"
+                  className="mobile-actions-tile"
+                  onClick={() => run(onRenameSession)}
+                >
+                  <SquarePen size={17} />
+                  <span>Rename</span>
+                </button>
+              )}
+              {onCopySessionId && (
+                <button
+                  type="button"
+                  className="mobile-actions-tile"
+                  onClick={() => run(onCopySessionId)}
+                >
+                  <Copy size={17} />
+                  <span>Copy ID</span>
+                </button>
+              )}
+            </>
           )}
           <button
             type="button"
