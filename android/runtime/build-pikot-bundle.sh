@@ -20,6 +20,12 @@ echo "==> Installing production dependencies in publish/"
 cd "$PUBLISH"
 npm install --omit=dev --ignore-scripts --no-audit --no-fund
 
+echo "==> Bundling npm CLI for on-device extension installs"
+NPM_VERSION="11.21.1"
+NPM_TMP="$(mktemp -d)"
+(cd "$NPM_TMP" && npm pack "npm@${NPM_VERSION}" --silent >/dev/null && mkdir -p "$PUBLISH/npm" && tar xzf "$(ls -t *.tgz | head -1)" -C "$PUBLISH/npm")
+rm -rf "$NPM_TMP"
+
 echo "==> Cross-compiling node-pty for android-arm64"
 if [ -d "$NDK" ]; then
   HOST_TAG="linux-x86_64"

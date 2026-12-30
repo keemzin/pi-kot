@@ -13194,6 +13194,44 @@ strong {
   cursor: default;
 }
 
+.pkg-rec-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pkg-rec-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pkg-rec-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .pkg-rec-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .pkg-rec-main {
+    align-items: flex-start;
+  }
+
+  .pkg-rec-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}
+
 .orchestration-popover-card {
   position: absolute;
   bottom: calc(100% + 10px);

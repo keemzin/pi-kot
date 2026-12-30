@@ -275,10 +275,8 @@ function RecommendedExtCard({
 
   return (
     <div
+      className="pkg-rec-card"
       style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
         padding: "8px 10px",
         borderRadius: 8,
         background: "var(--bg-glass)",
@@ -287,101 +285,108 @@ function RecommendedExtCard({
         opacity: alreadyInstalled ? 0.6 : 1,
       }}
     >
-      <span style={{ fontSize: 16 }}>{ext.icon}</span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
-          style={{
-            fontSize: 12,
-            fontWeight: 600,
-            color: "var(--text-primary)",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
-          {ext.name}
-          {ext.verified && (
-            <span
-              style={{
-                fontSize: 9,
-                padding: "1px 5px",
-                borderRadius: 3,
-                background: "rgba(52, 211, 153, 0.12)",
-                color: "#34d399",
-                fontWeight: 500,
-              }}
-            >
-              ✓ Verified
-            </span>
-          )}
-        </div>
-        <div
-          style={{
-            fontSize: 10,
-            color: "var(--text-dim)",
-            marginTop: 2,
-            lineHeight: 1.4,
-          }}
-        >
-          {ext.description}
+      <div className="pkg-rec-main">
+        <span style={{ fontSize: 16, flexShrink: 0 }}>{ext.icon}</span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 600,
+              color: "var(--text-primary)",
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 6,
+            }}
+          >
+            <span>{ext.name}</span>
+            {ext.verified && (
+              <span
+                style={{
+                  fontSize: 9,
+                  padding: "1px 5px",
+                  borderRadius: 3,
+                  background: "rgba(52, 211, 153, 0.12)",
+                  color: "#34d399",
+                  fontWeight: 500,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                ✓ Verified
+              </span>
+            )}
+          </div>
+          <div
+            style={{
+              fontSize: 10,
+              color: "var(--text-dim)",
+              marginTop: 2,
+              lineHeight: 1.4,
+            }}
+          >
+            {ext.description}
+          </div>
         </div>
       </div>
 
-      {/* Scope toggle — only when a project is selected */}
-      {canBeProject && !alreadyInstalled && (
-        <div
+      <div className="pkg-rec-actions">
+        {/* Scope toggle — only when a project is selected */}
+        {canBeProject && !alreadyInstalled && (
+          <div
+            style={{
+              display: "inline-flex",
+              border: "1px solid var(--border)",
+              borderRadius: 5,
+              overflow: "hidden",
+              flexShrink: 0,
+            }}
+          >
+            {(["user", "project"] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => setScope(s)}
+                style={{
+                  padding: "2px 8px",
+                  fontSize: 9,
+                  fontWeight: 600,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.03em",
+                  border: "none",
+                  borderRight: s === "user" ? "1px solid var(--border)" : "none",
+                  background: scope === s ? "var(--bg-surface)" : "transparent",
+                  color: scope === s ? "var(--text-primary)" : "var(--text-dim)",
+                  cursor: "pointer",
+                }}
+              >
+                {s === "user" ? "global" : "project"}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <button
           style={{
-            display: "inline-flex",
-            border: "1px solid var(--border)",
+            fontSize: 10,
+            padding: "4px 12px",
             borderRadius: 5,
-            overflow: "hidden",
+            border: "none",
+            background: alreadyInstalled
+              ? "var(--bg-surface)"
+              : "var(--accent)",
+            color: alreadyInstalled ? "var(--text-dim)" : "white",
+            cursor: alreadyInstalled ? "default" : "pointer",
+            fontWeight: 500,
             flexShrink: 0,
           }}
+          onClick={() => {
+            if (!alreadyInstalled) onInstall(scope);
+          }}
+          disabled={installing || alreadyInstalled}
         >
-          {(["user", "project"] as const).map((s) => (
-            <button
-              key={s}
-              onClick={() => setScope(s)}
-              style={{
-                padding: "2px 8px",
-                fontSize: 9,
-                fontWeight: 600,
-                textTransform: "uppercase",
-                letterSpacing: "0.03em",
-                border: "none",
-                borderRight: s === "user" ? "1px solid var(--border)" : "none",
-                background: scope === s ? "var(--bg-surface)" : "transparent",
-                color: scope === s ? "var(--text-primary)" : "var(--text-dim)",
-                cursor: "pointer",
-              }}
-            >
-              {s === "user" ? "global" : "project"}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <button
-        style={{
-          fontSize: 10,
-          padding: "4px 12px",
-          borderRadius: 5,
-          border: "none",
-          background: alreadyInstalled
-            ? "var(--bg-surface)"
-            : "var(--accent)",
-          color: alreadyInstalled ? "var(--text-dim)" : "white",
-          cursor: alreadyInstalled ? "default" : "pointer",
-          fontWeight: 500,
-          flexShrink: 0,
-        }}
-        onClick={() => {
-          if (!alreadyInstalled) onInstall(scope);
-        }}
-        disabled={installing || alreadyInstalled}
-      >
-        {installing ? t("settings.packages.installing") : alreadyInstalled ? (scope === "project" ? t("settings.packages.installedProject") : t("settings.packages.installedGlobal")) : t("settings.packages.installAction")}
-      </button>
+          {installing ? t("settings.packages.installing") : alreadyInstalled ? (scope === "project" ? t("settings.packages.installedProject") : t("settings.packages.installedGlobal")) : t("settings.packages.installAction")}
+        </button>
+      </div>
     </div>
   );
 }

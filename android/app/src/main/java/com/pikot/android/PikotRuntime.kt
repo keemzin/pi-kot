@@ -62,6 +62,9 @@ class PikotRuntime private constructor(private val ctx: Context) {
     val appRoot = File(ctx.filesDir, "pikot")
     val serverEntry get() = File(appRoot, "bin/pi-kot.mjs")
     val clientDist get() = File(appRoot, "dist/client")
+    val npmCli get() = File(appRoot, "npm/package/bin/npm-cli.js")
+    val npxCli get() = File(appRoot, "npm/package/bin/npx-cli.js")
+    val globalModules get() = File(usr, "lib/node_modules")
     val node get() = File(nativeDir, "libx_node.so")
     private val certs get() = File(usr, "etc/tls/cert.pem")
     private val piexec get() = File(nativeDir, "libpiexec.so")
@@ -100,9 +103,10 @@ class PikotRuntime private constructor(private val ctx: Context) {
         log("Preparing pi-kot runtime…")
         extractAsset("usr-data", usr, wipe = false)
         extractAsset("pikot-bundle", appRoot, wipe = true)
-        listOf(home, workspace, dataDir, sessionDir, piConfigDir, tmp, bin, gitCore).forEach { it.mkdirs() }
+        listOf(home, workspace, dataDir, sessionDir, piConfigDir, tmp, bin, gitCore, globalModules).forEach { it.mkdirs() }
         symlinkAll(bin, BIN_LINKS)
         symlinkAll(gitCore, GIT_CORE_LINKS)
+        writeCliShims()
         prepared = true
         log("Runtime ready.")
     }
@@ -184,6 +188,10 @@ class PikotRuntime private constructor(private val ctx: Context) {
             "GIT_TEMPLATE_DIR" to File(usr, "share/git-core/templates").path,
             "GIT_CONFIG_NOSYSTEM" to "1",
             "GIT_SSH_COMMAND" to "${File(bin, "ssh").path} -F ${File(home, ".ssh/config").path}",
+            "NODE_PATH" to runCatching { globalModules.canonicalPath }.getOrDefault(globalModules.path),
+            "NPM_CONFIG_UPDATE_NOTIFIER" to "false",
+            "NPM_CONFIG_FUND" to "false",
+            "NPM_CONFIG_NODE_GYP" to File(bin, "node-gyp").path,
             // pi-kot server config
             "NODE_ENV" to "production",
             "HOST" to "127.0.0.1",
@@ -201,6 +209,26 @@ class PikotRuntime private constructor(private val ctx: Context) {
             env["LD_PRELOAD"] = piexec.path
         }
         return env
+    }
+
+    private fun writeCliShims() {
+        val nodePath = node.path
+        val npmPath = runCatching { npmCli.canonicalPath }.getOrDefault(npmCli.path)
+        val npxPath = runCatching { npxCli.canonicalPath }.getOrDefault(npxCli.path)
+        val shims = mapOf(
+            "npm" to "exec \"$nodePath\" \"$npmPath\" \"\$@\"",
+            "npx" to "exec \"$nodePath\" \"$npxPath\" \"\$@\"",
+            // No C++ compiler on-device: skip node-gyp rebuilds during npm install.
+            "node-gyp" to "echo \"[android] skipping node-gyp rebuild: \$*\" >&2; exit 0",
+        )
+        for ((name, body) in shims) {
+            val f = File(bin, name)
+            f.delete()
+            f.writeText("#!/system/bin/sh\n$body\n")
+            f.setExecutable(true, false)
+        }
+        // Make bundled npm's nested node-gyp helper executable if present.
+        File(appRoot, "npm/package/bin/node-gyp-bin/node-gyp").takeIf { it.exists() }?.setExecutable(true, false)
     }
 
     private fun symlinkAll(dir: File, map: Map<String, String>) {
