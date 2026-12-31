@@ -54,6 +54,48 @@ export const accents: AccentInfo[] = [
 
 export type ThemeMode = "dark" | "dusk" | "dark-warm" | "light" | "light-warm";
 
+const THEME_BG_COLORS: Record<ThemeMode, string> = {
+  dark: "#0a0a0a",
+  dusk: "#212121",
+  "dark-warm": "#171515",
+  light: "#ffffff",
+  "light-warm": "#fffdf4",
+};
+
+function syncThemeMeta(theme: ThemeMode): void {
+  const color = THEME_BG_COLORS[theme];
+  const isDark = theme === "dark" || theme === "dusk" || theme === "dark-warm";
+
+  document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+
+  const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metas.length === 0) {
+    const meta = document.createElement("meta");
+    meta.name = "theme-color";
+    meta.content = color;
+    document.head.appendChild(meta);
+  } else {
+    metas.forEach((m) => {
+      m.content = color;
+    });
+  }
+
+  let schemeMeta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (!schemeMeta) {
+    schemeMeta = document.createElement("meta");
+    schemeMeta.name = "color-scheme";
+    document.head.appendChild(schemeMeta);
+  }
+  schemeMeta.content = isDark ? "dark" : "light";
+
+  const appleMeta = document.querySelector<HTMLMetaElement>(
+    'meta[name="apple-mobile-web-app-status-bar-style"]',
+  );
+  if (appleMeta) {
+    appleMeta.content = isDark ? "black-translucent" : "default";
+  }
+}
+
 const STORAGE_KEY = "pi-kot-theme";
 const STORAGE_ACCENT = "pi-kot-accent";
 
@@ -97,6 +139,9 @@ export function applyTheme(theme: ThemeMode, accent?: string): void {
     localStorage.setItem(STORAGE_KEY, theme);
     if (accent) localStorage.setItem(STORAGE_ACCENT, accent);
   } catch {}
+
+  // Always keep PWA theme-color / status bar in sync with the active theme.
+  syncThemeMeta(theme);
 
   // Skip toggling `.theme-switching` and mutating attributes when nothing changed
   // so opening Appearance doesn't flash the whole page.

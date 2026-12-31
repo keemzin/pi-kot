@@ -1,5 +1,11 @@
 import { getSavedTheme, getSavedAccent, applyTheme, THEME_MIGRATIONS, type ThemeMode } from "./theme";
-import { usePreferencesStore } from "../stores/preferences-store";
+import {
+  usePreferencesStore,
+  applyChatFontSizeCss,
+  applyViewerFontSizeCss,
+  clampChatFontSize,
+  clampViewerFontSize,
+} from "../stores/preferences-store";
 import { useFavoriteStore } from "../stores/favorite-store";
 
 const LS_BUBBLE_BG = "pi-kot/user-bubble-bg";
@@ -66,6 +72,18 @@ export function applyServerUiSettings(settings: Record<string, unknown> | null |
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-accent-inline-code", String(settings.accentInlineCode));
     }
+  }
+  if (typeof settings.chatFontSize === "number" && Number.isFinite(settings.chatFontSize)) {
+    const clamped = clampChatFontSize(settings.chatFontSize);
+    setState({ chatFontSize: clamped });
+    try { localStorage.setItem("pi-kot/chat-font-size", String(clamped)); } catch {}
+    applyChatFontSizeCss(clamped);
+  }
+  if (typeof settings.viewerFontSize === "number" && Number.isFinite(settings.viewerFontSize)) {
+    const clamped = clampViewerFontSize(settings.viewerFontSize);
+    setState({ viewerFontSize: clamped });
+    try { localStorage.setItem("pi-kot/viewer-font-size", String(clamped)); } catch {}
+    applyViewerFontSizeCss(clamped);
   }
 
   // Apply favorite sessions

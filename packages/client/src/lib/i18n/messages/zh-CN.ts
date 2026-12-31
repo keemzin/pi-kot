@@ -17,7 +17,7 @@ export const zhCNLocale: LocalePlugin = {
     "settings.tabs.skills": "技能",
     "settings.tabs.tunnel": "隧道",
     "sidebar.newSession": "新会话",
-    "sidebar.favorites": "★ 收藏",
+    "sidebar.favorites": "收藏",
     "sidebar.showMore": "↓ 更多 {count} 个会话",
     "sidebar.showMorePlural": "↓ 更多 {count} 个会话",
     "sidebar.showLess": "↑ 收起",

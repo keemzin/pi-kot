@@ -17,7 +17,7 @@ export const enLocale: LocalePlugin = {
     "settings.tabs.skills": "Skills",
     "settings.tabs.tunnel": "Tunnel",
     "sidebar.newSession": "New session",
-    "sidebar.favorites": "★ Favorites",
+    "sidebar.favorites": "Favorites",
     "sidebar.showMore": "↓ {count} more session",
     "sidebar.showMorePlural": "↓ {count} more sessions",
     "sidebar.showLess": "↑ Show less",

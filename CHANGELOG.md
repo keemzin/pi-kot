@@ -2,6 +2,19 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.10.0] — 2026-12-31
+
+### Highlights & Features
+
+- **Lazy Draft Composer (`DraftComposer`)**: Replaced the empty `"Select or create a session"` screen with a centered composer sized to `--chat-max-width` (`960px`) that creates no session file or sidebar row until the first message is sent. Includes a workspace / **Chat** selector pill directly above the box (works identically on desktop and mobile), interactive **Model** and **Thinking** selectors (applied before sending the first prompt, with `pi-kot-thinking` persistence), optional **Web** toggle for Chat drafts, starter chips, and the shared **AmbientWallpaper** background & pattern picker (`Dither`, `ASCII`, `Halftone`, `Strands`, `Grain`, `Off`).
+- **Draft Git Status & Branch Switcher**: Added git branch switching (`⎇ <branch>`) and uncommitted file change summary (`+additions −deletions` with file diff popover) above `DraftComposer` when a git repository is selected, skipping Chat mode and disconnected SSH workspaces.
+- **Appearance Font Size Sliders**: Added persisted **Chat** (`12–22px`, default `16px`) and **Editor & Viewer** (`11–22px`, default `14px`) font size sliders under **Settings → Appearance → Font Sizes** with a single unified preview card; linked chat and rendered markdown code blocks to `--viewer-font-size`.
+
+### Fixes & Improvements
+
+- **Sidebar Polish**: Refined sidebar typography, added soft right-edge fade on truncated session titles (cleared on hover/focus), aligned `Chats` count spacing, moved the `+` button cleanly, and kept the yellow star always visible on favorited sessions.
+- **Mobile Bubble & PWA Theme Sync**: Unified mobile sticky user bubbles with desktop styling, tightened collapsed 2-line bubble clipping, and added dynamic `syncThemeMeta()` updating `theme-color`, `color-scheme`, and `apple-mobile-web-app-status-bar-style` live across light and dark themes.
+
 ## [1.9.0] — 2026-12-30
 
 ### Highlights & Features

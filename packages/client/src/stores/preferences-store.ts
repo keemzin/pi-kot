@@ -11,6 +11,46 @@ const LS_SHOW_TURN_FILES = "pi-kot/show-turn-files";
 const LS_SHOW_TURN_DURATION = "pi-kot/show-turn-duration";
 const LS_SWIPE_TO_OPEN_SIDEBAR = "pi-kot/swipe-to-open-sidebar";
 const LS_ACCENT_INLINE_CODE = "pi-kot/accent-inline-code";
+const LS_CHAT_FONT_SIZE = "pi-kot/chat-font-size";
+const LS_VIEWER_FONT_SIZE = "pi-kot/viewer-font-size";
+
+export function clampChatFontSize(size: number): number {
+	return Math.min(22, Math.max(12, Math.round(size)));
+}
+
+export function clampViewerFontSize(size: number): number {
+	return Math.min(22, Math.max(11, Math.round(size)));
+}
+
+export function applyChatFontSizeCss(size: number): void {
+	if (typeof document === "undefined") return;
+	document.documentElement.style.setProperty("--chat-font-size", `${clampChatFontSize(size)}px`);
+}
+
+export function applyViewerFontSizeCss(size: number): void {
+	if (typeof document === "undefined") return;
+	document.documentElement.style.setProperty("--viewer-font-size", `${clampViewerFontSize(size)}px`);
+}
+
+function loadChatFontSize(): number {
+	if (typeof window === "undefined") return 16;
+	try {
+		const raw = Number(localStorage.getItem(LS_CHAT_FONT_SIZE));
+		return Number.isFinite(raw) && raw >= 12 && raw <= 22 ? Math.round(raw) : 16;
+	} catch {
+		return 16;
+	}
+}
+
+function loadViewerFontSize(): number {
+	if (typeof window === "undefined") return 14;
+	try {
+		const raw = Number(localStorage.getItem(LS_VIEWER_FONT_SIZE));
+		return Number.isFinite(raw) && raw >= 11 && raw <= 22 ? Math.round(raw) : 14;
+	} catch {
+		return 14;
+	}
+}
 
 function loadAccentInlineCode(): boolean {
 	if (typeof window === "undefined") return false;
@@ -160,6 +200,12 @@ export interface PreferencesState {
 	/** Color inline code snippets with the theme accent color. */
 	accentInlineCode: boolean;
 	setAccentInlineCode: (enabled: boolean) => void;
+	/** Chat prose font size (12–22px). */
+	chatFontSize: number;
+	setChatFontSize: (size: number) => void;
+	/** File editor & rendered viewer font size (11–22px). */
+	viewerFontSize: number;
+	setViewerFontSize: (size: number) => void;
 }
 
 export const usePreferencesStore = create<PreferencesState>((set) => ({
@@ -286,5 +332,31 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
 			);
 		}
 		set({ accentInlineCode: enabled });
+	},
+
+	chatFontSize: loadChatFontSize(),
+
+	setChatFontSize: (size) => {
+		const clamped = clampChatFontSize(size);
+		try {
+			localStorage.setItem(LS_CHAT_FONT_SIZE, String(clamped));
+		} catch {
+			// private mode
+		}
+		applyChatFontSizeCss(clamped);
+		set({ chatFontSize: clamped });
+	},
+
+	viewerFontSize: loadViewerFontSize(),
+
+	setViewerFontSize: (size) => {
+		const clamped = clampViewerFontSize(size);
+		try {
+			localStorage.setItem(LS_VIEWER_FONT_SIZE, String(clamped));
+		} catch {
+			// private mode
+		}
+		applyViewerFontSizeCss(clamped);
+		set({ viewerFontSize: clamped });
 	},
 }));

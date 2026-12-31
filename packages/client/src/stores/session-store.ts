@@ -127,6 +127,7 @@ interface SessionActions {
 	loadProjectSessions: (projectId: string) => Promise<void>;
 	createAndActivate: (projectId?: string) => Promise<string>;
 	createChatSession: (webEnabled?: boolean) => Promise<string>;
+	clearActiveSession: () => void;
 	setChatWebEnabled: (
 		sessionId: string,
 		webEnabled: boolean,
@@ -370,6 +371,25 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 			});
 			return "";
 		}
+	},
+
+	clearActiveSession: () => {
+		const old = get().sseClient;
+		old?.close();
+		try {
+			localStorage.removeItem(ACTIVE_SESSION_KEY);
+		} catch {
+			/* private */
+		}
+		set({
+			activeSessionId: undefined,
+			messages: [],
+			isStreaming: false,
+			streamingMessage: undefined,
+			sseClient: undefined,
+			connectionState: "disconnected",
+			error: undefined,
+		});
 	},
 
 	setChatWebEnabled: async (sessionId: string, webEnabled: boolean) => {

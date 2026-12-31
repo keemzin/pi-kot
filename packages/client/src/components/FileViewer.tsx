@@ -536,7 +536,7 @@ function DiffView({ oldContent, newContent }: { oldContent: string; newContent: 
   let diffIdx = 0;
 
   return (
-    <div style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 13, lineHeight: 1.6 }}>
+    <div style={{ fontFamily: "var(--font-mono, monospace)", fontSize: "calc(var(--viewer-font-size, 14px) - 1px)", lineHeight: 1.6 }}>
       {segments.map((seg, si) => {
         if (seg.hidden) {
           const result = (
@@ -838,12 +838,12 @@ function TextFileViewer({
         ) : isMarkdown && previewMode ? (
           <div style={{ padding: "24px 32px", color: "var(--text)" }}>
             {/* Simple markdown rendering — just show raw for now, could use react-markdown */}
-            <pre style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+            <pre style={{ fontFamily: "var(--font-mono, monospace)", fontSize: "calc(var(--viewer-font-size, 14px) - 1px)", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
               {data.content}
             </pre>
           </div>
         ) : (
-          <div style={{ margin: 0, padding: "12px 0", background: "var(--bg)", fontSize: 13, lineHeight: 1.6, fontFamily: "var(--font-mono, monospace)", minHeight: "100%" }}>
+          <div style={{ margin: 0, padding: "12px 0", background: "var(--bg)", fontSize: "calc(var(--viewer-font-size, 14px) - 1px)", lineHeight: 1.6, fontFamily: "var(--font-mono, monospace)", minHeight: "100%" }}>
             <Highlight
               theme={isDark ? prismThemes.vsDark : prismThemes.vsLight}
               code={data.content}
