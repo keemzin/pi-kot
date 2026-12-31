@@ -1223,13 +1223,13 @@ strong {
 	background: transparent;
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
-	padding: 5px 8px;
-	border-radius: 7px;
+	gap: 8px;
+	padding: 6px 10px;
+	border-radius: 9px;
 	font-family: inherit;
-	font-size: 13px;
+	font-size: 13.5px;
 	font-weight: 500;
-	color: var(--text-secondary);
+	color: var(--text-primary);
 	cursor: pointer;
 	transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
@@ -1255,8 +1255,8 @@ strong {
 }
 
 .sidebar-projects-band {
-	padding: 2px 8px 10px;
-	border-bottom: 1px solid var(--border);
+	padding: 2px 8px 12px;
+	border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
@@ -1307,14 +1307,14 @@ strong {
 	background: transparent;
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 10px;
 	width: 100%;
 	padding: 7px 10px;
 	border-radius: 9px;
 	font-family: inherit;
-	font-size: 13px;
-	font-weight: 500;
-	color: var(--text-secondary);
+	font-size: 13.5px;
+	font-weight: 400;
+	color: var(--text-primary);
 	cursor: pointer;
 	text-align: left;
 	transition: background-color 140ms var(--ease), color 140ms var(--ease);
@@ -1366,12 +1366,12 @@ strong {
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 6px 10px;
+	gap: 10px;
+	padding: 7px 10px;
 	border-radius: 9px;
 	cursor: pointer;
 	user-select: none;
-	color: var(--text-secondary);
+	color: var(--text-primary);
 	transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
 
@@ -1471,13 +1471,13 @@ strong {
 	background: transparent;
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 10px;
 	width: 100%;
-	padding: 6px 10px;
+	padding: 7px 10px;
 	margin-top: 2px;
 	border-radius: 9px;
 	font-family: inherit;
-	font-size: 12.5px;
+	font-size: 13px;
 	color: var(--text-dim);
 	cursor: pointer;
 	text-align: left;
@@ -1960,19 +1960,31 @@ strong {
 }
 
 .project-sublist .session-item.active {
-	background: var(--accent-subtle);
-	color: var(--accent-text);
+	background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+	color: var(--text-primary);
 	font-weight: 500;
-	border-radius: var(--radius-xs);
-	box-shadow: inset 0 0 0 1px var(--accent-border, rgba(56, 189, 248, 0.25));
+	border-radius: 9px;
+	box-shadow: none;
 }
 
 .session-name {
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
-	text-overflow: ellipsis;
+	text-overflow: clip;
 	white-space: nowrap;
+}
+
+.session-item:not(.archived) .session-name {
+	-webkit-mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+	mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+}
+
+.session-item:not(.archived):hover .session-name,
+.session-item:not(.archived):focus-within .session-name {
+	text-overflow: ellipsis;
+	-webkit-mask-image: none;
+	mask-image: none;
 }
 
 .session-rename-input {
@@ -2030,8 +2042,9 @@ strong {
 }
 
 .session-time {
-	font-size: 11.5px;
+	font-size: 11px;
 	color: var(--text-dim);
+	opacity: 0.78;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	user-select: none;
@@ -2125,14 +2138,14 @@ strong {
 .favorites-section-header {
 	display: flex;
 	align-items: center;
-	padding: 4px 8px 2px;
+	padding: 10px 10px 5px;
 	margin-top: 4px;
-	font-size: 9px;
-	font-weight: 700;
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
-	color: var(--warning, #fbbf24);
-	opacity: 0.85;
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: none;
+	letter-spacing: 0;
+	color: var(--text-dim);
+	opacity: 0.9;
 }
 
 .favorites-section-header.clickable {
@@ -3764,11 +3777,13 @@ strong {
 
 .session-item {
 	padding: 8px 10px;
-	border-radius: 10px;
+	border-radius: 9px;
 	cursor: pointer;
 	font-size: 13.5px;
+	font-weight: 400;
+	line-height: 1.35;
 	color: var(--text-primary);
-	margin-bottom: 2px;
+	margin-bottom: 1px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -3776,8 +3791,8 @@ strong {
 }
 
 .session-item.has-subtitle {
-	padding: 6px 10px;
-	margin-bottom: 4px;
+	padding: 7px 10px;
+	margin-bottom: 2px;
 }
 
 .session-item:hover {
@@ -11951,20 +11966,21 @@ strong {
 	text-align: left;
 	background: none;
 	border: none;
-	font-size: 11px;
-	font-weight: 600;
-	color: var(--accent-text);
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-dim);
 	cursor: pointer;
 	font-family: inherit;
 	border-radius: var(--radius-sm);
 	transition:
 		background var(--duration) var(--ease),
 		color var(--duration) var(--ease);
-	opacity: 0.75;
+	opacity: 0.9;
 }
 
 .session-show-more-btn:hover {
 	background: var(--bg-glass-hover);
+	color: var(--text-primary);
 	opacity: 1;
 }
 

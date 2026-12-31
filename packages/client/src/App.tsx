@@ -918,11 +918,6 @@ export function App() {
             <MessageCircle size={14} strokeWidth={1.8} />
             <span>Chats</span>
             <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
-              {(projectSessions[CHATS_PROJECT_ID]?.length ?? 0) > 0 && (
-                <span className="sidebar-project-count">
-                  {projectSessions[CHATS_PROJECT_ID]!.length}
-                </span>
-              )}
               <button
                 type="button"
                 className="project-action-btn"
@@ -938,6 +933,11 @@ export function App() {
               >
                 <Plus size={14} />
               </button>
+              {(projectSessions[CHATS_PROJECT_ID]?.length ?? 0) > 0 && (
+                <span className="sidebar-project-count" style={{ minWidth: 20, textAlign: "right", marginRight: 6 }}>
+                  {projectSessions[CHATS_PROJECT_ID]!.length}
+                </span>
+              )}
             </span>
           </div>
 
