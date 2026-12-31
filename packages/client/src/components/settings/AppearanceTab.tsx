@@ -528,61 +528,24 @@ export function AppearanceTab() {
 					))}
 				</div>
 
-				{/* Live Preview & Custom Editor */}
-				<div
-					style={{
-						display: "flex",
-						flexDirection: "column",
-						gap: 12,
-						padding: 12,
-						borderRadius: "var(--radius-sm)",
-						background: "var(--bg-glass-strong)",
-						border: "1px solid var(--border)",
-					}}
-				>
+				{/* Custom color editor */}
+				{selectedPreset === BUBBLE_PRESETS.length - 1 && (
 					<div
 						style={{
 							display: "flex",
-							justifyContent: "space-between",
-							alignItems: "center",
+							flexDirection: "column",
+							gap: 12,
+							padding: 12,
+							borderRadius: "var(--radius-sm)",
+							background: "var(--bg-glass-strong)",
+							border: "1px solid var(--border)",
 						}}
 					>
-						<span
-							style={{
-								fontSize: 11,
-								fontWeight: 600,
-								color: "var(--text-dim)",
-								textTransform: "uppercase",
-								letterSpacing: "0.05em",
-							}}
-						>
-							{t("settings.appearance.preview")}
-						</span>
-					</div>
-
-					<div className="message-row user" style={{ padding: 0 }}>
-						<div className="message-bubble user">
-							{t("settings.appearance.previewUser")}
-						</div>
-					</div>
-					<div className="message-row assistant" style={{ padding: 0 }}>
-						<div
-							className="message-bubble assistant"
-							style={{ fontSize: 13, color: "var(--text-secondary)" }}
-						>
-							{t("settings.appearance.previewAssistant")}
-						</div>
-					</div>
-
-					{selectedPreset === BUBBLE_PRESETS.length - 1 && (
 						<div
 							style={{
 								display: "grid",
 								gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
 								gap: 10,
-								marginTop: 6,
-								paddingTop: 10,
-								borderTop: "1px solid var(--border)",
 							}}
 						>
 							{/* Background color */}
@@ -713,8 +676,8 @@ export function AppearanceTab() {
 								</div>
 							</div>
 						</div>
-					)}
-				</div>
+					</div>
+				)}
 			</SettingCard>
 
 			{/* Card 3: Font Sizes */}
@@ -820,7 +783,8 @@ export function AppearanceTab() {
 							className="message-bubble user"
 							style={{ maxWidth: "85%" }}
 						>
-							How does this look?
+							{t("settings.appearance.previewUser")}
+							{"\n"}How does this look?
 						</div>
 					</div>
 					<div className="message-bubble assistant">
