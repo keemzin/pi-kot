@@ -6,6 +6,9 @@ on:
       - feature/android-app
     paths:
       - "android/**"
+      - "packages/**"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/android.yml"
   workflow_dispatch:
     inputs:
