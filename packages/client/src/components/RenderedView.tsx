@@ -131,7 +131,7 @@ function CodeBlock({
             ...style,
             margin: 0,
             padding: "12px 14px",
-            fontSize: "12px",
+            fontSize: "calc(var(--viewer-font-size, 14px) - 2px)",
             lineHeight: 1.6,
             overflowX: "auto",
             borderRadius: "6px",

@@ -739,7 +739,7 @@ export function AppearanceTab() {
 
 				<SettingRow
 					label="Editor & Viewer"
-					hint="Raw code editor & rendered markdown (11px–22px)"
+					hint="Code editor, rendered docs & chat code blocks (11px–22px)"
 				>
 					<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
 						<input

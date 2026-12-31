@@ -8806,7 +8806,7 @@ strong {
 	padding: 12px 14px;
 	overflow-x: auto;
 	font-family: var(--font-mono);
-	font-size: 12.5px;
+	font-size: calc(var(--viewer-font-size, 14px) - 1.5px);
 	line-height: 1.65;
 	background: transparent;
 }
@@ -16092,7 +16092,7 @@ strong {
   }
   .code-block {
     padding: 8px 10px;
-    font-size: 11.5px;
+    font-size: calc(var(--viewer-font-size, 14px) - 2.5px);
     line-height: 1.5;
   }
   .code-line-row {
