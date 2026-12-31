@@ -8,6 +8,32 @@ export type WallpaperPattern =
 	| "strands"
 	| "grain";
 
+export const WALLPAPER_STORAGE_KEY = "pi-kot/welcome-wallpaper";
+export const WALLPAPER_OPTIONS: { id: WallpaperPattern; label: string }[] = [
+	{ id: "dither", label: "Dither" },
+	{ id: "ascii", label: "ASCII" },
+	{ id: "halftone", label: "Halftone" },
+	{ id: "strands", label: "Strands" },
+	{ id: "grain", label: "Grain" },
+	{ id: "none", label: "Off" },
+];
+
+export function loadWallpaperPattern(): WallpaperPattern {
+	try {
+		const raw = localStorage.getItem(WALLPAPER_STORAGE_KEY);
+		if (WALLPAPER_OPTIONS.some((o) => o.id === raw)) {
+			return raw as WallpaperPattern;
+		}
+	} catch {}
+	return "halftone";
+}
+
+export function saveWallpaperPattern(pattern: WallpaperPattern): void {
+	try {
+		localStorage.setItem(WALLPAPER_STORAGE_KEY, pattern);
+	} catch {}
+}
+
 interface AmbientWallpaperProps {
 	pattern: WallpaperPattern;
 	className?: string;

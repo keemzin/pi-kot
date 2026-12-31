@@ -37,7 +37,13 @@ import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { ShimmerGlint } from "./ShimmerGlint";
 import { ElapsedTimer } from "./ElapsedTimer";
-import { AmbientWallpaper, type WallpaperPattern } from "./AmbientWallpaper";
+import {
+	AmbientWallpaper,
+	WALLPAPER_OPTIONS,
+	loadWallpaperPattern,
+	saveWallpaperPattern,
+	type WallpaperPattern,
+} from "./AmbientWallpaper";
 import { useSelectionBridge } from "../stores/selection-bridge";
 import { ChatSelectionPopover } from "./ChatSelectionPopover";
 import { useScrollShadow } from "./ScrollShadow";
@@ -1507,16 +1513,6 @@ function renderStreamingContent(msg: Record<string, unknown>): React.ReactNode {
 
 const MAX_TOOL_BATCH_TOOLS = 100;
 
-const WALLPAPER_STORAGE_KEY = "pi-kot/welcome-wallpaper";
-const WALLPAPER_OPTIONS: { id: WallpaperPattern; label: string }[] = [
-	{ id: "dither", label: "Dither" },
-	{ id: "ascii", label: "ASCII" },
-	{ id: "halftone", label: "Halftone" },
-	{ id: "strands", label: "Strands" },
-	{ id: "grain", label: "Grain" },
-	{ id: "none", label: "Off" },
-];
-
 const STARTER_PROMPTS: { label: string; prompt: string }[] = [
 	{ label: "Explain this repo", prompt: "Give me a concise architectural overview of this repository." },
 	{ label: "Review git diff", prompt: "Review my current uncommitted git changes and flag any risks or bugs." },
@@ -1524,23 +1520,11 @@ const STARTER_PROMPTS: { label: string; prompt: string }[] = [
 	{ label: "Plan a feature", prompt: "Help me design a plan before editing any code for: " },
 ];
 
-function loadWallpaperPattern(): WallpaperPattern {
-	try {
-		const raw = localStorage.getItem(WALLPAPER_STORAGE_KEY);
-		if (WALLPAPER_OPTIONS.some((o) => o.id === raw)) {
-			return raw as WallpaperPattern;
-		}
-	} catch {}
-	return "halftone";
-}
-
 export function ChatView({ sessionId, modelName, providerName }: Props) {
 	const [wallpaper, setWallpaper] = useState<WallpaperPattern>(loadWallpaperPattern);
 	const handleSelectWallpaper = useCallback((next: WallpaperPattern) => {
 		setWallpaper(next);
-		try {
-			localStorage.setItem(WALLPAPER_STORAGE_KEY, next);
-		} catch {}
+		saveWallpaperPattern(next);
 	}, []);
 	const { t } = useI18n();
 	const messages = useSessionStore((s) => s.messages);

@@ -25,6 +25,7 @@ import {
 import { useSessionStore } from "./stores/session-store";
 import { ChatView } from "./components/ChatView";
 import { ChatInput } from "./components/ChatInput";
+import { DraftComposer, type DraftMode } from "./components/DraftComposer";
 import { AskUserQuestionPanel } from "./components/AskUserQuestionPanel";
 
 import { ContextInspectPopover, useContextData, ContextPill } from "./components/ContextBar";
@@ -70,6 +71,9 @@ import {
   fetchProviders,
   type ProviderGroup,
   getSessionModel,
+  getSettings,
+  setSessionModel,
+  setSessionThinking,
   disconnectRemoteProjectAPI,
   reconnectRemoteProjectAPI,
 } from "./lib/api-client";
@@ -390,6 +394,147 @@ export function App() {
     }
     if (showTerminal) setShowTerminal(false);
   }, [activeProjectId, explorerTab, showTerminal, setExplorerTab, setShowTerminal]);
+
+  // Lazy draft new-session state (no empty JSONL file created until first message is sent)
+  const [draftMode, setDraftMode] = useState<DraftMode>("agent");
+  const [draftProjectId, setDraftProjectId] = useState<string | undefined>(undefined);
+  const [draftWebEnabled, setDraftWebEnabled] = useState(false);
+  const [draftThinkingLevel, setDraftThinkingLevel] = useState<string>(() => {
+    try {
+      return localStorage.getItem("pi-kot-thinking") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [draftSubmitting, setDraftSubmitting] = useState(false);
+  const skipNextModelRestoreRef = useRef(false);
+
+  // Seed default thinking level from server settings if user hasn't picked one yet
+  useEffect(() => {
+    if (draftThinkingLevel) return;
+    getSettings()
+      .then((res) => {
+        if (typeof res.defaultThinkingLevel === "string" && res.defaultThinkingLevel) {
+          setDraftThinkingLevel((prev) => prev || (res.defaultThinkingLevel as string));
+        }
+      })
+      .catch(() => { /* ignore */ });
+  }, [draftThinkingLevel]);
+
+  const handleDraftThinkingChange = useCallback((level: string) => {
+    setDraftThinkingLevel(level);
+    try {
+      localStorage.setItem("pi-kot-thinking", level);
+    } catch {
+      /* private mode */
+    }
+  }, []);
+
+  const effectiveDraftMode: DraftMode =
+    draftProjectId === CHATS_PROJECT_ID ? "chat" : draftMode;
+  const effectiveDraftProjectId: string | undefined =
+    effectiveDraftMode === "chat"
+      ? CHATS_PROJECT_ID
+      : draftProjectId && projects.some((p) => p.id === draftProjectId)
+        ? draftProjectId
+        : activeProjectId && activeProjectId !== CHATS_PROJECT_ID && projects.some((p) => p.id === activeProjectId)
+          ? activeProjectId
+          : projects[0]?.id;
+
+  const openDraft = useCallback(
+    (mode: DraftMode, projectId?: string) => {
+      setShowArchived(undefined);
+      setDraftMode(mode);
+      if (mode === "chat") {
+        setDraftProjectId(CHATS_PROJECT_ID);
+        setDraftWebEnabled(false);
+      } else {
+        const nextPid =
+          projectId && projectId !== CHATS_PROJECT_ID
+            ? projectId
+            : activeProjectId && activeProjectId !== CHATS_PROJECT_ID
+              ? activeProjectId
+              : projects[0]?.id;
+        setDraftProjectId(nextPid);
+      }
+      useSessionStore.getState().clearActiveSession();
+      closeSidebarOnMobile();
+    },
+    [activeProjectId, projects, closeSidebarOnMobile],
+  );
+
+  const applyDraftConfig = useCallback(
+    async (sessionId: string) => {
+      try {
+        if (selectedModel && selectedProvider) {
+          await setSessionModel(
+            sessionId,
+            selectedProvider,
+            selectedModel,
+            draftThinkingLevel || undefined,
+          );
+        } else if (draftThinkingLevel) {
+          await setSessionThinking(sessionId, draftThinkingLevel);
+        }
+      } catch {
+        // Proceed with server defaults if applying overrides fails
+      }
+    },
+    [selectedModel, selectedProvider, draftThinkingLevel],
+  );
+
+  const handleDraftSubmit = useCallback(
+    async (text: string) => {
+      if (draftSubmitting) return;
+      if (effectiveDraftMode === "chat") {
+        setDraftSubmitting(true);
+        skipNextModelRestoreRef.current = true;
+        try {
+          const id = await createChatSession(draftWebEnabled);
+          if (id) {
+            await applyDraftConfig(id);
+            await useSessionStore.getState().sendPrompt(text);
+          }
+        } finally {
+          setDraftSubmitting(false);
+        }
+        return;
+      }
+
+      const targetPid = effectiveDraftProjectId;
+      if (!targetPid) {
+        setShowAddProjectDialog(true);
+        return;
+      }
+      const targetProject = projects.find((p) => p.id === targetPid);
+      if (targetProject?.remote && targetProject.remoteDisconnected) {
+        setReconnectError(undefined);
+        setReconnectPrompt({ projectId: targetProject.id, action: "project" });
+        return;
+      }
+      setDraftSubmitting(true);
+      skipNextModelRestoreRef.current = true;
+      try {
+        const id = await createAndActivate(targetPid);
+        if (id) {
+          await applyDraftConfig(id);
+          await useSessionStore.getState().sendPrompt(text);
+        }
+      } finally {
+        setDraftSubmitting(false);
+      }
+    },
+    [
+      draftSubmitting,
+      effectiveDraftMode,
+      effectiveDraftProjectId,
+      draftWebEnabled,
+      projects,
+      createChatSession,
+      createAndActivate,
+      applyDraftConfig,
+    ],
+  );
   const viewerTabs = useLayoutStore((s) => s.viewerTabs);
   const swipeToOpenSidebar = usePreferencesStore((s) => s.swipeToOpenSidebar);
   const [viewerMinimized, setViewerMinimized] = useState(false);
@@ -561,6 +706,10 @@ export function App() {
   // Restore per-session model override when switching sessions
   useEffect(() => {
     if (!activeSessionId) return;
+    if (skipNextModelRestoreRef.current) {
+      skipNextModelRestoreRef.current = false;
+      return;
+    }
     (async () => {
       try {
         const res = await getSessionModel(activeSessionId);
@@ -765,16 +914,17 @@ export function App() {
             type="button"
             className="sidebar-new-session-btn"
             onClick={() => {
+              if (scopedProjectId === CHATS_PROJECT_ID) {
+                openDraft("chat", CHATS_PROJECT_ID);
+                return;
+              }
               const target =
-                scopedProjectId && scopedProjectId !== CHATS_PROJECT_ID
-                  ? scopedProjectId
-                  : activeProjectId && activeProjectId !== CHATS_PROJECT_ID
-                    ? activeProjectId
-                    : projects[0]?.id;
+                scopedProjectId ??
+                (activeProjectId && activeProjectId !== CHATS_PROJECT_ID
+                  ? activeProjectId
+                  : projects[0]?.id);
               if (target) {
-                setShowArchived(undefined);
-                void createAndActivate(target);
-                closeSidebarOnMobile();
+                openDraft("agent", target);
               } else {
                 setShowAddProjectDialog(true);
               }
@@ -925,10 +1075,8 @@ export function App() {
                 aria-label="New Chat"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setShowArchived(undefined);
                   setSidebarScope(CHATS_PROJECT_ID);
-                  void createChatSession(false);
-                  closeSidebarOnMobile();
+                  openDraft("chat", CHATS_PROJECT_ID);
                 }}
               >
                 <Plus size={14} />
@@ -1085,9 +1233,7 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          setShowArchived(undefined);
-                          void createAndActivate(project.id);
-                          closeSidebarOnMobile();
+                          openDraft("agent", project.id);
                         }}
                         className="project-action-btn"
                         title="New session"
@@ -1422,9 +1568,11 @@ export function App() {
                 });
               }}
               onNewSession={() => {
-                const target = scopedProjectId ?? activeProjectId ?? projects[0]?.id;
-                if (target) void createAndActivate(target);
-                closeSidebarOnMobile();
+                if (scopedProjectId === CHATS_PROJECT_ID) {
+                  openDraft("chat", CHATS_PROJECT_ID);
+                } else {
+                  openDraft("agent", scopedProjectId);
+                }
               }}
             />
           )}
@@ -1487,6 +1635,36 @@ export function App() {
                 </svg>
               )}
             </button>
+            {activeSessionId === undefined && (
+              <span
+                style={{
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  color: "var(--text-secondary)",
+                  marginLeft: "8px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span style={{ color: "var(--text-dim)", flexShrink: 0 }}>
+                  {effectiveDraftMode === "chat" ? "new chat" : "new session"}
+                </span>
+                {effectiveDraftMode !== "chat" &&
+                  effectiveDraftProjectId &&
+                  projects.find((p) => p.id === effectiveDraftProjectId)?.name && (
+                    <>
+                      <span style={{ color: "var(--text-ghost)", margin: "0 4px", flexShrink: 0 }}>/</span>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {projects.find((p) => p.id === effectiveDraftProjectId)!.name.toLowerCase()}
+                      </span>
+                    </>
+                  )}
+              </span>
+            )}
             {activeSessionId !== undefined && (() => {
               const activeSession = sessions.find(s => s.sessionId === activeSessionId);
               const activeSessionName = activeSession?.name ?? `session ${activeSessionId.slice(0, 8)}`;
@@ -1807,13 +1985,26 @@ export function App() {
     />
               </>
             ) : (
-              <div className="centered" style={{ height: "100%" }}>
-                <div className="welcome-message" style={{ margin: "auto" }}>
-                  <div className="welcome-icon">⌨️</div>
-                  <div className="welcome-text">{t("app.selectSession")}</div>
-                  <div className="welcome-hint">{t("app.startChatting")}</div>
-                </div>
-              </div>
+              <DraftComposer
+                projects={projects}
+                mode={effectiveDraftMode}
+                projectId={effectiveDraftProjectId}
+                webEnabled={draftWebEnabled}
+                selectedModel={selectedModel}
+                thinkingLevel={draftThinkingLevel || "off"}
+                submitting={draftSubmitting}
+                onChangeTarget={(nextMode, nextPid) => {
+                  setDraftMode(nextMode);
+                  setDraftProjectId(nextPid);
+                  if (nextMode !== "chat") setDraftWebEnabled(false);
+                }}
+                onToggleWeb={setDraftWebEnabled}
+                onModelSelect={handleModelSelect}
+                onModelError={handleModelError}
+                onThinkingChange={handleDraftThinkingChange}
+                onAddProject={() => setShowAddProjectDialog(true)}
+                onSubmit={handleDraftSubmit}
+              />
             )}
           </div>
 
