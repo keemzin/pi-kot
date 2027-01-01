@@ -76,17 +76,54 @@ jobs:
       - name: Build pi-kot server/client bundle & Android node-pty
         run: bash android/runtime/build-pikot-bundle.sh
 
+      - name: Decode release keystore (if configured)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set; release APK will use an ephemeral debug key (updates will require uninstall)."
+            exit 0
+          fi
+          for v in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is set, but $v secret is missing."
+              exit 1
+            fi
+          done
+          KEYSTORE_FILE="$RUNNER_TEMP/pikot-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "Release keystore decoded to runner temp."
+
       - name: Build APK with Gradle
         working-directory: android
         env:
           BUILD_TYPE: ${{ inputs.build_type || 'release' }}
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            echo "Signing mode: persistent release keystore (versionCode=${ANDROID_VERSION_CODE})"
+          else
+            echo "Signing mode: debug fallback (versionCode=${ANDROID_VERSION_CODE})"
+          fi
           if [ "$BUILD_TYPE" = "debug" ]; then
             ./gradlew assembleDebug --no-daemon
           else
             ./gradlew assembleRelease --no-daemon
           fi
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pikot-release.jks"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
