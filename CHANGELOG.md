@@ -2,6 +2,19 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.11.0] — 2027-01-02
+
+### Highlights & Features
+
+- **Outer-Chrome Desktop Shell & Inset Workspace Card**: Blended the desktop top header, `FileExplorer`, right panel rail, and docked `TerminalPanel` into the outer chrome (`--sidebar-bg`) around a rounded inset `.workspace-card` (`14px` radius), flattened explorer sub-headers, and lifted header icon contrast.
+- **Live Running-Session Indicators**: Added `GET /api/v1/sessions/running` (`listRunningSessions()`) and 2s visibility-aware client polling to display live wave indicators and compact elapsed timers across project rows, session rows, and the header (with optimistic SSE updates on `snapshot`, `agent_start`, and `agent_end`).
+- **Outer-Chrome Terminal with Smooth Transitions**: Added crisp opaque chrome-blended xterm theming (`allowTransparency: false` via `blendCssColorToHex()`), replaced invalid `--border-color` fallbacks with `--border`, and replaced `display: none` toggling with smooth `height` + `opacity` transitions (guarded against collapsing PTY reflows).
+
+### Fixes & Improvements
+
+- **Centered Settings Modal (Desktop)**: Restored the centered floating Settings dialog (`min(980px, 92vw)` × `min(760px, 84vh)`, `16px` radius, backdrop-click dismiss) with the close button tucked inside the content pane header, keeping mobile full-screen drill-down unchanged.
+- **Mobile Closed-Terminal Layout Fix**: Gated `TerminalPanel` layout mode on `isMobile` (instead of `isMobile && open`) and initialized `isMobile` synchronously so closed mobile terminals never render as flex siblings inside `.app-layout` or crush `.main-area`.
+
 ## [1.10.0] — 2026-12-31
 
 ### Highlights & Features
