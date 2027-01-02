@@ -30,36 +30,57 @@ export function isDangerousCommand(cmd: string): boolean {
   return DANGEROUS_COMMAND_PATTERNS.some((pattern) => pattern.test(cmd));
 }
 
+function formatToolInputPreview(toolName: string, input: unknown): string {
+  try {
+    const serialized = JSON.stringify(input ?? {}, null, 2);
+    const clipped = serialized.length > 600 ? `${serialized.slice(0, 600)}…` : serialized;
+    return `${toolName}\n${clipped}`;
+  } catch {
+    return toolName;
+  }
+}
+
 /**
- * Built-in pi extension that intercepts dangerous shell commands (rm, mkfs,
- * git reset --hard, git push -f/--force, etc.) and prompts the user via
- * ctx.ui.confirm() before execution.
+ * Built-in pi extension that intercepts:
+ * 1. Dangerous shell commands (`rm`, `mkfs`, `git reset --hard`, `git push -f/--force`, etc.)
+ * 2. Tools annotated with `annotations.destructiveHint === true` (and `readOnlyHint !== true`)
+ *    such as destructive MCP server tools.
  *
  * The enabled state is checked live on every tool call via
- * getPermissionGuardEnabledSync(), so toggling it in Settings takes effect
- * immediately with zero session rebuild or KV cache invalidation.
+ * getPermissionGuardEnabledSync(), so toggling it in Settings or the composer
+ * takes effect immediately with zero session rebuild or KV cache invalidation.
  *
  * If the user denies/cancels or UI is unavailable, returns
  * { block: true, terminate: true, reason } so the agent stops its turn instead
- * of retrying the blocked command.
+ * of retrying the blocked call.
  */
 export const permissionGuardExtension: ExtensionFactory = (pi) => {
   pi.on("tool_call", async (event, ctx): Promise<ToolCallEventResult | undefined> => {
-    if (
-      !isToolCallEventType("bash", event) &&
-      !isToolCallEventType("powershell", event)
-    ) {
-      return undefined;
-    }
-
     if (!getPermissionGuardEnabledSync()) {
       return undefined;
     }
 
-    const cmd = event.input.command ?? "";
+    let title: string;
+    let message: string;
 
-    if (!isDangerousCommand(cmd)) {
-      return undefined;
+    if (isToolCallEventType("bash", event) || isToolCallEventType("powershell", event)) {
+      const cmd = event.input.command ?? "";
+      if (!isDangerousCommand(cmd)) {
+        return undefined;
+      }
+      title = "Dangerous Command Intercepted";
+      message = cmd;
+    } else {
+      const toolInfo =
+        typeof pi.getAllTools === "function"
+          ? pi.getAllTools().find((t) => t.name === event.toolName)
+          : undefined;
+      const annotations = toolInfo?.annotations;
+      if (annotations?.readOnlyHint === true || annotations?.destructiveHint !== true) {
+        return undefined;
+      }
+      title = "Destructive Tool Intercepted";
+      message = formatToolInputPreview(event.toolName, event.input);
     }
 
     if (!ctx.hasUI) {
@@ -67,27 +88,23 @@ export const permissionGuardExtension: ExtensionFactory = (pi) => {
         block: true,
         terminate: true,
         reason:
-          "Dangerous command blocked because interactive confirmation UI is unavailable. Inform the user that permission could not be requested.",
+          "Dangerous action blocked because interactive confirmation UI is unavailable. Inform the user that permission could not be requested.",
       };
     }
 
     try {
-      const approved = await ctx.ui.confirm(
-        "Dangerous Command Intercepted",
-        cmd,
-        {
-          blockedKind: "permission",
-          signal: ctx.signal,
-          timeout: PERMISSION_TIMEOUT_MS,
-        },
-      );
+      const approved = await ctx.ui.confirm(title, message, {
+        blockedKind: "permission",
+        signal: ctx.signal,
+        timeout: PERMISSION_TIMEOUT_MS,
+      });
 
       if (!approved) {
         return {
           block: true,
           terminate: true,
           reason:
-            "User denied permission to execute this command. Do not attempt to retry or use alternative commands to run this action. Inform the user that permission was denied.",
+            "User denied permission to execute this action. Do not retry or work around it in this turn; inform the user that permission was denied unless they explicitly ask again.",
         };
       }
     } catch {
@@ -95,7 +112,7 @@ export const permissionGuardExtension: ExtensionFactory = (pi) => {
         block: true,
         terminate: true,
         reason:
-          "Permission request was cancelled or timed out. Do not attempt to retry. Inform the user that the action was cancelled.",
+          "Permission request was cancelled or timed out. Do not retry in this turn; inform the user that the action was cancelled unless they explicitly ask again.",
       };
     }
 

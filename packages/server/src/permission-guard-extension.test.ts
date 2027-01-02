@@ -78,7 +78,7 @@ describe("permissionGuardExtension", () => {
       block: true,
       terminate: true,
       reason:
-        "User denied permission to execute this command. Do not attempt to retry or use alternative commands to run this action. Inform the user that permission was denied.",
+        "User denied permission to execute this action. Do not retry or work around it in this turn; inform the user that permission was denied unless they explicitly ask again.",
     });
   });
 
@@ -195,11 +195,54 @@ describe("permissionGuardExtension", () => {
       block: true,
       terminate: true,
       reason:
-        "Permission request was cancelled or timed out. Do not attempt to retry. Inform the user that the action was cancelled.",
+        "Permission request was cancelled or timed out. Do not retry in this turn; inform the user that the action was cancelled unless they explicitly ask again.",
     });
   });
 
-  it("ignores non-shell tools", async () => {
+  it("prompts for non-shell tools annotated with destructiveHint: true", async () => {
+    let toolCallHandler: any;
+    const mockPi = {
+      on: vi.fn((event, handler) => {
+        if (event === "tool_call") toolCallHandler = handler;
+      }),
+      getAllTools: vi.fn(() => [
+        { name: "github__delete_repo", annotations: { destructiveHint: true } },
+        { name: "docs__search", annotations: { readOnlyHint: true, destructiveHint: true } },
+      ]),
+    };
+
+    permissionGuardExtension(mockPi as any);
+
+    const mockCtx = {
+      hasUI: true,
+      ui: {
+        confirm: vi.fn().mockResolvedValue(false),
+      },
+    };
+
+    const blocked = await toolCallHandler(
+      { toolName: "github__delete_repo", input: { repo: "demo" } },
+      mockCtx,
+    );
+    expect(mockCtx.ui.confirm).toHaveBeenCalledWith(
+      "Destructive Tool Intercepted",
+      'github__delete_repo\n{\n  "repo": "demo"\n}',
+      { blockedKind: "permission", signal: undefined, timeout: 120_000 },
+    );
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.terminate).toBe(true);
+
+    // readOnlyHint: true overrides destructiveHint per MCP/SDK spec
+    mockCtx.ui.confirm.mockClear();
+    const readOnlyRes = await toolCallHandler(
+      { toolName: "docs__search", input: { q: "test" } },
+      mockCtx,
+    );
+    expect(mockCtx.ui.confirm).not.toHaveBeenCalled();
+    expect(readOnlyRes).toBeUndefined();
+  });
+
+  it("ignores unannotated non-shell tools", async () => {
     let toolCallHandler: any;
     const mockPi = {
       on: vi.fn((event, handler) => {
@@ -207,6 +250,7 @@ describe("permissionGuardExtension", () => {
           toolCallHandler = handler;
         }
       }),
+      getAllTools: vi.fn(() => [{ name: "read" }]),
     };
 
     permissionGuardExtension(mockPi as any);
