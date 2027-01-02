@@ -1151,17 +1151,19 @@ strong {
 		min-width: 0;
 	}
 
-	.workspace-shell {
+	.workspace-card {
 		background: var(--bg-solid);
 		border-top: 1px solid var(--border);
 		border-left: 1px solid var(--border);
+		border-right: 1px solid var(--border);
 		border-top-left-radius: 14px;
+		border-top-right-radius: 14px;
 		transition:
 			border-top-left-radius var(--duration) var(--ease),
 			border-left-color var(--duration) var(--ease);
 	}
 
-	.sidebar.collapsed + .main-area .workspace-shell {
+	.sidebar.collapsed + .main-area .workspace-card {
 		border-left-color: transparent;
 		border-top-left-radius: 0;
 	}
@@ -16005,8 +16007,8 @@ strong {
   align-items: center;
   justify-content: space-between;
   padding: calc(var(--workspace-header-offset, 0px) + 12px) 0 12px;
-  border-left: 1px solid var(--border);
-  background: var(--bg-solid);
+  border-left: none;
+  background: transparent;
   z-index: 40;
 }
 

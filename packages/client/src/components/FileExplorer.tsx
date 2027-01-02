@@ -923,8 +923,9 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
     minWidth: open ? MIN_EXPLORER_WIDTH : 0,
     flexShrink: 0,
     overflow: "hidden",
-    background: "var(--bg-solid)",
-    borderLeft: open ? "1px solid var(--border)" : "none",
+    background: "transparent",
+    borderLeft: "none",
+    borderRight: open ? "1px solid var(--border)" : "none",
     transition: isResizing ? "none" : "width 0.2s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
     willChange: "width",
     userSelect: isResizing ? "none" : undefined,
@@ -974,7 +975,7 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
       {/* ── Tab bar ── */}
       <div className="fe-tab-bar" style={{
         display: "flex", borderBottom: "1px solid var(--border)",
-        background: "var(--bg-glass)", flexShrink: 0,
+        background: flexLayout ? "transparent" : "var(--bg-glass)", flexShrink: 0,
         alignItems: "center", padding: "0 6px", gap: "2px",
         height: "38px", minHeight: "38px", boxSizing: "border-box",
       }}>

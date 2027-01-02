@@ -1904,7 +1904,7 @@ export function App() {
           </div>
         )}
 
-        {/* ── Workspace row: (main panes + docked terminal) | right rail ── */}
+        {/* ── Workspace row: workspace card | outer explorer | right rail ── */}
         <div
           className="workspace-shell"
           style={{
@@ -1917,6 +1917,7 @@ export function App() {
           }}
         >
           <div
+            className="workspace-card"
             style={{
               flex: 1,
               display: "flex",
@@ -1999,8 +2000,20 @@ export function App() {
 
           {/* Plan Review panel — slides in when a plan is submitted for review */}
           <PlanReviewPanel />
+            </div>
 
-          {/* File tree / git panel — slides in */}
+            {/* Desktop docked terminal (inside workspace card, left of explorer & rail) */}
+            {!isMobile && (
+              <ErrorBoundary label="TerminalPanel" compact>
+                <TerminalPanel
+                  open={showTerminal}
+                  onClose={() => setShowTerminal(false)}
+                />
+              </ErrorBoundary>
+            )}
+          </div>
+
+          {/* Desktop file tree / git panel (sits in outer chrome beside workspace card) */}
           {activeProjectId !== undefined && !isMobile && (
             <ErrorBoundary label="FileExplorer" compact>
               <FileExplorer
@@ -2012,18 +2025,6 @@ export function App() {
               />
             </ErrorBoundary>
           )}
-            </div>
-
-            {/* Desktop docked terminal (inside workspace column, above bottom edge, left of right rail) */}
-            {!isMobile && (
-              <ErrorBoundary label="TerminalPanel" compact>
-                <TerminalPanel
-                  open={showTerminal}
-                  onClose={() => setShowTerminal(false)}
-                />
-              </ErrorBoundary>
-            )}
-          </div>
 
           {/* Desktop vertical right-edge panel rail (below top header) */}
           {!isMobile && (
