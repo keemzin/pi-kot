@@ -2,6 +2,17 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.12.0] — 2027-01-02
+
+### Highlights & Features
+
+- **Live Permission Guard Toggle (Chat Composer & Settings)**: Added a persisted `permissionGuardEnabled` preference (default `true`) synced live between **Settings → Agent → Safety & Permissions** and a circular `ShieldCheck` / `ShieldOff` button in the coding-session composer toolbar. Read dynamically inside `tool_call` via `getPermissionGuardEnabledSync()` so toggling takes effect immediately with zero session rebuild or KV cache invalidation.
+
+### Fixes & Improvements
+
+- **SDK-Aligned Permission Guard Hardening**: Updated `permissionGuardExtension` to use `isToolCallEventType("bash" | "powershell", event)`, guard `if (!ctx.hasUI)` (fail closed), pass `signal: ctx.signal` and `timeout: 120_000` (enabling immediate Stop cancellation and live countdown), and return `{ block: true, terminate: true, reason }` on deny/cancel/timeout.
+- **Safer Destructive Command Patterns**: Scoped `rm`/`rmdir`/`shred`/`unlink`/`mkfs`/`dd` to command positions so `echo "rm ..."`, commit messages, `npm run format`, and `git log --format=...` no longer false-trigger; added coverage for `sudo rm`, chained/piped `xargs rm`, `git push -f`, `git checkout -- .`, `git restore .`, `drop table/schema`, and `chmod 777 -R`.
+
 ## [1.11.0] — 2027-01-02
 
 ### Highlights & Features
