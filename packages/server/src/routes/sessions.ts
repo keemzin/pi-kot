@@ -10,6 +10,7 @@ import {
   createSession,
   disposeSession,
   listSessions,
+  listRunningSessions,
   listSessionsForProject,
   getSession,
   renameSession,
@@ -243,6 +244,40 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify) => {
         }),
       );
       return { sessions: liveWithSupervisors };
+    },
+  );
+
+  // GET /api/v1/sessions/running — lightweight live streaming status across all sessions
+  fastify.get(
+    "/sessions/running",
+    {
+      schema: {
+        description: "List sessions currently streaming an agent turn across all projects.",
+        tags: ["sessions"],
+        response: {
+          200: {
+            type: "object",
+            required: ["running"],
+            properties: {
+              running: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["sessionId", "projectId", "runningSince"],
+                  properties: {
+                    sessionId: { type: "string" },
+                    projectId: { type: "string" },
+                    runningSince: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    async () => {
+      return { running: listRunningSessions() };
     },
   );
 

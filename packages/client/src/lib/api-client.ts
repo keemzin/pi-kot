@@ -228,6 +228,16 @@ export async function listSessions(
   return request<{ sessions: SessionSummary[] }>("GET", `/api/v1/sessions${qs}`);
 }
 
+export interface RunningSessionInfo {
+  sessionId: string;
+  projectId: string;
+  runningSince: string;
+}
+
+export async function listRunningSessions(): Promise<{ running: RunningSessionInfo[] }> {
+  return request<{ running: RunningSessionInfo[] }>("GET", "/api/v1/sessions/running");
+}
+
 export async function getSessionMessages(
   sessionId: string,
 ): Promise<SessionMessagesResponse> {

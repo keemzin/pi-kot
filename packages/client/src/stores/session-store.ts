@@ -7,6 +7,8 @@ import {
 	createSession,
 	setSessionWebEnabled,
 	listSessions,
+	listRunningSessions,
+	type RunningSessionInfo,
 	getSessionMessages,
 	sendPrompt,
 	abortSession,
@@ -115,6 +117,8 @@ interface SessionState {
 	/** Raw streaming SDK message (from message_update). Rendered directly by ChatView. */
 	streamingMessage: Record<string, unknown> | undefined;
 	isStreaming: boolean;
+	/** Currently streaming sessions across all projects (keyed by sessionId). */
+	runningSessions: Record<string, { projectId: string; runningSince: string }>;
 	loading: boolean;
 	error: string | undefined;
 	sseClient: SSEClient | undefined;
@@ -125,6 +129,7 @@ interface SessionActions {
 	loadProjects: () => Promise<void>;
 	setActiveProject: (id: string) => Promise<void>;
 	loadProjectSessions: (projectId: string) => Promise<void>;
+	loadRunningSessions: () => Promise<void>;
 	createAndActivate: (projectId?: string) => Promise<string>;
 	createChatSession: (webEnabled?: boolean) => Promise<string>;
 	clearActiveSession: () => void;
@@ -190,12 +195,35 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 	activeCompaction: null,
 	streamingMessage: undefined,
 	isStreaming: false,
+	runningSessions: {},
 	loading: false,
 	error: undefined,
 	sseClient: undefined,
 	connectionState: "disconnected",
 
 	// ── Actions ──
+
+	loadRunningSessions: async () => {
+		try {
+			const { running } = await listRunningSessions();
+			const prev = get().runningSessions;
+			const prevKeys = Object.keys(prev);
+			const next: Record<string, { projectId: string; runningSince: string }> = {};
+			let changed = prevKeys.length !== running.length;
+			for (const r of running as RunningSessionInfo[]) {
+				next[r.sessionId] = { projectId: r.projectId, runningSince: r.runningSince };
+				const p = prev[r.sessionId];
+				if (!p || p.projectId !== r.projectId || p.runningSince !== r.runningSince) {
+					changed = true;
+				}
+			}
+			if (changed) {
+				set({ runningSessions: next });
+			}
+		} catch {
+			// transient network error — keep last known state
+		}
+	},
 
 	loadProjects: async () => {
 		try {
@@ -598,20 +626,34 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 					case "snapshot": {
 						const msgs = (event.messages as unknown[]) ?? [];
 						const isStreaming = event.isStreaming === true;
-						set({
-							messages: msgs,
-							streamingMessage: undefined,
-							isStreaming,
-							streamState: {
-								text: "",
-								activeToolName: undefined,
+						set((s) => {
+							const nextRunning = { ...s.runningSessions };
+							if (isStreaming) {
+								if (!nextRunning[sessionId]) {
+									nextRunning[sessionId] = {
+										projectId: s.activeProjectId ?? "",
+										runningSince: new Date().toISOString(),
+									};
+								}
+							} else {
+								delete nextRunning[sessionId];
+							}
+							return {
+								messages: msgs,
+								streamingMessage: undefined,
 								isStreaming,
-							},
+								runningSessions: nextRunning,
+								streamState: {
+									text: "",
+									activeToolName: undefined,
+									isStreaming,
+								},
+							};
 						});
 						break;
 					}
 					case "agent_start": {
-						set({
+						set((s) => ({
 							streamState: {
 								text: "",
 								activeToolName: undefined,
@@ -619,7 +661,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 							},
 							isStreaming: true,
 							streamingMessage: undefined,
-						});
+							runningSessions: {
+								...s.runningSessions,
+								[sessionId]: {
+									projectId: s.activeProjectId ?? "",
+									runningSince: new Date().toISOString(),
+								},
+							},
+						}));
 						break;
 					}
 					case "message_update": {
@@ -975,20 +1024,25 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 								}
 							}
 
-							set((s) => ({
-								streamState: {
-									text: "",
-									activeToolName: undefined,
+							set((s) => {
+								const nextRunning = { ...s.runningSessions };
+								delete nextRunning[sessionId];
+								return {
+									streamState: {
+										text: "",
+										activeToolName: undefined,
+										isStreaming: false,
+									},
+									streamingMessage: undefined,
 									isStreaming: false,
-								},
-								streamingMessage: undefined,
-								isStreaming: false,
-								error: errorMessage ?? undefined,
-								queuedBySession: {
-									...s.queuedBySession,
-									[sessionId]: undefined,
-								},
-							}));
+									runningSessions: nextRunning,
+									error: errorMessage ?? undefined,
+									queuedBySession: {
+										...s.queuedBySession,
+										[sessionId]: undefined,
+									},
+								};
+							});
 						}
 
 						refetchMessages();

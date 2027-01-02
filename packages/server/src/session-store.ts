@@ -306,6 +306,8 @@ export interface LiveSession {
   lastActivityAt: Date;
   /** Index of the first message of the latest agent turn (for turn-diff). */
   lastAgentStartIndex: number | undefined;
+  /** Timestamp when the current streaming agent turn started. */
+  runningSince?: Date;
   /** Internal — call to detach the registry's own subscription on dispose. */
   unsubscribe: () => void;
   /** The session name set via appendSessionInfo, if any. */
@@ -326,6 +328,7 @@ function handleSessionEvent(live: LiveSession, event: AgentSessionEvent): void {
   live.lastActivityAt = new Date();
   if (event.type === "agent_start") {
     live.lastAgentStartIndex = live.session.messages.length;
+    live.runningSince = new Date();
   }
   if (event.type === "agent_start" || event.type === "agent_end") {
     void bridgeWorkerAgentEvent(
@@ -334,6 +337,7 @@ function handleSessionEvent(live: LiveSession, event: AgentSessionEvent): void {
     );
   }
   if (event.type === "agent_end") {
+    live.runningSince = undefined;
     const msgs = (event as { messages?: Array<Record<string, unknown>> }).messages;
     const last = Array.isArray(msgs) && msgs.length > 0 ? msgs[msgs.length - 1] : undefined;
     const stopReason = last?.stopReason;
@@ -640,6 +644,27 @@ export function getSession(sessionId: string): LiveSession | undefined {
 export function listSessions(projectId?: string): LiveSession[] {
   const all = Array.from(registry.values());
   return projectId === undefined ? all : all.filter((s) => s.projectId === projectId);
+}
+
+export interface RunningSessionInfo {
+  sessionId: string;
+  projectId: string;
+  runningSince: string;
+}
+
+/** List live sessions that are currently streaming an agent turn. */
+export function listRunningSessions(): RunningSessionInfo[] {
+  const running: RunningSessionInfo[] = [];
+  for (const live of registry.values()) {
+    if (live.session.isStreaming) {
+      running.push({
+        sessionId: live.sessionId,
+        projectId: live.projectId,
+        runningSince: (live.runningSince ?? live.lastActivityAt).toISOString(),
+      });
+    }
+  }
+  return running;
 }
 
 /** Number of active sessions. */

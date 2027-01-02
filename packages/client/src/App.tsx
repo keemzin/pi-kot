@@ -127,6 +127,8 @@ export function App() {
   const archivedSessions = useSessionStore((s) => s.archivedSessions);
   const loadProjects = useSessionStore((s) => s.loadProjects);
   const loadProjectSessions = useSessionStore((s) => s.loadProjectSessions);
+  const loadRunningSessions = useSessionStore((s) => s.loadRunningSessions);
+  const runningSessions = useSessionStore((s) => s.runningSessions);
   const setActiveProject = useSessionStore((s) => s.setActiveProject);
   const createAndActivate = useSessionStore((s) => s.createAndActivate);
   const createChatSession = useSessionStore((s) => s.createChatSession);
@@ -201,6 +203,26 @@ export function App() {
       void loadProjectSessions(p.id);
     }
   }, [projects, projectSessions, loadProjectSessions]);
+
+  // Poll live running sessions across all projects while authenticated and tab is visible
+  useEffect(() => {
+    if (authRequired) return;
+    void loadRunningSessions();
+    const tick = () => {
+      if (document.visibilityState === "visible") {
+        void loadRunningSessions();
+      }
+    };
+    const id = window.setInterval(tick, 2000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void loadRunningSessions();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [authRequired, loadRunningSessions]);
 
   const projectLookup = useMemo(() => {
     const map = new Map<string, ProjectBadgeInfo>();
@@ -1081,11 +1103,16 @@ export function App() {
               >
                 <Plus size={14} />
               </button>
-              {(projectSessions[CHATS_PROJECT_ID]?.length ?? 0) > 0 && (
-                <span className="sidebar-project-count" style={{ minWidth: 20, textAlign: "right", marginRight: 6 }}>
-                  {projectSessions[CHATS_PROJECT_ID]!.length}
-                </span>
-              )}
+              {(projectSessions[CHATS_PROJECT_ID]?.length ?? 0) > 0 &&
+                (Object.values(runningSessions).some((r) => r.projectId === CHATS_PROJECT_ID) ||
+                (isStreaming &&
+                  (projectSessions[CHATS_PROJECT_ID] ?? []).some((s) => s.sessionId === activeSessionId)) ? (
+                  <ThinkingIndicator className="session-working-wave" style={{ marginRight: 6 }} />
+                ) : (
+                  <span className="sidebar-project-count" style={{ minWidth: 20, textAlign: "right", marginRight: 6 }}>
+                    {projectSessions[CHATS_PROJECT_ID]!.length}
+                  </span>
+                ))}
             </span>
           </div>
 
@@ -1099,7 +1126,8 @@ export function App() {
               const parentHint = isDuplicate ? getParentFolderHint(project.path) : "";
               const isMenuOpen = activeMenuProjectId === project.id;
               const isProjectStreaming =
-                isStreaming && pSessions.some((s) => s.sessionId === activeSessionId);
+                Object.values(runningSessions).some((r) => r.projectId === project.id) ||
+                (isStreaming && pSessions.some((s) => s.sessionId === activeSessionId));
               const color = projectColor(project.id);
               const initial = project.name.trim().charAt(0).toUpperCase() || "?";
 
@@ -1508,6 +1536,7 @@ export function App() {
               sessions={displayedSessions}
               activeSessionId={activeSessionId}
               isStreaming={isStreaming}
+              runningSessions={runningSessions}
               renamingSessionId={renamingSessionId}
               renameValue={renameValue}
               renameInputRef={renameInputRef}
@@ -1711,6 +1740,9 @@ export function App() {
                     </span>
                   )}
                 </span>
+                {(Boolean(runningSessions[activeSessionId]) || isStreaming) && (
+                  <ThinkingIndicator className="header-working-wave" />
+                )}
                 {headerMenuAnchorRect && createPortal(
                   <div
                     className="project-context-menu"

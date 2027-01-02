@@ -8,13 +8,15 @@ interface ElapsedTimerProps {
 	durationMs?: number;
 	/** Update interval while running (default 100ms). */
 	intervalMs?: number;
+	/** Whole-second display (e.g. `5s`, `1m 02s`) for compact sidebar indicators. */
+	compact?: boolean;
 	className?: string;
 }
 
-function formatSeconds(ms: number): string {
-	const clamped = Math.max(100, ms);
+function formatSeconds(ms: number, compact = false): string {
+	const clamped = Math.max(compact ? 0 : 100, ms);
 	const sec = clamped / 1000;
-	if (sec < 60) return `${sec.toFixed(1)}s`;
+	if (sec < 60) return compact ? `${Math.floor(sec)}s` : `${sec.toFixed(1)}s`;
 	const mins = Math.floor(sec / 60);
 	const rem = Math.floor(sec % 60);
 	return `${mins}m ${String(rem).padStart(2, "0")}s`;
@@ -29,6 +31,7 @@ export function ElapsedTimer({
 	startedAt,
 	durationMs,
 	intervalMs = 100,
+	compact = false,
 	className = "",
 }: ElapsedTimerProps) {
 	const fallbackStartRef = useRef<number | null>(null);
@@ -50,7 +53,7 @@ export function ElapsedTimer({
 		if (origin === null) return null;
 		return (
 			<span className={`elapsed-timer is-running ${className}`.trim()}>
-				{formatSeconds(Math.max(0, now - origin))}
+				{formatSeconds(Math.max(0, now - origin), compact)}
 			</span>
 		);
 	}
@@ -58,7 +61,7 @@ export function ElapsedTimer({
 	if (durationMs === undefined || durationMs <= 0) return null;
 	return (
 		<span className={`elapsed-timer ${className}`.trim()}>
-			{formatSeconds(durationMs)}
+			{formatSeconds(durationMs, compact)}
 		</span>
 	);
 }

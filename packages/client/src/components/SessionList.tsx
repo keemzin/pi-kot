@@ -7,6 +7,7 @@ import { useExtensionUIStore } from "../stores/extension-ui-store";
 import { confirmDialog } from "../stores/dialog-store";
 import { useI18n } from "../hooks/useI18n";
 import { ThinkingIndicator } from "./ThinkingIndicator";
+import { ElapsedTimer } from "./ElapsedTimer";
 
 const PAGE_SIZE = 8; // sessions shown before "Show more"
 const SEARCH_THRESHOLD = 0; // show search input once a project has this many sessions
@@ -42,6 +43,7 @@ interface Props {
   sessions: SessionSummary[];
   activeSessionId: string | undefined;
   isStreaming: boolean;
+  runningSessions?: Record<string, { projectId: string; runningSince: string }>;
   renamingSessionId: string | undefined;
   renameValue: string;
   renameInputRef: React.RefObject<HTMLInputElement | null>;
@@ -66,6 +68,7 @@ export function SessionList({
   sessions,
   activeSessionId,
   isStreaming,
+  runningSessions,
   renamingSessionId,
   renameValue,
   renameInputRef,
@@ -164,7 +167,9 @@ export function SessionList({
     const childWorkers = workers.filter((w) => w.supervisorId === supervisor.sessionId);
     const isExpandedGroup = expandedWorkerGroups.has(supervisor.sessionId);
     const isActive = activeSessionId === supervisor.sessionId;
-    const isWorking = isStreaming && isActive;
+    const runningInfo = runningSessions?.[supervisor.sessionId];
+    const isWorking = Boolean(runningInfo) || (isStreaming && isActive);
+    const runningStartedAt = runningInfo ? Date.parse(runningInfo.runningSince) : undefined;
     const displayName = supervisor.name ?? `Session ${supervisor.sessionId.slice(0, 8)}`;
     const isFav = isFavorite(supervisor.sessionId);
     const relativeTime = formatRelativeTime(supervisor.lastActivityAt || supervisor.createdAt);
@@ -216,7 +221,16 @@ export function SessionList({
                 <div className="session-item-meta">
                   <div className="session-item-status">
                     {isWorking ? (
-                      <ThinkingIndicator className="session-working-wave" />
+                      <div className="session-running-meta">
+                        <ThinkingIndicator className="session-working-wave" />
+                        <ElapsedTimer
+                          running
+                          startedAt={runningStartedAt && !Number.isNaN(runningStartedAt) ? runningStartedAt : undefined}
+                          intervalMs={1000}
+                          compact
+                          className="session-running-timer"
+                        />
+                      </div>
                     ) : (
                       <>
                         {supervisor.parentSessionId && (
@@ -325,7 +339,7 @@ export function SessionList({
                 key={worker.sessionId}
                 worker={worker}
                 isActive={activeSessionId === worker.sessionId}
-                isStreaming={isStreaming && activeSessionId === worker.sessionId}
+                isStreaming={Boolean(runningSessions?.[worker.sessionId]) || (isStreaming && activeSessionId === worker.sessionId)}
                 onSelect={(id) => onSelect(id, worker.projectId ?? rowProjectId)}
               />
             ))}
@@ -410,7 +424,7 @@ export function SessionList({
           key={worker.sessionId}
           worker={worker}
           isActive={activeSessionId === worker.sessionId}
-          isStreaming={isStreaming && activeSessionId === worker.sessionId}
+          isStreaming={Boolean(runningSessions?.[worker.sessionId]) || (isStreaming && activeSessionId === worker.sessionId)}
           onSelect={(id) => onSelect(id, worker.projectId ?? projectId)}
         />
       ))}
