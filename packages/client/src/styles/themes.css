@@ -4320,7 +4320,7 @@ strong {
 	background: transparent;
 	border: 1px solid transparent;
 	border-radius: var(--radius-sm, 6px);
-	color: var(--text-dim);
+	color: var(--text-secondary);
 	cursor: pointer;
 	line-height: 1;
 	transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;

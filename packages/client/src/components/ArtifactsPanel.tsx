@@ -188,7 +188,7 @@ export function ArtifactsPanel() {
         style={{
           padding: "8px 10px",
           borderBottom: "1px solid var(--border)",
-          background: "var(--bg-glass-strong, rgba(255,255,255,0.02))",
+          background: "transparent",
           flexShrink: 0,
         }}
       >
@@ -248,7 +248,7 @@ export function ArtifactsPanel() {
           gap: 6,
           padding: "0 10px",
           borderBottom: "1px solid var(--border)",
-          background: "var(--bg-glass-strong)",
+          background: "transparent",
           flexShrink: 0,
           height: "34px",
           minHeight: "34px",
@@ -355,7 +355,7 @@ export function ArtifactsPanel() {
           gap: 6,
           padding: "0 10px",
           borderBottom: "1px solid var(--border)",
-          background: "var(--bg-glass-strong)",
+          background: "transparent",
           flexShrink: 0,
           height: "34px",
           minHeight: "34px",

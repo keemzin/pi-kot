@@ -546,7 +546,7 @@ export function GitPanel({ projectId }: Props) {
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "space-between",
         padding: "0 12px", borderBottom: "1px solid var(--border)",
-        background: "var(--bg-glass)",
+        background: "transparent",
         height: "36px", minHeight: "36px", boxSizing: "border-box", flexShrink: 0,
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 500, color: "var(--text-primary)", fontSize: "13px" }}>
@@ -982,7 +982,7 @@ function FileGroup(props: FileGroupProps) {
           justifyContent: "space-between",
           padding: "8px 14px",
           borderBottom: "1px solid var(--border)",
-          background: "var(--bg-glass)",
+          background: "transparent",
         }}
       >
         <span

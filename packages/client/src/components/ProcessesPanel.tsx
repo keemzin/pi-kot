@@ -179,7 +179,7 @@ export function ProcessesPanel({ sessionId }: Props) {
           justifyContent: "space-between",
           padding: "0 14px",
           borderBottom: "1px solid var(--border)",
-          background: "var(--bg-glass)",
+          background: "transparent",
           flexShrink: 0,
           height: "36px",
           minHeight: "36px",
