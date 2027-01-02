@@ -2,6 +2,13 @@
 
 All notable changes to pi-kot, with focus on SDK upgrades and behavior that affects users.
 
+## [1.12.1] — 2027-01-02
+
+### Fixes & Improvements
+
+- **Plan Mode Shell Guardrails**: Gated mutating `bash`/`powershell` commands (`isMutatingShellCommand`) in Plan Mode inside `tool_call` (keeping read-only inspection and markdown redirects allowed with zero KV cache bust), adopted SDK `isToolCallEventType()`, and switched `/plan` to `pi.appendEntry()` + `ctx.ui.setStatus()`.
+- **`ToolAnnotations.destructiveHint` Support**: Extended `permissionGuardExtension` to look up `pi.getAllTools()` metadata and confirm non-shell tools annotated with `destructiveHint: true` (when `readOnlyHint !== true`), and scoped deny/cancel messages to the current turn so later explicit user requests can retry.
+
 ## [1.12.0] — 2027-01-02
 
 ### Highlights & Features
