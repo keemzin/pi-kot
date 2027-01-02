@@ -302,47 +302,59 @@ export function SettingsPanel({ onClose, initialTab }: Props) {
     <SlidePanel
       open
       onClose={onClose}
-      side={isMobile ? "center" : "right"}
+      side="center"
+      closeOnBackdropClick={!isMobile}
       className={isMobile ? undefined : "settings-panel-split"}
       header={
-        <header className="settings-header">
-          <div className="settings-header-title-row">
-            {isMobile && mobileDetailOpen && (
-              <button
-                type="button"
-                className="settings-back-btn"
-                onClick={() => setMobileDetailOpen(false)}
-                aria-label="Back to settings menu"
-              >
-                <ChevronLeft size={16} />
-                <span>Settings</span>
-              </button>
-            )}
-            <span className="settings-header-title">
-              {isMobile && mobileDetailOpen
-                ? activeItem?.label ?? "Settings"
-                : "Settings"}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="settings-close"
-            title="Close (Esc)"
-            aria-label="Close settings"
-            style={{ flexShrink: 0 }}
-          >
-            <X size={16} />
-          </button>
-        </header>
+        isMobile ? (
+          <header className="settings-header">
+            <div className="settings-header-title-row">
+              {mobileDetailOpen && (
+                <button
+                  type="button"
+                  className="settings-back-btn"
+                  onClick={() => setMobileDetailOpen(false)}
+                  aria-label="Back to settings menu"
+                >
+                  <ChevronLeft size={16} />
+                  <span>Settings</span>
+                </button>
+              )}
+              <span className="settings-header-title">
+                {mobileDetailOpen
+                  ? activeItem?.label ?? "Settings"
+                  : "Settings"}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="settings-close"
+              title="Close (Esc)"
+              aria-label="Close settings"
+              style={{ flexShrink: 0 }}
+            >
+              <X size={16} />
+            </button>
+          </header>
+        ) : null
       }
-      style={{
-        width: isMobile ? "100vw" : 860,
-        maxWidth: isMobile ? "100vw" : "min(860px, 92vw)",
-        height: isMobile ? "100dvh" : "100vh",
-        maxHeight: isMobile ? "100dvh" : "100vh",
-        borderRadius: 0,
-      }}
+      style={
+        isMobile
+          ? {
+              width: "100vw",
+              maxWidth: "100vw",
+              height: "100dvh",
+              maxHeight: "100dvh",
+              borderRadius: 0,
+            }
+          : {
+              width: "min(980px, 92vw)",
+              maxWidth: "92vw",
+              height: "min(760px, 84vh)",
+              maxHeight: "84vh",
+            }
+      }
     >
       {isMobile ? (
         <div className="settings-mobile-shell">
@@ -356,12 +368,25 @@ export function SettingsPanel({ onClose, initialTab }: Props) {
         <div className="settings-split-shell">
           {navContent}
           <div className="settings-pane">
-            {activeItem && (
-              <div className="settings-pane-header">
-                <span className="settings-pane-title">{activeItem.label}</span>
-                <span className="settings-pane-desc">{activeItem.description}</span>
+            <div className="settings-pane-header">
+              <div className="settings-pane-header-meta">
+                {activeItem && (
+                  <>
+                    <span className="settings-pane-title">{activeItem.label}</span>
+                    <span className="settings-pane-desc">{activeItem.description}</span>
+                  </>
+                )}
               </div>
-            )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="settings-close settings-pane-close"
+                title="Close (Esc)"
+                aria-label="Close settings"
+              >
+                <X size={16} />
+              </button>
+            </div>
             <div className="settings-pane-content">{renderContent()}</div>
           </div>
         </div>

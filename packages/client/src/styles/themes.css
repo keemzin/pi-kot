@@ -16794,7 +16794,14 @@ strong {
   background: var(--bg-glass-hover);
 }
 
+.settings-panel-split {
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border);
+}
+
 .settings-panel-split .settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
   display: flex;
@@ -16815,14 +16822,14 @@ strong {
 }
 
 .settings-nav {
-  width: 204px;
+  width: 224px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 10px;
+  gap: 12px;
+  padding: 16px 12px;
   border-right: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg-glass) 45%, transparent);
+  background: color-mix(in srgb, var(--bg-glass) 50%, transparent);
   overflow-y: auto;
 }
 
@@ -16976,21 +16983,39 @@ strong {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  padding: 16px 20px;
+  padding: 18px 24px 24px;
 }
 
 .settings-pane-header {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: 12px;
-  margin-bottom: 14px;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
 }
 
+.settings-pane-header-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-pane-close {
+  width: 28px;
+  height: 28px;
+  border-color: transparent;
+  margin-top: -2px;
+  margin-right: -4px;
+}
+
 .settings-pane-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
 }
 
