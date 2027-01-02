@@ -929,7 +929,7 @@ export function FileExplorer({ projectId, open, onClose, initialTab, flexLayout 
     willChange: "width",
     userSelect: isResizing ? "none" : undefined,
     position: "relative",
-    paddingTop: "50px",
+    paddingTop: "var(--workspace-header-offset, 0px)",
   } : {
     position: "fixed",
     top: 50,

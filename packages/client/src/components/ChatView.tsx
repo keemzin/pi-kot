@@ -2930,7 +2930,7 @@ export function ChatView({ sessionId, modelName, providerName }: Props) {
 					className="messages-container"
 					style={{
 						position: "relative",
-						...(stickyUserHeader || chatFlyToTop ? { paddingTop: 50 } : undefined),
+						...(stickyUserHeader || chatFlyToTop ? { paddingTop: "var(--workspace-header-offset, 0px)" } : undefined),
 					}}
 				>
 					{error !== undefined && (

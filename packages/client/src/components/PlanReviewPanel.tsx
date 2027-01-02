@@ -196,7 +196,7 @@ export const PlanReviewPanel: React.FC<Props> = ({ onClose }) => {
         right: isMobile ? 0 : undefined,
         bottom: isMobile ? 0 : undefined,
         zIndex: isMobile ? 125 : 20,
-        paddingTop: isMobile ? 0 : "50px", // Account for fixed 50px app header
+        paddingTop: isMobile ? 0 : "var(--workspace-header-offset, 0px)", // Clears fixed mobile/legacy header offset
         boxSizing: "border-box",
       }}
     >

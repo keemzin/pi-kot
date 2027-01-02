@@ -1636,29 +1636,16 @@ export function App() {
               )}
             </button>
             {activeSessionId === undefined && (
-              <span
-                style={{
-                  fontSize: "13px",
-                  fontWeight: 500,
-                  color: "var(--text-secondary)",
-                  marginLeft: "8px",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                <span style={{ color: "var(--text-dim)", flexShrink: 0 }}>
+              <span className="header-breadcrumb">
+                <span className="header-breadcrumb-scope">
                   {effectiveDraftMode === "chat" ? "new chat" : "new session"}
                 </span>
                 {effectiveDraftMode !== "chat" &&
                   effectiveDraftProjectId &&
                   projects.find((p) => p.id === effectiveDraftProjectId)?.name && (
                     <>
-                      <span style={{ color: "var(--text-ghost)", margin: "0 4px", flexShrink: 0 }}>/</span>
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <span className="header-breadcrumb-sep">/</span>
+                      <span className="header-breadcrumb-title">
                         {projects.find((p) => p.id === effectiveDraftProjectId)!.name.toLowerCase()}
                       </span>
                     </>
@@ -1686,21 +1673,11 @@ export function App() {
               };
               return (
               <>
-                <span
-                  style={{
-                    fontSize: "13px",
-                    fontWeight: 500,
-                    color: "var(--text-secondary)",
-                    marginLeft: "8px",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    minWidth: 0,
-                  }}
-                >
+                <span className="header-breadcrumb">
                   {activeProjectId === CHATS_PROJECT_ID
-                    ? <><span style={{ color: "var(--text-dim)", flexShrink: 0 }}>chat</span><span style={{ color: "var(--text-ghost)", margin: "0 4px", flexShrink: 0 }}>/</span></>
+                    ? <><span className="header-breadcrumb-scope">chat</span><span className="header-breadcrumb-sep">/</span></>
                     : activeProjectId !== undefined && projects.find(p => p.id === activeProjectId)?.name
-                      ? <><span style={{ color: "var(--text-dim)", flexShrink: 0 }}>{projects.find(p => p.id === activeProjectId)!.name.toLowerCase()}</span><span style={{ color: "var(--text-ghost)", margin: "0 4px", flexShrink: 0 }}>/</span></>
+                      ? <><span className="header-breadcrumb-scope">{projects.find(p => p.id === activeProjectId)!.name.toLowerCase()}</span><span className="header-breadcrumb-sep">/</span></>
                       : null
                   }
                   {headerRenaming ? (
@@ -1734,48 +1711,13 @@ export function App() {
                     </span>
                   )}
                 </span>
-                {!isMobile && (
-                <button
-                  type="button"
-                  onClick={() => setShowTreePanel(true)}
-                  title="Session tree (branching history)"
-                  className="header-btn"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="6" y1="3" x2="6" y2="15" />
-                    <circle cx="18" cy="6" r="3" />
-                    <circle cx="6" cy="18" r="3" />
-                    <path d="M18 9a9 9 0 0 1-9 9" />
-                  </svg>
-                </button>
-                )}
-                {!isMobile && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      setHeaderMenuAnchorRect((prev) =>
-                        prev
-                          ? undefined
-                          : { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
-                      );
-                    }}
-                    title="Session actions"
-                    aria-label="Session actions"
-                    aria-expanded={Boolean(headerMenuAnchorRect)}
-                    className={`header-btn${headerMenuAnchorRect ? " active" : ""}`}
-                  >
-                    <MoreHorizontal size={14} />
-                  </button>
-                )}
                 {headerMenuAnchorRect && createPortal(
                   <div
                     className="project-context-menu"
                     style={{
                       position: "fixed",
                       top: headerMenuAnchorRect.bottom + 4,
-                      left: Math.max(8, Math.min(headerMenuAnchorRect.left, window.innerWidth - 188)),
+                      left: Math.max(8, Math.min(headerMenuAnchorRect.right - 180, window.innerWidth - 188)),
                       right: "auto",
                       width: 180,
                     }}
@@ -1822,6 +1764,42 @@ export function App() {
               );
             })()}
           </div>
+          {!isMobile && activeSessionId !== undefined && (
+            <div className="header-right-desktop">
+              <button
+                type="button"
+                onClick={() => setShowTreePanel(true)}
+                title="Session tree (branching history)"
+                aria-label="Session tree"
+                className="header-btn"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="6" y1="3" x2="6" y2="15" />
+                  <circle cx="18" cy="6" r="3" />
+                  <circle cx="6" cy="18" r="3" />
+                  <path d="M18 9a9 9 0 0 1-9 9" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setHeaderMenuAnchorRect((prev) =>
+                    prev
+                      ? undefined
+                      : { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+                  );
+                }}
+                title="Session actions"
+                aria-label="Session actions"
+                aria-expanded={Boolean(headerMenuAnchorRect)}
+                className={`header-btn${headerMenuAnchorRect ? " active" : ""}`}
+              >
+                <MoreHorizontal size={15} />
+              </button>
+            </div>
+          )}
           <div className="header-right rail-mobile-only">
             <div className="ctx-popover-anchor">
               <ContextPill
@@ -1915,7 +1893,7 @@ export function App() {
             className="error-banner"
             style={{
               position: "absolute",
-              top: "52px",
+              top: "calc(var(--header-height, 50px) + 6px)",
               left: "16px",
               right: "16px",
               zIndex: 9,
@@ -1928,6 +1906,7 @@ export function App() {
 
         {/* ── Workspace row: (main panes + docked terminal) | right rail ── */}
         <div
+          className="workspace-shell"
           style={{
             flex: 1,
             display: "flex",

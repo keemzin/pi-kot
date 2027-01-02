@@ -279,7 +279,7 @@ export function FileViewerPanel({ projectId, onClose, fullWidth }: { projectId: 
         background: "var(--bg-solid)",
         transition: isResizing ? "none" : "width 0.2s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
         willChange: "width",
-        paddingTop: "50px",
+        paddingTop: "var(--workspace-header-offset, 0px)",
         userSelect: isResizing ? "none" : undefined,
       }}
     >
