@@ -1156,16 +1156,29 @@ strong {
 		border-top: 1px solid var(--border);
 		border-left: 1px solid var(--border);
 		border-right: 1px solid var(--border);
+		border-bottom: 1px solid transparent;
 		border-top-left-radius: 14px;
 		border-top-right-radius: 14px;
+		border-bottom-left-radius: 0;
+		border-bottom-right-radius: 0;
 		transition:
 			border-top-left-radius var(--duration) var(--ease),
-			border-left-color var(--duration) var(--ease);
+			border-bottom-left-radius 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+			border-bottom-right-radius 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+			border-left-color var(--duration) var(--ease),
+			border-bottom-color 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+	}
+
+	.workspace-card.has-terminal {
+		border-bottom-color: var(--border);
+		border-bottom-left-radius: 14px;
+		border-bottom-right-radius: 14px;
 	}
 
 	.sidebar.collapsed + .main-area .workspace-card {
 		border-left-color: transparent;
 		border-top-left-radius: 0;
+		border-bottom-left-radius: 0;
 	}
 }
 
@@ -11829,6 +11842,30 @@ strong {
 }
 
 /* ── Terminal action toolbar & touch callout ── */
+.terminal-panel-root.is-desktop {
+	opacity: 0;
+	pointer-events: none;
+	visibility: hidden;
+	transition:
+		height 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+		opacity 0.16s var(--ease),
+		visibility 0s linear 0.24s;
+}
+
+.terminal-panel-root.is-desktop.is-open {
+	opacity: 1;
+	pointer-events: auto;
+	visibility: visible;
+	transition:
+		height 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+		opacity 0.2s var(--ease) 0.03s,
+		visibility 0s;
+}
+
+.terminal-panel-root.is-desktop.is-resizing {
+	transition: none;
+}
+
 .terminal-action-btn {
 	display: inline-flex;
 	align-items: center;

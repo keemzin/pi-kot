@@ -91,8 +91,23 @@ function dimHexColor(color: string): string {
   return `#${hex[1]}${Math.round(alpha * 0.31).toString(16).padStart(2, "0")}`;
 }
 
-function readTerminalTheme() {
-  const background = cssVar("--bg-solid", "#1e1e2e");
+function blendCssColorToHex(fg: string, bg: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return fallback;
+  ctx.fillStyle = bg || fallback;
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.fillStyle = fg || fallback;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+
+function readTerminalTheme(outerChrome = false) {
+  const solidBg = cssVar("--bg-solid", "#1e1e2e");
+  const background = outerChrome
+    ? blendCssColorToHex(cssVar("--sidebar-bg", solidBg), solidBg, solidBg)
+    : solidBg;
   const selectionBackground = cssVar("--accent", "#89b4fa");
   return {
     background,
@@ -188,6 +203,8 @@ function syncPtySize(entry: Live, force = false): void {
 }
 
 function fitAndSyncPty(entry: Live, force = false): void {
+  const parent = entry.term.element?.parentElement;
+  if (!parent || parent.clientHeight < 48 || parent.clientWidth < 48) return;
   entry.fit.fit();
   syncPtySize(entry, force);
 }
@@ -218,7 +235,9 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
     height: number;
     keyboardOpen: boolean;
   } | null>(null);
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth <= 600 : false,
+  );
   const [modifier, setModifier] = useState<TerminalModifier | null>(null);
   const ctrlActive = modifier === "ctrl";
   const [copied, setCopied] = useState(false);
@@ -419,15 +438,34 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
 
   const desktopHeight = isMaximized ? "72vh" : `${panelHeight}px`;
 
+  const handlePanelTransitionEnd = useCallback(
+    (e: React.TransitionEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget || e.propertyName !== "height" || !open || !currentTabId) {
+        return;
+      }
+      const entry = live.get(currentTabId);
+      if (entry) {
+        try {
+          fitAndSyncPty(entry);
+        } catch {
+          // ignore
+        }
+      }
+    },
+    [open, currentTabId],
+  );
+
   return (
     <div
-      className="terminal-panel-root"
+      className={`terminal-panel-root${isMobile ? " is-mobile" : " is-desktop"}${open ? " is-open" : ""}${isResizing ? " is-resizing" : ""}`}
+      aria-hidden={!open}
+      onTransitionEnd={handlePanelTransitionEnd}
       style={{
-        display: open ? "flex" : "none",
+        display: isMobile ? (open ? "flex" : "none") : "flex",
         flexDirection: "column",
-        background: "var(--bg-solid, #1e1e2e)",
+        background: isMobile ? "var(--bg-solid, #1e1e2e)" : "transparent",
         overscrollBehavior: "none",
-        ...(isFullScreen
+        ...(isMobile
           ? {
               // Mobile full-screen: pin exact rect to visualViewport so nothing overflows horizontally
               // or bleeds behind the soft keyboard.
@@ -453,14 +491,13 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
               paddingBottom: vvRect?.keyboardOpen ? 0 : "env(safe-area-inset-bottom, 0px)",
             }
           : {
-              // Desktop: docked bottom panel inside workspace column (respects sidebar & right rail)
+              // Desktop: docked bottom panel in outer chrome below inset workspace card
               position: "relative",
               flexShrink: 0,
-              height: desktopHeight,
-              minHeight: MIN_TERMINAL_HEIGHT,
+              height: open ? desktopHeight : 0,
+              minHeight: 0,
               maxHeight: "85%",
-              borderTop: "1px solid var(--border-color, #313244)",
-              transition: isResizing ? "none" : "height 0.12s ease",
+              overflow: "hidden",
             }),
       }}
     >
@@ -472,7 +509,7 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
           title="Drag to resize · Double-click to maximize/restore"
           style={{
             position: "absolute",
-            top: -3,
+            top: 0,
             left: 0,
             right: 0,
             height: 6,
@@ -486,6 +523,7 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
       )}
       {/* Tab bar */}
       <div
+        className="terminal-tab-bar"
         style={{
           display: "flex",
           alignItems: "center",
@@ -494,15 +532,19 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
           width: "100%",
           minWidth: 0,
           boxSizing: "border-box",
-          padding: "0 8px",
-          height: isFullScreen ? 40 : 32,
+          padding: isFullScreen ? "0 8px" : "0 10px 0 12px",
+          height: isFullScreen ? 40 : 34,
           fontSize: 12,
           color: "var(--text-dim, #6c7086)",
           userSelect: "none",
           flexShrink: 0,
           overflow: "hidden",
-          borderBottom: "1px solid var(--border-color, #313244)",
-          background: "var(--bg-glass, rgba(255,255,255,0.04))",
+          borderBottom: isFullScreen
+            ? "1px solid var(--border)"
+            : "1px solid color-mix(in srgb, var(--border) 60%, transparent)",
+          background: isFullScreen
+            ? "var(--bg-glass, rgba(255,255,255,0.04))"
+            : "transparent",
         }}
       >
         <div
@@ -648,7 +690,7 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
             </button>
           )}
 
-          <div style={{ width: 1, height: 14, background: "var(--border-color, #313244)", margin: "0 3px" }} />
+          <div style={{ width: 1, height: 14, background: "var(--border)", margin: "0 3px" }} />
 
           <button
             type="button"
@@ -696,7 +738,7 @@ export function TerminalPanel({ open, onClose }: TerminalPanelProps) {
           <TerminalHost
             key={t.id}
             tab={t}
-            visible={t.projectId === projectId && t.id === activeTab?.id}
+            visible={open && t.projectId === projectId && t.id === activeTab?.id}
             modifier={t.id === activeTab?.id ? modifier : null}
             setModifier={setModifier}
             onSelectionChange={handleSelectionChange}
@@ -847,9 +889,10 @@ function TerminalHost({
     const host = hostRef.current;
 
     const attachHostListeners = (term: Terminal) => {
+      const isDesktopChrome = () => window.innerWidth > 600;
       const detachTouch = attachTerminalTouchGestures(host, term);
       const themeObserver = new MutationObserver(() => {
-        term.options.theme = readTerminalTheme();
+        term.options.theme = readTerminalTheme(isDesktopChrome());
       });
       themeObserver.observe(document.documentElement, {
         attributes: true,
@@ -882,7 +925,7 @@ function TerminalHost({
         } else {
           existing.term.open(host);
         }
-        existing.term.options.theme = readTerminalTheme();
+        existing.term.options.theme = readTerminalTheme(window.innerWidth > 600);
         disableBrowserTextAssist(host);
         fitAndSyncPty(existing, true);
       } catch {
@@ -926,7 +969,7 @@ function TerminalHost({
     const fontSize = isMobileDevice ? 12 : 13;
     const estimate = estimateTerminalSize(host, TERMINAL_FONT_FAMILY, fontSize);
     const term = new Terminal({
-      theme: readTerminalTheme(),
+      theme: readTerminalTheme(!isMobileDevice),
       fontFamily: TERMINAL_FONT_FAMILY,
       fontSize,
       minimumContrastRatio: 4.5,
@@ -1060,7 +1103,7 @@ function TerminalHost({
         visibility: visible ? "visible" : "hidden",
         pointerEvents: visible ? "auto" : "none",
         zIndex: visible ? 1 : 0,
-        padding: "8px 10px 8px 12px",
+        padding: "6px 10px 8px 12px",
         touchAction: "none", // Prevent native browser pinch-zoom/pan inside the terminal area
       }}
     >

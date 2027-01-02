@@ -1949,7 +1949,18 @@ export function App() {
           }}
         >
           <div
-            className="workspace-card"
+            className="workspace-column"
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              minWidth: 0,
+              minHeight: 0,
+              overflow: "hidden",
+            }}
+          >
+          <div
+            className={`workspace-card${showTerminal && !isMobile ? " has-terminal" : ""}`}
             style={{
               flex: 1,
               display: "flex",
@@ -2033,8 +2044,9 @@ export function App() {
           {/* Plan Review panel — slides in when a plan is submitted for review */}
           <PlanReviewPanel />
             </div>
+          </div>
 
-            {/* Desktop docked terminal (inside workspace card, left of explorer & rail) */}
+            {/* Desktop docked terminal (sits in outer chrome below inset workspace card) */}
             {!isMobile && (
               <ErrorBoundary label="TerminalPanel" compact>
                 <TerminalPanel
