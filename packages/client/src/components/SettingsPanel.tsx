@@ -149,8 +149,8 @@ export function SettingsPanel({ onClose, initialTab }: Props) {
           {
             id: "agent",
             label: t("settings.tabs.agent") || "Agent",
-            description: "Default model, thinking level, orchestrator",
-            keywords: "default model thinking level scope hide unused orchestrator",
+            description: "Default model, thinking level, safety, orchestrator",
+            keywords: "default model thinking level scope hide unused orchestrator permission guard destructive confirm safety bash rm",
             icon: <Bot size={15} />,
           },
         ],

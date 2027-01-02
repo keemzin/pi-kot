@@ -50,6 +50,8 @@ export type UiSettings = {
 	/** Mode extensions see when binding (`tui` hosts interactive custom UI;
 	 *  `rpc` falls back to standard dialogs). */
 	extensionUiMode: "tui" | "rpc";
+	/** Intercept destructive shell commands and ask for confirmation before running. */
+	permissionGuardEnabled: boolean;
 	/** Starred / favorited session IDs. */
 	favoriteSessions: string[];
 };
@@ -79,6 +81,7 @@ const DEFAULTS: UiSettings = {
 	chatFontSize: 16,
 	viewerFontSize: 14,
 	extensionUiMode: "tui",
+	permissionGuardEnabled: true,
 	favoriteSessions: [],
 };
 
@@ -145,6 +148,8 @@ function normalize(value: unknown): UiSettings {
 	}
 	if (v.extensionUiMode === "tui" || v.extensionUiMode === "rpc")
 		settings.extensionUiMode = v.extensionUiMode;
+	if (typeof v.permissionGuardEnabled === "boolean")
+		settings.permissionGuardEnabled = v.permissionGuardEnabled;
 	if (Array.isArray(v.favoriteSessions)) {
 		settings.favoriteSessions = v.favoriteSessions
 			.map((id) => (typeof id === "string" ? id.trim() : ""))
@@ -224,6 +229,19 @@ export function getExtensionUiModeSync(): "tui" | "rpc" {
 		return parsed.extensionUiMode === "rpc" ? "rpc" : "tui";
 	} catch {
 		return "tui";
+	}
+}
+
+export function getPermissionGuardEnabledSync(): boolean {
+	if (cached) return cached.permissionGuardEnabled;
+	try {
+		const raw = readFileSync(uiSettingsPath(), "utf-8");
+		const parsed = JSON.parse(raw) as { permissionGuardEnabled?: unknown };
+		return typeof parsed.permissionGuardEnabled === "boolean"
+			? parsed.permissionGuardEnabled
+			: true;
+	} catch {
+		return true;
 	}
 }
 

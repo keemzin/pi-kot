@@ -5,10 +5,13 @@ import {
   updateSettings,
   getEnabledModels,
   setEnabledModels as saveEnabledModels,
+  getUiSettings,
+  updateUiSettings,
   type ProvidersResponse,
 } from "../../lib/api-client";
-import { Bot, Filter, Network, SlidersHorizontal, Search, X } from "lucide-react";
+import { Bot, Filter, Network, ShieldAlert, SlidersHorizontal, Search, X } from "lucide-react";
 import { SettingCard, SettingRow, SettingToggle, SettingDivider, errorMsg } from "./shared";
+import { usePreferencesStore } from "../../stores/preferences-store";
 import { useI18n } from "../../hooks/useI18n";
 
 interface Props {
@@ -24,6 +27,8 @@ export function AgentTab({ onError }: Props) {
   const [selectedModel, setSelectedModel] = useState<string>("");
   const [orchProvider, setOrchProvider] = useState<string>("");
   const [orchModel, setOrchModel] = useState<string>("");
+  const permissionGuardEnabled = usePreferencesStore((s) => s.permissionGuardEnabled);
+  const setPermissionGuardEnabled = usePreferencesStore((s) => s.setPermissionGuardEnabled);
 
   // ── Scoped models state ──
   const [enabledModels, setEnabledModelsState] = useState<string[] | null>(null);
@@ -35,13 +40,17 @@ export function AgentTab({ onError }: Props) {
   const refresh = async (): Promise<void> => {
     onError(undefined);
     try {
-      const [s, p, em] = await Promise.all([
+      const [s, p, em, ui] = await Promise.all([
         getSettings(),
         fetchProviders(),
         getEnabledModels(),
+        getUiSettings(),
       ]);
       setSettings(s);
       setAllProviders(p);
+      setPermissionGuardEnabled(
+        typeof ui.permissionGuardEnabled === "boolean" ? ui.permissionGuardEnabled : true,
+      );
       const models = em.enabledModels;
       setEnabledModelsState(models);
       setScopedOn(models !== null && !(Array.isArray(models) && models.length === 0));
@@ -133,6 +142,23 @@ export function AgentTab({ onError }: Props) {
     const modelAvailable = group?.models.some((m) => m.id === orchModel);
     if (!modelAvailable) setOrchModel("");
     void save({ orchProvider: v.length === 0 ? null : v });
+  };
+
+  const handleTogglePermissionGuard = async (enabled: boolean) => {
+    const prev = permissionGuardEnabled;
+    setPermissionGuardEnabled(enabled);
+    setBusy(true);
+    try {
+      const next = await updateUiSettings({ permissionGuardEnabled: enabled });
+      if (typeof next.permissionGuardEnabled === "boolean") {
+        setPermissionGuardEnabled(next.permissionGuardEnabled);
+      }
+    } catch (err) {
+      setPermissionGuardEnabled(prev);
+      onError(`Save failed: ${errorMsg(err)}`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleOrchModelChange = (v: string) => {
@@ -554,6 +580,24 @@ export function AgentTab({ onError }: Props) {
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </select>
+        </SettingRow>
+      </SettingCard>
+
+      {/* Card 4: Safety & Permissions */}
+      <SettingCard
+        icon={<ShieldAlert size={15} />}
+        title="Safety & Permissions"
+        subtitle="Control confirmation prompts before destructive shell commands"
+      >
+        <SettingRow
+          label="Ask before destructive commands"
+          hint="Confirm rm, mkfs, git reset --hard, git push -f, git restore ., SQL drops, and similar commands. Applies immediately with no session restart or KV cache rebuild."
+        >
+          <SettingToggle
+            checked={permissionGuardEnabled}
+            onChange={(on) => void handleTogglePermissionGuard(on)}
+            ariaLabel="Ask before destructive commands"
+          />
         </SettingRow>
       </SettingCard>
     </div>

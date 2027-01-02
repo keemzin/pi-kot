@@ -67,6 +67,9 @@ export function applyServerUiSettings(settings: Record<string, unknown> | null |
   if (typeof settings.swipeToOpenSidebar === "boolean") {
     setState({ swipeToOpenSidebar: settings.swipeToOpenSidebar });
   }
+  if (typeof settings.permissionGuardEnabled === "boolean") {
+    setState({ permissionGuardEnabled: settings.permissionGuardEnabled });
+  }
   if (typeof settings.accentInlineCode === "boolean") {
     setState({ accentInlineCode: settings.accentInlineCode });
     if (typeof document !== "undefined") {

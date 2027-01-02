@@ -206,6 +206,9 @@ export interface PreferencesState {
 	/** File editor & rendered viewer font size (11–22px). */
 	viewerFontSize: number;
 	setViewerFontSize: (size: number) => void;
+	/** Live server-backed permission guard toggle (ask before destructive shell commands). */
+	permissionGuardEnabled: boolean;
+	setPermissionGuardEnabled: (enabled: boolean) => void;
 }
 
 export const usePreferencesStore = create<PreferencesState>((set) => ({
@@ -358,5 +361,11 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
 		}
 		applyViewerFontSizeCss(clamped);
 		set({ viewerFontSize: clamped });
+	},
+
+	permissionGuardEnabled: true,
+
+	setPermissionGuardEnabled: (enabled) => {
+		set({ permissionGuardEnabled: enabled });
 	},
 }));

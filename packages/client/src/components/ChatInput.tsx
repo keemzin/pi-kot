@@ -1,5 +1,5 @@
 import { type FormEvent, useRef, useEffect, useState, useCallback, type ClipboardEvent } from "react";
-import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle, Check, Plus, Globe } from "lucide-react";
+import { FileText, X, ClipboardList, Zap, RotateCcw, AlertCircle, Check, Plus, Globe, ShieldCheck, ShieldOff } from "lucide-react";
 import { useImagePreviewStore } from "../stores/image-preview-store";
 import { OrchestrationPanel } from "./OrchestrationPanel";
 import { useSessionStore } from "../stores/session-store";
@@ -8,7 +8,7 @@ import { usePreferencesStore } from "../stores/preferences-store";
 import { usePlanReviewStore } from "../stores/plan-review-store";
 import { useExtensionUIStore } from "../stores/extension-ui-store";
 import type { ImageContent } from "../lib/api-client";
-import { fetchSessionExtensions, execCommand, execCommandStream, completeFiles } from "../lib/api-client";
+import { fetchSessionExtensions, execCommand, execCommandStream, completeFiles, updateUiSettings } from "../lib/api-client";
 import { ModelDropdown } from "./ModelDropdown";
 import { ComposerStatusBar } from "./ComposerStatusBar";
 import { ExtensionCustomSurface } from "./ExtensionCustomSurface";
@@ -1087,6 +1087,28 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
     el?.focus();
   };
 
+  const permissionGuardEnabled = usePreferencesStore((s) => s.permissionGuardEnabled);
+  const setPermissionGuardEnabled = usePreferencesStore((s) => s.setPermissionGuardEnabled);
+  const [guardSaving, setGuardSaving] = useState(false);
+
+  const handleTogglePermissionGuard = useCallback(async () => {
+    if (guardSaving) return;
+    const prev = permissionGuardEnabled;
+    const next = !prev;
+    setPermissionGuardEnabled(next);
+    setGuardSaving(true);
+    try {
+      const saved = await updateUiSettings({ permissionGuardEnabled: next });
+      if (typeof saved.permissionGuardEnabled === "boolean") {
+        setPermissionGuardEnabled(saved.permissionGuardEnabled);
+      }
+    } catch {
+      setPermissionGuardEnabled(prev);
+    } finally {
+      setGuardSaving(false);
+    }
+  }, [guardSaving, permissionGuardEnabled, setPermissionGuardEnabled]);
+
   const sendButton = (
     <button
       type={isStreaming ? "button" : "submit"}
@@ -1620,6 +1642,27 @@ export function ChatInput({ sessionId, showOrch, setShowOrch, selectedModel, onM
                   tabIndex={-1}
                 >
                   <ClipboardList size={14} />
+                </button>
+
+                <button
+                  type="button"
+                  className={`ti-toolbar-btn ${permissionGuardEnabled ? "is-guard-on" : "is-guard-off"}`}
+                  onClick={() => void handleTogglePermissionGuard()}
+                  disabled={guardSaving}
+                  title={
+                    permissionGuardEnabled
+                      ? "Permission Guard ON — asks before destructive commands (click to turn off)"
+                      : "Permission Guard OFF — destructive commands run without asking (click to turn on)"
+                  }
+                  aria-label={
+                    permissionGuardEnabled
+                      ? "Disable permission guard"
+                      : "Enable permission guard"
+                  }
+                  aria-pressed={permissionGuardEnabled}
+                  tabIndex={-1}
+                >
+                  {permissionGuardEnabled ? <ShieldCheck size={14} /> : <ShieldOff size={14} />}
                 </button>
               </>
             )}
